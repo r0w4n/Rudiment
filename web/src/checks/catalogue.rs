@@ -194,11 +194,33 @@
     }
 
     #[test]
+    fn browsing_excludes_assessment_only_probes_while_manifest_keeps_them() {
+        let all = builtin_catalogue();
+        assert_eq!(all.len(), 127);
+        let visible = crate::catalogue::browsable_builtin_catalogue();
+        assert_eq!(visible.len(), 123);
+        assert_eq!(crate::catalogue::browsable_builtin_count(), 123);
+        for probe in [
+            "s01_pulse_omission_assessment",
+            "g03_backbeat_ghost_control_assessment",
+            "l04_independent_foot_transfer_assessment",
+            "s04_eighth_displacement_assessment",
+        ] {
+            assert!(all.iter().any(|item| item.id == probe), "{probe} stays in manifest");
+            assert!(visible.iter().all(|item| item.id != probe), "{probe} hidden from browsing");
+        }
+        assert_eq!(
+            all.iter().filter(|item| crate::catalogue::is_assessment_only(item)).count(),
+            4
+        );
+    }
+
+    #[test]
     fn every_builtin_exercise_has_canonical_metadata() {
         // Issue 497: one canonical metadata record per exercise, keyed by the
         // existing stable ID so learner progress identity is unchanged.
         let catalogue = builtin_catalogue();
-        assert_eq!(catalogue.len(), 121);
+        assert_eq!(catalogue.len(), 127);
         let mut ids = HashSet::new();
         for item in catalogue {
             assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
@@ -228,10 +250,10 @@
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
         // Catalogue counts from the versioned issue 116 manifest.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 62);
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 65);
         assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 34);
-        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 25);
-        assert_eq!(builtin_count(None), 121);
+        assert_eq!(builtin_count(Some(Difficulty::Advanced)), 28);
+        assert_eq!(builtin_count(None), 127);
         for item in builtin_catalogue() {
             // The manifest's asset path must resolve inside the deployed
             // rudiments directory with a matching stable id.

@@ -125,6 +125,24 @@ struct CatalogueEntryFile {
 /// The single authoritative built-in catalogue: parsed once from the embedded
 /// versioned manifest. Unknown personal/import metadata is handled by the
 /// library facet functions, which treat imports as matching only "All".
+/// Assessment-only forms are not normal browsing or teaching material.
+pub(super) fn is_assessment_only(item: &BuiltinRudiment) -> bool {
+    item.authoring_profile
+        .as_ref()
+        .is_some_and(|profile| profile.role == rudiment_core::authoring::LearningRole::Assessment)
+}
+
+pub(super) fn browsable_builtin_catalogue() -> Vec<&'static BuiltinRudiment> {
+    builtin_catalogue()
+        .iter()
+        .filter(|item| !is_assessment_only(item))
+        .collect()
+}
+
+pub(super) fn browsable_builtin_count() -> usize {
+    browsable_builtin_catalogue().len()
+}
+
 pub(super) fn builtin_catalogue() -> &'static [BuiltinRudiment] {
     static CATALOGUE: OnceLock<Vec<BuiltinRudiment>> = OnceLock::new();
     CATALOGUE.get_or_init(|| {

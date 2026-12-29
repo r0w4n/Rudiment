@@ -442,7 +442,7 @@
       "observable_outcomes": [
         {
           "key": "integrated-ensemble-performance",
-          "statement": "Perform a full integrated piece with ensemble or accompaniment."
+          "statement": "Perform a multi-section integrated fixed-study piece of at least 16 bars with contrasting sections and an observable return; this does not claim improvisation, musical interaction or professional proficiency."
         }
       ],
       "focus_skill_tags": [
@@ -454,17 +454,20 @@
         "foot-technique",
         "rudiments"
       ],
-      "first_teaching_ids": [],
-      "consolidation_application_ids": [],
-      "evidence": ["Advanced ensemble studies are absent; no single-exercise warm-up can satisfy this outcome."],
-      "unseen_evidence": true,
-      "missing_outcomes": [
-        "No advanced ensemble studies or full-piece performance arrangements exist in the catalogue."
+      "first_teaching_ids": ["p10_straight_dynamic_fill_landing"],
+      "consolidation_application_ids": ["p10_compound_phrase_reading", "p10_swing_comping_recovery"],
+      "evidence": [
+        "Three 16-bar original fixed-study performances: straight groove with dynamic changes and fill landing; compound 6/8 phrase reading; swing time with changing comping and recovery.",
+        "Each performance has four contrasting 4-bar sections, a return section with an observable change, explicit reading rests, dynamic contrast, and curated event evidence.",
+        "All components were prepared in earlier stages: fill crash recovery (stage 7), 6/8 kit backing (stage 8), and complementary snare/kick comping (stage 9).",
+        "Endpoint scope limit: advanced fixed-study performance does not claim improvisation, musical interaction or professional proficiency."
       ],
+      "unseen_evidence": false,
+      "missing_outcomes": [],
       "minimum_budget": {
         "first_teaching": 1,
-        "consolidation_application": 0,
-        "primary_ids": 1,
+        "consolidation_application": 2,
+        "primary_ids": 3,
         "families": 1
       }
     }
@@ -1558,6 +1561,60 @@
       "outcome_key": "coordination-song-form",
       "family": "comping-over-time",
       "reason": "Integrated four-limb application: complementary LH snare and RF kick phrases over fixed RH ride and LF pedal time."
+    },
+    {
+      "id": "p10_straight_dynamic_fill_landing",
+      "disposition": "primary",
+      "stage": 10,
+      "role": "first_teaching",
+      "outcome_key": "integrated-ensemble-performance",
+      "family": "integrated-performance",
+      "reason": "First integrated fixed-study performance: 16-bar straight-groove form with quiet/loud dynamic contrast, a bar 12 tom fill landing and a changed ride-cymbal return."
+    },
+    {
+      "id": "p10_compound_phrase_reading",
+      "disposition": "primary",
+      "stage": 10,
+      "role": "consolidation_application",
+      "outcome_key": "integrated-ensemble-performance",
+      "family": "integrated-performance",
+      "reason": "Compound-time integrated performance: 16-bar 6/8 phrase-reading form with contrasting sparse/displaced sections and a ride-cymbal return of the opening reading phrase."
+    },
+    {
+      "id": "p10_swing_comping_recovery",
+      "disposition": "primary",
+      "stage": 10,
+      "role": "consolidation_application",
+      "outcome_key": "integrated-ensemble-performance",
+      "family": "integrated-performance",
+      "reason": "Swing integrated performance: 16 bars of continuing ride and pedal time with changing snare/kick comping, a two-bar recovery, crash landing and changed-dynamic return."
+    },
+    {
+      "id": "s01_pulse_omission_assessment",
+      "disposition": "held_out_probe",
+      "stage": 2,
+      "role": "assessment_probe",
+      "outcome_key": "rest-omission-reading",
+      "family": "on-beat-omission-reading",
+      "reason": "Matched pulse/omission assessment probe, equal demand to s01_on_beat_omission; held out from teaching, recommendations and normal browsing."
+    },
+    {
+      "id": "g03_backbeat_ghost_control_assessment",
+      "disposition": "held_out_probe",
+      "stage": 3,
+      "role": "assessment_probe",
+      "outcome_key": "backbeat-ghost-dynamics",
+      "family": "ghost-note-groove",
+      "reason": "Matched backbeat/ghost-control assessment probe, equal demand to g03_ghost_groove_1and; held out from teaching, recommendations and normal browsing."
+    },
+    {
+      "id": "l04_independent_foot_transfer_assessment",
+      "disposition": "held_out_probe",
+      "stage": 6,
+      "role": "assessment_probe",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "independent-foot-systems",
+      "reason": "Matched stage 6 independent-foot assessment probe, equal demand to l04_pedal_foot_independence; held out from teaching, recommendations and normal browsing."
     }
   ],
   "revisits": [
@@ -1653,7 +1710,7 @@
     {
       "key": "s04-matched-reference",
       "ids": ["s04_eighth_displacement", "s04_eighth_displacement_placement", "s04_eighth_displacement_assessment"],
-      "description": "The S04 assessment is a matched equal-demand reference held out from teaching coverage as a probe."
+      "description": "The S04 assessment is a matched equal-demand reference held out from teaching coverage as a probe; changed assessment bars 2 and 4 are compared with reference bars 1 and 3 relative to s03_isolated_offbeat_placement."
     },
     {
       "key": "w09-hand-changes-despite-phrase-length-1",
@@ -1667,8 +1724,18 @@
     },
     {
       "key": "advanced-ensemble-gap",
-      "ids": [],
-      "description": "No advanced ensemble studies exist in the catalogue; repeats, speed changes, tags alone and warm-ups cannot fill this outcome."
+      "ids": ["p10_straight_dynamic_fill_landing", "p10_compound_phrase_reading", "p10_swing_comping_recovery"],
+      "description": "Residual limits after stage 10: the endpoint is advanced fixed-study performance and does not claim improvisation, musical interaction, professional proficiency, ensemble/accompaniment audio or held-out assessment probes."
+    },
+    {
+      "key": "matched-assessment-probes",
+      "ids": [
+        "s04_eighth_displacement_assessment",
+        "s01_pulse_omission_assessment",
+        "g03_backbeat_ghost_control_assessment",
+        "l04_independent_foot_transfer_assessment"
+      ],
+      "description": "Four matched assessment-only probes (pulse/omission, backbeat/ghost control, independent-foot transfer and S04 displacement) stay out of teaching, recommendations, focused paths, stage denominators and normal browsing; prior exposure is known or uncertain, never assumed unseen."
     }
   ],
   "dependencies": [
@@ -1743,8 +1810,8 @@
     },
     "10": {
       "first_teaching": 1,
-      "consolidation_application": 0,
-      "primary_ids": 1,
+      "consolidation_application": 2,
+      "primary_ids": 3,
       "families": 1
     }
   }

@@ -1,12 +1,9 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
-import { readFileSync } from 'node:fs';
-import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
+import { BUILTIN_EXERCISE_COUNT, fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
-// The library badge counts the embedded built-in catalogue plus personal
-// imports. Derive the built-in total from the same versioned manifest the app
-// embeds so new content does not need another hardcoded number here.
-const builtinExerciseCount = (JSON.parse(readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8')) as { exercises: unknown[] }).exercises.length;
+// The library badge counts browsable built-ins plus personal imports. The
+// shared fixture already excludes assessment-only probes (#729).
 
 test('acoustic snare layers preload before the first audio interaction', async ({ page }) => {
   const requested:string[]=[];
@@ -51,7 +48,7 @@ test('first-use workspace renders real notation and lifecycle controls', async (
   await expect(settingsButton).toHaveText('');
   const libraryButton=page.getByRole('button',{name:/MIDI library/});
   await expect(libraryButton.locator('svg.lucide')).toHaveCount(1);
-  await expect(libraryButton.locator('.library-count')).toHaveText(String(builtinExerciseCount));
+  await expect(libraryButton.locator('.library-count')).toHaveText(String(BUILTIN_EXERCISE_COUNT));
   await expect(page.locator('.score-meta #midi-library-trigger')).toHaveCount(1);
   await expect(page.locator('.topbar #midi-library-trigger')).toHaveCount(0);
   const topbarButtons=await page.locator('.stats-trigger').evaluateAll(elements=>elements.map(element=>{

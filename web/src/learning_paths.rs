@@ -546,7 +546,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// The published Zero to Hero stage journey view (stages 0–9). This is a
+/// The published Zero to Hero stage journey view (stages 0–10). This is a
 /// path-like handle over the canonical catalogue for the existing library,
 /// launch, results and Continue flow; it is not one of the five focused paths.
 pub fn stage_journey_definition() -> &'static LearningPathDefinition {
@@ -627,6 +627,13 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
                 focus_skill: Some(SkillTag::Groove),
                 focus_exception: None,
             },
+            LearningStageDefinition {
+                id: "integrated-performances",
+                title: "Integrated performances",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Fills),
+                focus_exception: None,
+            },
         ],
     })
 }
@@ -684,13 +691,17 @@ fn view_entries_in(
 ) -> Vec<&'static BuiltinRudiment> {
     let mut entries: Vec<&'static BuiltinRudiment> = catalogue
         .iter()
-        .filter(|entry| view.selection.matches(entry, &view.curated_order))
+        .filter(|entry| {
+            !crate::catalogue::is_assessment_only(entry)
+                && view.selection.matches(entry, &view.curated_order)
+        })
         .collect();
 
     // Pins are explicit inclusions: they may add an entry the rule did not
     // select, but a later exclusion still removes it.
     for pin in &view.pins {
         if let Some(entry) = catalogue_entry_in(catalogue, pin.exercise_id)
+            && !crate::catalogue::is_assessment_only(entry)
             && !entries.iter().any(|candidate| candidate.id == entry.id)
         {
             entries.push(entry);
@@ -2227,8 +2238,15 @@ mod tests {
         // Z04b fill-recovery studies (#721), the four Z04d independent-foot
         // studies (#723), the four Z04e feel/orchestration studies (#724)
         // the three Z05a compound-meter studies (#725), the four Z05b swing
-        // ride studies (#726) and the four Z05c comping studies (#727).
-        assert_eq!(entries.len(), 81);
+        // ride studies (#726), the four Z05c comping studies (#727) and the
+        // three Z05d integrated performances (#728). Assessment-only probes
+        // are excluded from the teaching pool.
+        assert_eq!(entries.len(), 83);
+        assert!(
+            entries
+                .iter()
+                .all(|entry| !entry.id.ends_with("_assessment"))
+        );
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2505,6 +2523,7 @@ mod tests {
             builtin_catalogue()
                 .iter()
                 .filter(|entry| entry.pas_number.is_none())
+                .filter(|entry| !crate::catalogue::is_assessment_only(entry))
                 .count()
         );
     }
