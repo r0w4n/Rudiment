@@ -1353,6 +1353,10 @@ test('cancelling an active speed check restores the prior tempo', async ({ page 
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 1', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
+  // Issue 772: the player's own loop count must survive a cancelled speed
+  // check; the Coach run forces one loop of its own.
+  await page.locator('#loop-control-trigger').click();
+  await page.getByRole('button', { name: '4 LOOPS', exact: true }).click();
   await setMetronome(page, true);
   await enableWrittenNoteReference(page);
   await page.locator('#visual-metronome').click();
@@ -1372,6 +1376,7 @@ test('cancelling an active speed check restores the prior tempo', async ({ page 
   await expect(page.locator('.visual-metronome-label')).toHaveText('75 BPM');
   await page.getByRole('button', { name: 'Coach', exact: true }).click();
   await expect(page.locator('.visual-metronome-label')).toHaveText('70 BPM');
+  await expect(page.locator('#loop-control-trigger')).toHaveText('1/4 LOOPS');
   await expect(page.locator('.adaptive-status')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Start/ })).toBeVisible();
 });
