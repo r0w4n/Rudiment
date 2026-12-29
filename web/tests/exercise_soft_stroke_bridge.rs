@@ -14,6 +14,10 @@ use rudiment_core::authoring::{
 use rudiment_core::authoring_validation::{
     MusicalEvidence, MusicalProfileError, OnsetKey, QuarterPosition, reconcile_with_midi,
 };
+use rudiment_core::dynamics::{
+    DynamicIntent, DynamicOutcome, DynamicsThresholds, assess, intent_from_authored_velocity,
+    summarize,
+};
 use rudiment_core::{Exercise, Hand, parse_midi};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -266,14 +270,65 @@ fn stage4_bridge_events_profiles_and_velocity_layers() {
     assert_eq!(p.fixed_limbs, vec![Limb::Rf, Limb::Rh]);
     assert_eq!(p.reading_limb, Some(Limb::Lh));
 
-    // Failing mutations: a ghost moved onto the beat and a foot limb on snare.
+    // Timing-only alternative: authored ghost (45) and tap (80) strokes carry
+    // explicit dynamic intent, and without velocity evidence (no calibrated
+    // pad) dynamics reports Unavailable instead of a failure. Timing stays the
+    // only graded demand for these studies.
+    let ex_a = parsed(A);
+    let ghost = ex_a
+        .hits
+        .iter()
+        .find(|h| h.velocity == 45)
+        .expect("ghost stroke");
+    let tap = ex_a
+        .hits
+        .iter()
+        .find(|h| h.velocity == 80)
+        .expect("tap stroke");
+    assert_eq!(
+        intent_from_authored_velocity(ghost.velocity),
+        DynamicIntent::Ghost
+    );
+    assert_eq!(
+        intent_from_authored_velocity(tap.velocity),
+        DynamicIntent::Tap
+    );
+    let thresholds = DynamicsThresholds::default();
+    let ghost_outcome = assess(ghost.velocity, DynamicIntent::Ghost, None, &thresholds);
+    let tap_outcome = assess(tap.velocity, DynamicIntent::Tap, None, &thresholds);
+    assert_eq!(ghost_outcome, DynamicOutcome::Unavailable);
+    assert_eq!(tap_outcome, DynamicOutcome::Unavailable);
+    assert!(!ghost_outcome.is_dynamic_failure());
+    let summary = summarize(&[ghost_outcome, tap_outcome]);
+    assert!(summary.unavailable);
+    assert_eq!((summary.passed, summary.failed), (0, 0));
+    assert_eq!(summary.accuracy, None);
+
+    // Failing mutations: a ghost moved onto the beat is rejected by
+    // reconcile_with_midi, and a foot limb on snare is rejected.
     let mut wrong = snare_set(BRIEF_A);
     wrong.remove(&pos(1, 1, SNARE));
     wrong.insert(pos(1, 2, SNARE));
     assert_ne!(
         wrong,
         expected_set(A),
-        "moved ghost mutations must not pass the brief check"
+        "moved ghost mutations must change the brief set"
+    );
+    let mut wrong_evidence = MusicalEvidence::from_exercise(&parsed(A));
+    for onset in &mut wrong_evidence.onsets {
+        if onset.bar == 1 && onset.note == SNARE && onset.offset == QuarterPosition::new(1, 2) {
+            onset.offset = QuarterPosition::new(3, 2);
+        }
+    }
+    let ghost_errors = reconcile_with_midi(&profile(A), &wrong_evidence);
+    assert!(
+        ghost_errors
+            .iter()
+            .any(|e| matches!(e, MusicalProfileError::UnexpectedOnset { .. }))
+            && ghost_errors
+                .iter()
+                .any(|e| matches!(e, MusicalProfileError::ExpectedEventMissing { .. })),
+        "moved ghost rejected by reconcile_with_midi: {ghost_errors:?}"
     );
     let mut bad_profile = profile(A);
     for assignment in &mut bad_profile.limb_assignments {
