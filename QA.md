@@ -15,16 +15,18 @@ npm ci
 
 ## Shared commands
 
-| Command                  | Scope                                                                                    |
-| ------------------------ | ---------------------------------------------------------------------------------------- |
-| `npm run qa:quick`       | ESLint, adopted Prettier scope, Rust formatting/checking, and Clippy                     |
-| `npm run qa:unit`        | Locked Rust workspace and JavaScript presentation unit tests                             |
-| `npm run qa:security`    | High/critical npm advisories and RustSec advisories                                      |
-| `npm run qa:a11y`        | Production build plus focused Playwright/axe WCAG automation                             |
-| `npm run qa:browser`     | Production build plus functional and performance-correctness browser tests               |
-| `npm run qa:performance` | Production build plus the existing fast real-Chrome measurements and enforced validation |
-| `npm run qa:full`        | All mandatory local checks, including fast performance validation                        |
-| `npm run qa:report`      | Reprint the latest consolidated result and preserve its failure exit code                |
+| Command                  | Scope                                                                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run qa:quick`       | ESLint (including complexity/size limits), adopted Prettier scope, Rust formatting/checking, Clippy (pedantic ratchet), TypeScript ratchet, and file-size ratchet |
+| `npm run qa:unit`        | Locked Rust workspace and JavaScript presentation unit tests                                                                                                      |
+| `npm run qa:security`    | High/critical npm advisories and RustSec advisories                                                                                                               |
+| `npm run qa:a11y`        | Production build plus focused Playwright/axe WCAG automation                                                                                                      |
+| `npm run qa:browser`     | Production build plus functional and performance-correctness browser tests                                                                                        |
+| `npm run qa:performance` | Production build plus the existing fast real-Chrome measurements and enforced validation                                                                          |
+| `npm run qa:full`        | All mandatory local checks, including fast performance validation                                                                                                 |
+| `npm run qa:report`      | Reprint the latest consolidated result and preserve its failure exit code                                                                                         |
+
+See `docs/quality-ratchets.md` for the warn-only ratchet gates (Clippy pedantic, ESLint complexity/size limits, TypeScript, and per-file line ceilings), their baselines, and how to flip one to fully blocking.
 
 Each command is unattended and returns non-zero when a mandatory check fails, a required metric is missing, a dependent check is skipped, or a required executable is unavailable. The runner continues independent checks so one invocation yields a useful consolidated report. `--skip-build` may be passed after `--` only when the caller has already produced the current `dist/` in the same job.
 

@@ -25,9 +25,14 @@ const checks = {
     args: ['check', '--workspace', '--all-targets', '--locked'],
   },
   'rust-clippy': {
-    label: 'Rust Clippy',
-    command: 'cargo',
-    args: ['clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--', '-D', 'warnings'],
+    label: 'Rust Clippy pedantic ratchet',
+    command: 'node',
+    args: ['scripts/qa/ratchet.mjs', 'clippy-pedantic'],
+  },
+  'file-size': {
+    label: 'File-size ratchet',
+    command: 'node',
+    args: ['scripts/qa/ratchet.mjs', 'file-size'],
   },
   unit: { label: 'Rust unit and integration tests', command: 'cargo', args: ['test', '--workspace', '--locked'] },
   'js-unit': {
@@ -68,19 +73,20 @@ const checks = {
 };
 
 const profiles = {
-  quick: ['eslint', 'format', 'rust-fmt', 'rust-check', 'rust-clippy'],
+  quick: ['eslint', 'format', 'rust-fmt', 'rust-check', 'rust-clippy', 'file-size'],
   unit: ['unit', 'js-unit'],
   security: ['npm-audit', 'cargo-audit'],
   browser: ['build', 'browser'],
   a11y: ['build', 'a11y'],
   performance: ['build', 'performance'],
-  'pre-push': ['eslint', 'format', 'rust-fmt', 'rust-check', 'rust-clippy', 'unit', 'js-unit', 'build'],
+  'pre-push': ['eslint', 'format', 'rust-fmt', 'rust-check', 'rust-clippy', 'file-size', 'unit', 'js-unit', 'build'],
   full: [
     'eslint',
     'format',
     'rust-fmt',
     'rust-check',
     'rust-clippy',
+    'file-size',
     'unit',
     'js-unit',
     'build',
