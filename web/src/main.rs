@@ -872,6 +872,21 @@ fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
 // kit's physical layout — T/Y/U sit left to right like high/mid/floor toms
 // descending in pitch. `r`, Space and dialog-local shortcuts stay reserved,
 // and a held key never repeats (the handler ignores synthetic key repeats).
+// A keyboard strike is scored at the time the key event happened, not at the
+// time this busy main thread got to its handler (issue 769). Browsers report
+// `KeyboardEvent.timeStamp` on the same high-resolution timeline as
+// `performance.now()`. Stamps from another domain (an epoch timestamp, or a
+// future value from a skewed clock) cannot be compared with the transport, so
+// receipt time is used instead. Keyboard-tap calibration reads the same value
+// through the hit path, so both conventions stay identical.
+fn keyboard_event_time_ms(stamp: f64, receipt_ms: f64) -> f64 {
+    if stamp.is_finite() && stamp > 0.0 && stamp <= receipt_ms + 1.0 {
+        stamp
+    } else {
+        receipt_ms
+    }
+}
+
 fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
     match key {
         "k" => Some((Instrument::Kick, Articulation::Center)),
@@ -6889,8 +6904,9 @@ fn App() -> impl IntoView {
             // without one are left to the browser and any focused control.
             key if let Some((instrument, articulation)) = keyboard_drum_binding(key) => {
                 event.prevent_default();
+                let receipt_ms = web_sys::window().unwrap().performance().unwrap().now();
                 key_hit(
-                    web_sys::window().unwrap().performance().unwrap().now(),
+                    keyboard_event_time_ms(event.time_stamp(), receipt_ms),
                     instrument,
                     articulation,
                     108,
@@ -7897,6 +7913,22 @@ mod tests {
 
     include!("checks/coach_session.rs");
     include!("checks/coach_plan.rs");
+
+    #[test]
+    fn keyboard_strikes_keep_their_event_time_through_handler_delay() {
+        // Issue 769: the OS dispatched the key at 1000 ms, but a busy main
+        // thread only ran the handler at 1070 ms. The strike is on time, so
+        // the later receipt must not become the scored time.
+        assert_eq!(keyboard_event_time_ms(1000.0, 1070.0), 1000.0);
+        assert_eq!(keyboard_event_time_ms(1000.0, 1000.2), 1000.0);
+        // Missing or out-of-domain stamps fall back to receipt: an epoch
+        // timestamp, a zero/negative value, NaN and a future stamp.
+        assert_eq!(keyboard_event_time_ms(1_700_000_000_000.0, 1070.0), 1070.0);
+        assert_eq!(keyboard_event_time_ms(0.0, 1070.0), 1070.0);
+        assert_eq!(keyboard_event_time_ms(-5.0, 1070.0), 1070.0);
+        assert_eq!(keyboard_event_time_ms(f64::NAN, 1070.0), 1070.0);
+        assert_eq!(keyboard_event_time_ms(1200.0, 1070.0), 1070.0);
+    }
 
     #[test]
     fn midi_learn_is_disarmed_only_when_its_surface_closes() {
