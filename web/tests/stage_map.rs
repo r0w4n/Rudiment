@@ -524,13 +524,19 @@ fn stage_map_markdown(map: &Value, manifest: &Value, profiles: &Value) -> String
             cell(gap["missing_outcomes"].as_str().unwrap_or("")),
         ));
     }
-    out.push_str(&format!(
-        "\nGap stages: {}. Every other stage meets its recorded minimum budget.\n",
-        gaps.iter()
-            .filter_map(|gap| gap["stage"].as_u64().map(|s| s.to_string()))
-            .collect::<Vec<_>>()
-            .join(", ")
-    ));
+    if gaps.is_empty() {
+        out.push_str(
+            "\nGap stages: none. Every stage 0–10 meets its recorded minimum budget; residual scope limits are listed under special cases.\n",
+        );
+    } else {
+        out.push_str(&format!(
+            "\nGap stages: {}. Every other stage meets its recorded minimum budget.\n",
+            gaps.iter()
+                .filter_map(|gap| gap["stage"].as_u64().map(|s| s.to_string()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
 
     out.push_str("\n## Special cases and revisits\n\n");
     for case in map["special_cases"].as_array().expect("special cases") {
@@ -809,34 +815,45 @@ fn stage_map_rejects_missing_duplicate_stale_tag_only_and_warmup_coverage() {
 fn gap_register_quantifies_missing_stages_and_other_stages_meet_budget() {
     let map = stage_map();
     let gaps = gap_rows(&map);
-    let gap_stages: Vec<u64> = gaps
-        .iter()
-        .filter_map(|gap| gap["stage"].as_u64())
-        .collect();
-    assert_eq!(gap_stages, vec![9, 10]);
-    for gap in &gaps {
-        assert_eq!(gap["unseen_evidence"], true);
-        assert!(!gap["missing_outcomes"].as_str().unwrap().is_empty());
-        assert!(gap["missing_primary_ids"].as_u64().unwrap() > 0);
-    }
     assert!(
-        gaps[1]["missing_outcomes"]
+        gaps.is_empty(),
+        "all stages meet their recorded minimum budgets after stage 10 publication"
+    );
+    // Every stage, including stage 10, now has primary coverage and both
+    // budgets and named outcomes are satisfied by real primary IDs.
+    let stage10_primary: Vec<&str> = map["assignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["disposition"] == "primary" && a["stage"] == 10)
+        .filter_map(|a| a["id"].as_str())
+        .collect();
+    assert_eq!(stage10_primary.len(), 3);
+    assert!(stage10_primary.contains(&"p10_straight_dynamic_fill_landing"));
+    assert!(stage10_primary.contains(&"p10_compound_phrase_reading"));
+    assert!(stage10_primary.contains(&"p10_swing_comping_recovery"));
+    let stage10 = map["stages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|stage| stage["stage"] == 10)
+        .unwrap();
+    assert_eq!(stage10["unseen_evidence"], false);
+    assert!(stage10["missing_outcomes"].as_array().unwrap().is_empty());
+    // Residual scope limits remain documented as a special case.
+    let residual = map["special_cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["key"] == "advanced-ensemble-gap")
+        .unwrap();
+    assert_eq!(residual["ids"].as_array().unwrap().len(), 3);
+    assert!(
+        residual["description"]
             .as_str()
             .unwrap()
-            .contains("advanced ensemble")
+            .contains("does not claim improvisation")
     );
-    // Repeats, benchmark changes and tag-only reappearances cannot create
-    // primary coverage: stages 9-10 have no primary assignment at all.
-    for stage in 9..=10 {
-        assert!(
-            !map["assignments"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|a| a["disposition"] == "primary" && a["stage"] == stage),
-            "stage {stage} has no primary IDs"
-        );
-    }
 }
 
 #[test]

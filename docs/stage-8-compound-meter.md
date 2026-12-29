@@ -56,7 +56,8 @@ cargo test -p rudiment-web --locked --bin rudiment-web
 
 Expected at the Z05a slice: `exercise_compound_phrase` 1 passed; `stage_map`
 4 passed; binary tests 288 passed, 1 ignored. After Z05b the binary count is
-289 passed, 1 ignored. The focused test reconstructs every 6/8 attack
+289 passed, 1 ignored, after Z05c (#727) it is 290 passed, 1 ignored, and
+after Z05d (#728) it is 291 passed, 1 ignored. The focused test reconstructs every 6/8 attack
 and rest from the brief, checks exact ticks, velocities, limbs, phrase
 boundaries and returns to beat 1, and includes a 4/4 rebar mutation that passes
 under a mistaken 4/4 interpretation but is rejected against the real 6/8
