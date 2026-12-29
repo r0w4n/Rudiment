@@ -31,6 +31,16 @@ pub(super) struct ProfileRegistry {
     pub(super) needs_selection: bool,
 }
 
+impl ProfileRegistry {
+    /// True while startup still needs a player choice: either the bridge
+    /// reported a multi-player registry with no selection, or the picker is
+    /// still blocking with no active player (for example after deleting one of
+    /// two players in the chooser).
+    pub(super) fn selection_pending(&self) -> bool {
+        self.needs_selection || (self.multi_user && self.active_id.is_none())
+    }
+}
+
 /// Which profile dialog the player chooser or Settings is showing.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ProfilePrompt {

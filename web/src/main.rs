@@ -1389,6 +1389,7 @@ fn App() -> impl IntoView {
     // Issue 764: arrival stays blank until the registry is read, so the
     // default workspace and notation cannot flash before the picker.
     let profile_registry = RwSignal::new(ProfileRegistry::default());
+    let profile_registry_loaded = RwSignal::new(false);
     let profile_registry_ready = RwSignal::new(false);
     let profile_picker_open = RwSignal::new(false);
     let profile_error = RwSignal::new(None::<String>);
@@ -1405,7 +1406,7 @@ fn App() -> impl IntoView {
     let profile_drain = drain_slot.clone();
     Effect::new(move |_| {
         let exercise_open = profile_registry_ready.get()
-            && !profile_registry.get().needs_selection
+            && !profile_registry.get().selection_pending()
             && !onboarding_open.get()
             && !library_open.get()
             && !profile_picker_open.get();
@@ -1417,6 +1418,21 @@ fn App() -> impl IntoView {
     let midi_status = RwSignal::new("Checking for MIDI drums…".to_string());
     let midi_ports = RwSignal::new(Vec::<MidiPort>::new());
     let selected_midi = RwSignal::new(None::<String>);
+    // Issue 764: the initial MIDI state must be known before startup settles a
+    // blocking page, so a configured kit cannot flash the shared setup page.
+    // If MIDI discovery stalls (for example an unanswered permission prompt),
+    // settle as not-ready after a short grace period instead of staying blank.
+    let midi_state_ready = RwSignal::new(false);
+    let midi_state_timed_out = RwSignal::new(false);
+    if let Some(window) = web_sys::window() {
+        let callback = Closure::once_into_js(move || {
+            if !midi_state_ready.get_untracked() {
+                midi_state_timed_out.set(true);
+            }
+        });
+        let _ = window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 1000);
+    }
     // Issue 391: the startup order is MIDI setup (only when needed), then the
     // player picker, then the selected player's own onboarding/workspace. While
     // selection is pending the shared MIDI state decides whether setup is
@@ -5892,6 +5908,7 @@ fn App() -> impl IntoView {
                         midi_status.set("No MIDI drums detected".into());
                     }
                 }
+                midi_state_ready.set(true);
                 return;
             }
             // Diagnostics stay dormant while every diagnostics view is hidden:
@@ -6010,7 +6027,7 @@ fn App() -> impl IntoView {
         Effect::new(move |_| {
             // Issue 764: do not render notation until player selection has
             // resolved and the workspace can be shown.
-            if !profile_registry_ready.get() || profile_registry.get().needs_selection {
+            if !profile_registry_ready.get() || profile_registry.get().selection_pending() {
                 return;
             }
             if let Ok(value) = serde_wasm_bindgen::to_value(&exercise.get()) {
@@ -6249,19 +6266,6 @@ fn App() -> impl IntoView {
         match JsFuture::from(load_profile_registry()).await {
             Ok(value) => match serde_wasm_bindgen::from_value::<ProfileRegistry>(value) {
                 Ok(registry) => {
-                    // Issue 764: settle the first blocking page before publishing
-                    // the loaded registry, so a pending selection goes straight
-                    // from the blank arrival to the picker (or shared MIDI
-                    // setup) without rendering any workspace content first.
-                    if registry.needs_selection {
-                        let selected = selected_midi.get_untracked();
-                        let midi_ready = selected.is_some()
-                            && configured_midi_input_id().is_none_or(|configured| {
-                                selected.as_deref() == Some(configured.as_str())
-                            });
-                        onboarding_open
-                            .set(!(midi_ready || startup_setup_dismissed.get_untracked()));
-                    }
                     // Only notify the picker signal when the value actually
                     // changes: an unconditional set re-runs the wake-lock
                     // effect and issues a duplicate wake-lock request.
@@ -6278,6 +6282,27 @@ fn App() -> impl IntoView {
                 "Player profiles could not be read: {}",
                 error.as_string().unwrap_or_else(|| format!("{error:?}"))
             ))),
+        }
+        profile_registry_loaded.set(true);
+    });
+    // Issue 764: publish readiness only once both the player registry and the
+    // initial MIDI state are known. Settle the first blocking page before
+    // publishing, so arrival stays blank and goes straight to the picker or
+    // shared MIDI setup without rendering any workspace content first.
+    Effect::new(move |_| {
+        if !profile_registry_loaded.get()
+            || !(midi_state_ready.get() || midi_state_timed_out.get())
+            || profile_registry_ready.get_untracked()
+        {
+            return;
+        }
+        let registry = profile_registry.get_untracked();
+        if registry.needs_selection {
+            let selected = selected_midi.get_untracked();
+            let midi_ready = selected.is_some()
+                && configured_midi_input_id()
+                    .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
+            onboarding_open.set(!(midi_ready || startup_setup_dismissed.get_untracked()));
         }
         profile_registry_ready.set(true);
     });
@@ -7087,7 +7112,7 @@ fn App() -> impl IntoView {
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
       </section>
-      <main class=move || if profile_registry_ready.get() && !profile_registry.get().needs_selection {"app"}else{"app hidden"} inert=move || !profile_registry_ready.get() || profile_registry.get().needs_selection || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
+      <main class=move || if profile_registry_ready.get() && !profile_registry.get().selection_pending() {"app"}else{"app hidden"} inert=move || !profile_registry_ready.get() || profile_registry.get().selection_pending() || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
         let native_activation = matches!(event.key().as_str()," "|"Enter")
           && event.target()
             .and_then(|target|target.dyn_into::<web_sys::Element>().ok())
