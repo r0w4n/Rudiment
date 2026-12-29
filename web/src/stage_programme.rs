@@ -1605,7 +1605,10 @@ fn stage_map_step_for(
     let entry = catalogue_entry(&occurrence.exercise_id)?;
     let stars = best_stars_for(&occurrence.exercise_id, history);
     let attempted = has_eligible_attempt(&occurrence.exercise_id, eligible);
-    let completed = stars >= 3;
+    // A revisit row references prior mastery of the primary occurrence; base
+    // stars cannot show that its changed demand was played (issue 779), so it
+    // is never marked complete.
+    let completed = stars >= 3 && occurrence.role != StageOccurrenceRole::Revisit;
     let equipment_missing = missing_equipment(entry, available);
     let equipment_available =
         learning_paths::equipment_satisfied(&entry.metadata.equipment, available);
@@ -1811,8 +1814,8 @@ fn definition_key(definition: &StageProgrammeDefinition) -> &'static str {
 mod tests {
     use super::*;
     use crate::learning_paths::{
-        ALL_EQUIPMENT, best_gold_stars, learning_paths, path_progress, path_steps,
-        skill_mastery_for, validate_pathways,
+        ALL_EQUIPMENT, STAGE_JOURNEY_ID, best_gold_stars, learning_paths, path_progress,
+        path_steps, skill_mastery_for, validate_pathways,
     };
     use crate::{AppMode, InputSource};
     use rudiment_core::{SCORING_VERSION, SessionSummary};
@@ -3377,7 +3380,7 @@ mod tests {
         assert!(end.stages.iter().all(|stage| stage.complete));
         let end_progress = path_progress(STAGE_JOURNEY_ID, &all_history).unwrap();
         assert_eq!(end_progress.completed_steps, end_progress.total_steps);
-        assert_eq!(end_progress.total_steps, 128);
+        assert_eq!(end_progress.total_steps, 99);
         assert!(path_complete(STAGE_JOURNEY_ID, &all_history));
         assert!(next_recommended_step(STAGE_JOURNEY_ID, &all_history).is_none());
         assert_eq!(
@@ -3387,6 +3390,51 @@ mod tests {
                 .filter(|step| step.stage_index > 10)
                 .count(),
             0
+        );
+    }
+
+    #[test]
+    fn one_primary_performance_does_not_complete_its_revisit() {
+        // Issue 779: one three-star F07 kick performance is one countable
+        // journey completion. The stage-3 revisit asks for the same notes under
+        // a changed demand, so prior mastery must not mark it complete.
+        let history = complete_ids(&["f07_singles_kick_quarters"]);
+        let progress = path_progress(STAGE_JOURNEY_ID, &history).unwrap();
+        assert_eq!(progress.completed_steps, 1);
+        assert_eq!(progress.total_steps, 99);
+
+        let view = stage_map_view(stage_programme(), &history, &ALL_EQUIPMENT);
+        let rows: Vec<&StageMapStep> = view
+            .stages
+            .iter()
+            .flat_map(|stage| stage.steps.iter())
+            .collect();
+        let primary = rows
+            .iter()
+            .find(|row| {
+                row.step.occurrence_key.as_deref() == Some("stage-2-f07_singles_kick_quarters")
+            })
+            .expect("primary F07 row");
+        assert!(primary.completed);
+        let revisit = rows
+            .iter()
+            .find(|row| {
+                row.step.occurrence_key.as_deref() == Some("stage-3-f07-foot-anchor-return")
+            })
+            .expect("revisit F07 row");
+        assert!(
+            !revisit.completed,
+            "prior mastery does not complete the changed demand"
+        );
+        assert!(revisit.attempted, "the revisit references prior mastery");
+        assert_eq!(revisit.stars, 3);
+        // Completion counts distinct primary evidence only.
+        assert_eq!(
+            view.stages
+                .iter()
+                .map(|stage| stage.completed_primary_ids)
+                .sum::<usize>(),
+            1
         );
     }
 
@@ -3471,7 +3519,11 @@ mod tests {
                 step.step.occurrence_key.as_deref() == Some("stage-3-f07-foot-anchor-return")
             })
             .unwrap();
-        assert!(revisit.completed);
+        // Prior mastery of the primary occurrence does not complete the
+        // revisit's changed demand (issue 779); it stays optional.
+        assert!(!revisit.completed);
+        assert!(revisit.attempted);
+        assert_eq!(revisit.stars, 3);
         assert_eq!(revisit.role_label, "Revisit");
         assert!(revisit.revisit_objective.is_some());
         assert!(revisit.changed_demand.is_some());

@@ -1033,7 +1033,18 @@ fn step_status_in(
     history: &[SessionRecord],
     catalogue: &'static [BuiltinRudiment],
 ) -> StepStatus {
-    match best_scored_stars_in(step.exercise_id, history, catalogue) {
+    let stars = best_scored_stars_in(step.exercise_id, history, catalogue);
+    // A revisit asks for the same notes under a changed demand. Base-exercise
+    // mastery does not prove that changed demand was played (issue 779), so a
+    // revisit step is never completed by the primary performance's stars; it
+    // is shown as optional maintenance with the prior best visible.
+    if step.role == Some(StageOccurrenceRole::Revisit) {
+        return match stars {
+            Some(best_stars) if best_stars > 0 => StepStatus::Attempted { best_stars },
+            _ => StepStatus::Unattempted,
+        };
+    }
+    match stars {
         Some(stars) if stars >= 3 => StepStatus::Completed,
         Some(best_stars) => StepStatus::Attempted { best_stars },
         None => StepStatus::Unattempted,
@@ -1050,8 +1061,15 @@ fn progress_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> PathProgress {
     let steps = steps_of_in(definition, catalogue);
-    let total_steps = steps.len();
-    let completed_steps = steps
+    // Optional revisits are counted once through their primary occurrence
+    // (issue 779): they neither add a second completion nor inflate the
+    // denominator with a step that base mastery cannot complete.
+    let countable: Vec<&PathStep> = steps
+        .iter()
+        .filter(|step| step.role != Some(StageOccurrenceRole::Revisit))
+        .collect();
+    let total_steps = countable.len();
+    let completed_steps = countable
         .iter()
         .filter(|step| step_status_in(step, history, catalogue) == StepStatus::Completed)
         .count();
@@ -1088,7 +1106,11 @@ fn next_recommended_step_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> Option<PathStep> {
     steps_of_in(definition, catalogue).into_iter().find(|step| {
-        step_status_in(step, history, catalogue) != StepStatus::Completed
+        // Optional revisits reference prior mastery instead of becoming the
+        // next required step (issue 779), so they never displace the next
+        // primary exercise.
+        step.role != Some(StageOccurrenceRole::Revisit)
+            && step_status_in(step, history, catalogue) != StepStatus::Completed
             && catalogue_entry_in(catalogue, step.exercise_id)
                 .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
             && prerequisites_met_in(step.exercise_id, history, catalogue)

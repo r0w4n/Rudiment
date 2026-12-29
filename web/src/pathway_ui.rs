@@ -762,14 +762,25 @@ fn stage_map_detail(
                 .iter()
                 .map(|step: &StageMapStep| {
                     let title = step.title.clone();
-                    let status_label = if step.completed {
+                    // A revisit references prior mastery rather than claiming
+                    // its changed demand was completed (issue 779).
+                    let revisit = step.step.role == Some(learning_paths::StageOccurrenceRole::Revisit);
+                    let status_label = if revisit {
+                        if step.stars > 0 {
+                            format!("Optional revisit \u{b7} prior best {} of 3 gold stars", step.stars)
+                        } else {
+                            "Optional revisit".to_string()
+                        }
+                    } else if step.completed {
                         "Complete".to_string()
                     } else if step.attempted {
                         format!("In progress \u{b7} {} of 3 gold stars", step.stars)
                     } else {
                         "Not started".to_string()
                     };
-                    let status_slug = if step.completed {
+                    let status_slug = if revisit {
+                        if step.stars > 0 { "in-progress" } else { "not-started" }
+                    } else if step.completed {
                         "complete"
                     } else if step.attempted {
                         "in-progress"
@@ -1055,17 +1066,22 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                   };
                                   let class=if recommended{format!("{class} recommended")}else{class.to_string()};
                                   let class=if is_current{format!("{class} current")}else{class};
-                                  let status_label=match status{
+                                  let revisit=step.role==Some(learning_paths::StageOccurrenceRole::Revisit);
+                                  let status_label=if revisit{
+                                    "Optional revisit"
+                                  }else{match status{
                                     learning_paths::StepStatus::Completed=>"Completed",
                                     learning_paths::StepStatus::Attempted{..}=>"In progress",
                                     _=>"Not attempted",
-                                  };
+                                  }};
                                   let meta=match step.pas_number{Some(number)=>format!("\u{b7} PAS {number}"),None=>String::new()};
-                                  let label=match status{
+                                  let label=if revisit{
+                                    format!("{}: optional revisit, prior best {stars} of 3 gold stars; its changed demand is not counted as completed",entry.title)
+                                  }else{match status{
                                     learning_paths::StepStatus::Completed=>format!("{}: completed, best result 3 of 3 gold stars",entry.title),
                                     learning_paths::StepStatus::Attempted{best_stars}=>format!("{}: in progress, best result {best_stars} of 3 gold stars",entry.title),
                                     _=>format!("{}: not attempted",entry.title),
-                                  };
+                                  }};
                                   let label=if recommended{format!("{label}, up next")}else{label};
                                   let label=if is_current{format!("{label}, currently loaded in the workspace")}else{label};
                                   let load_exercise=step.exercise_id;

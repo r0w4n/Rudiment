@@ -246,7 +246,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning Paths');
 
   const modal = await openStageMap(page);
-  await expect(modal).toContainText('0 of 128 completed · 0% complete');
+  await expect(modal).toContainText('0 of 99 completed · 0% complete');
   await modal
     .getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true })
     .click();
@@ -256,8 +256,8 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   // Direct launch creates no attempt, stars or stage completion before play.
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
-  await expect(page.locator('#stage-map-stage-list')).toBeVisible();
-  await expect(modal).toContainText('0 of 128 completed · 0% complete');
+  await expect(page.locator('#stage-map-scroll')).toBeVisible();
+  await expect(modal).toContainText('0 of 99 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
   // Closing and reloading resumes the active journey from the persisted
