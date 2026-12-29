@@ -1253,6 +1253,10 @@ fn App() -> impl IntoView {
     let attempt_dynamics_feedback = RwSignal::new(None::<String>);
     let displayed_result = Signal::derive(move || historical_result.get().or_else(|| result.get()));
     let history = RwSignal::new(Vec::<SessionRecord>::new());
+    // A rejected IndexedDB write must not look like stored history (issue 776):
+    // the optimistic record is rolled back and this message is surfaced with
+    // the completed result.
+    let history_write_error = RwSignal::new(None::<String>);
     // C10 only reads history detail after an explicit Coach entry. The token
     // invalidates delayed reads on profile changes, history clears and any
     // newer context request; compact history remains the startup path.
@@ -2251,9 +2255,23 @@ fn App() -> impl IntoView {
             if let Some(plan) = warm_up_plan.get_untracked()
                 && let Some(record) = WarmUpSessionRecord::from_session(&current, &plan)
             {
+                let warm_up_id = record.id.clone();
                 if let Ok(value) = serde_wasm_bindgen::to_value(&record) {
                     spawn_local(async move {
-                        let _ = JsFuture::from(save_warm_up_session(value)).await;
+                        match JsFuture::from(save_warm_up_session(value)).await {
+                            Ok(_) => history_write_error.set(None),
+                            Err(error) => {
+                                // Remove the point this run just added: the
+                                // warm-up was not stored and must not be
+                                // presented as a saved session.
+                                warm_up_sessions
+                                    .update(|items| items.retain(|item| item.id != warm_up_id));
+                                history_write_error.set(Some(format!(
+                                    "This warm-up was not saved: {}. It will be lost if you reload.",
+                                    js_error_message(&error)
+                                )));
+                            }
+                        }
                     });
                 }
                 // Rendering the dialog again (or a retried finish) must not add
@@ -2301,12 +2319,34 @@ fn App() -> impl IntoView {
             .cloned();
         comparison
             .set(previous.and_then(|item| Some(current.summary.score? - item.summary.score?)));
-        if let Ok(value) = serde_wasm_bindgen::to_value(&current) {
-            spawn_local(async move {
-                let _ = JsFuture::from(save_session(value)).await;
-            });
-        }
+        // Publish the record optimistically so the result view can compare it
+        // with its own history, then reconcile with the durable store (issue
+        // 776). A rejected write removes it again and reports the failure,
+        // because an unsaved run must not be counted as stored history.
         history.update(|items| items.push(current.clone()));
+        match serde_wasm_bindgen::to_value(&current) {
+            Ok(value) => {
+                let saved_id = current.id.clone();
+                spawn_local(async move {
+                    match JsFuture::from(save_session(value)).await {
+                        Ok(_) => history_write_error.set(None),
+                        Err(error) => {
+                            history.update(|items| items.retain(|item| item.id != saved_id));
+                            history_write_error.set(Some(format!(
+                                "This performance was not saved: {}. It will be lost if you reload.",
+                                js_error_message(&error)
+                            )));
+                        }
+                    }
+                });
+            }
+            Err(error) => {
+                history.update(|items| items.retain(|item| item.id != current.id));
+                history_write_error.set(Some(format!(
+                    "This performance could not be saved: {error}. It will be lost if you reload."
+                )));
+            }
+        }
         // Issue 181: the fresh three-star check must read the just-finished
         // record before it is moved into the result signal.
         let fresh_stars = current.stars();
@@ -7380,6 +7420,7 @@ fn App() -> impl IntoView {
                     </div>
                     <strong class="summary-classification">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up complete"}else{displayed_result.get().map(|session|achievement_copy(&session).0).unwrap_or("")}}</strong>
                     <p>{move || if warm_up_active.get() && historical_result.get().is_none(){"Keep practising the familiar patterns when you are ready."}else{displayed_result.get().map(|session|achievement_copy(&session).1).unwrap_or("")}}</p>
+                    {move || history_write_error.get().map(|message|view!{<p class="history-write-error" role="alert">{message}</p>})}
                     <span class=move || if !warm_up_active.get()&&historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
                   </section>
                   <section class="summary-card breakdown-card">
@@ -7597,7 +7638,7 @@ fn App() -> impl IntoView {
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
-            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p><div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button id="import-history" on:click=move |_|{
+            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p>{move || history_write_error.get().map(|message|view!{<p class="help" role="alert">{message}</p>})}<div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button id="import-history" on:click=move |_|{
               history_import_status.set(None);
               let promise=import_history();
               spawn_local(async move{

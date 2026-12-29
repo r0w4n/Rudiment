@@ -72,6 +72,7 @@
     "tests/e2e/coach-cue-overlay.spec.ts",
     "tests/e2e/player-arrival.spec.ts",
     "tests/e2e/cymbal-compound-fixture.spec.ts",
-    "tests/e2e/notation-feedback-scheduling.spec.ts"
+    "tests/e2e/notation-feedback-scheduling.spec.ts",
+    "tests/e2e/history-storage-failures.spec.ts"
   ]
 }
