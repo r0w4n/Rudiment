@@ -71,6 +71,7 @@
     "tests/e2e/technique-drill.spec.ts",
     "tests/e2e/coach-cue-overlay.spec.ts",
     "tests/e2e/player-arrival.spec.ts",
-    "tests/e2e/cymbal-compound-fixture.spec.ts"
+    "tests/e2e/cymbal-compound-fixture.spec.ts",
+    "tests/e2e/notation-feedback-scheduling.spec.ts"
   ]
 }
