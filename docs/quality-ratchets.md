@@ -16,3 +16,16 @@ Existing `#[allow(clippy::too_many_arguments)]` suppressions and the one
 `#[allow(clippy::type_complexity)]` suppression are documented exceptions for this
 stage; do not add a new `allow` without a comment that justifies it. Removing the
 suppressions or lowering the baseline is follow-up work.
+
+## ESLint complexity and size limits
+
+`eslint.config.mjs` sets `complexity`, `max-lines` and `max-params` at ceilings the
+current source passes. They are warnings so the legacy lint command can report
+them, and the `eslint-limits` ratchet compares the full ESLint finding count with
+its baseline. New limit findings fail; lowering a ceiling is allowed only once the
+affected file passes at the lower value.
+
+The source `web/js/bridge.js` is linted. The generated `web/public/bridge.js`
+bundle is excluded with the rest of `web/public/**`: `npm run bundle` builds it
+from the linted source and bundles pinned third-party libraries, so linting it
+reports findings in dependency code rather than project code.

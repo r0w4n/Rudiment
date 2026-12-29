@@ -4,6 +4,10 @@
     "clippy-pedantic": {
       "mode": "ratchet",
       "baseline": 1495
+    },
+    "eslint-limits": {
+      "mode": "ratchet",
+      "baseline": 0
     }
   }
 }

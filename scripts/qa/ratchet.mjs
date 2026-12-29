@@ -97,6 +97,34 @@ function measureClippy() {
   return [...diagnostics.values()];
 }
 
+function measureEslint() {
+  const result = execute('npx', ['eslint', '.', '--format', 'json']);
+  if (result.status !== 0 && result.status !== 1) {
+    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail('ESLint did not complete cleanly.');
+  }
+  let results;
+  try {
+    results = JSON.parse(result.stdout);
+  } catch {
+    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail('ESLint did not return JSON diagnostics.');
+  }
+  const violations = [];
+  for (const fileResult of results) {
+    const file = path.relative(root, fileResult.filePath);
+    for (const message of fileResult.messages) {
+      const rule = message.ruleId ?? 'fatal';
+      violations.push({
+        rule,
+        text: `${file}:${message.line ?? 0}:${message.column ?? 0}: ${rule}: ${message.message}`,
+      });
+    }
+  }
+  if (result.status !== 0 && violations.length === 0) fail('ESLint exited with an error but reported no diagnostics.');
+  return violations;
+}
+
 function loadGate(name) {
   let config;
   try {
@@ -117,6 +145,9 @@ const gate = loadGate(gateName);
 switch (gateName) {
   case 'clippy-pedantic':
     report(gateName, gate, measureClippy());
+    break;
+  case 'eslint-limits':
+    report(gateName, gate, measureEslint());
     break;
   default:
     fail(`Unsupported quality ratchet gate: ${gateName}`);
