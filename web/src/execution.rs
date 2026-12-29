@@ -14,9 +14,9 @@ use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionStart, ScoringHit, SeamlessTransition, Tempo,
 };
 use rudiment_core::{
-    DEFAULT_MATCH_MS, Exercise, Instrument, Judgement, ObservedHit, SCORING_INVALID_HIT_PENALTY,
-    SCORING_VERSION, ScoringFeedback, SessionSummary, TempoChange, elapsed_ms_at_beat,
-    performance_rating_with_perfect,
+    DEFAULT_MATCH_MS, Exercise, IncrementalScorer, Instrument, Judgement, ObservedHit,
+    SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringFeedback, SessionSummary, TempoChange,
+    elapsed_ms_at_beat, performance_rating_with_perfect,
 };
 #[cfg(test)]
 use rudiment_core::{
@@ -67,6 +67,31 @@ pub(super) fn count_in_hit_is_scorable(
     first_hit_ms: f64,
 ) -> bool {
     scorer_active && timestamp_ms >= first_hit_ms - DEFAULT_MATCH_MS
+}
+
+/// Whether the retained (outgoing) attempt owns a boundary hit, or the active
+/// successor does.
+///
+/// Both ledgers can reach the same hit at a seamless handoff. Handing it to
+/// the retained attempt unconditionally made an exact successor downbeat an
+/// extra on the outgoing pass and a miss on the incoming one (issue 773).
+/// Attribute the hit to the attempt whose nearest open expected note is
+/// closest; on an exact tie the retained attempt keeps it, so a true late hit
+/// stays on the note it is late for.
+pub(super) fn retained_owns_boundary_hit(
+    retained: &IncrementalScorer,
+    successor: Option<&IncrementalScorer>,
+    calibrated_ms: f64,
+    instrument: Instrument,
+) -> bool {
+    let Some(retained_distance) = retained.attribution_distance_ms(calibrated_ms, instrument)
+    else {
+        return false;
+    };
+    match successor.and_then(|scorer| scorer.attribution_distance_ms(calibrated_ms, instrument)) {
+        Some(successor_distance) => retained_distance <= successor_distance,
+        None => true,
+    }
 }
 
 /// Whether one of this run's first two expected notes settled as a miss with

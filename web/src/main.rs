@@ -159,7 +159,8 @@ use execution::{
 use execution::{
     RepeatAttemptAggregate, confirmed_attempt_is_good, count_in_hit_is_scorable,
     count_in_origin_shift, first_two_note_missed, frame_origin_ms, rebase_hits_for_resume,
-    resumable_origin, session_start_ms_at_beat, validated_handoff_start,
+    resumable_origin, retained_owns_boundary_hit, session_start_ms_at_beat,
+    validated_handoff_start,
 };
 use library_filters::{
     Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES, LIBRARY_TECHNIQUES, LIBRARY_TYPES,
@@ -5240,9 +5241,20 @@ fn App() -> impl IntoView {
             let active_gap_now = active_gap.get_untracked();
             let drain_routed = {
                 let mut drain = drain_for_hit.borrow_mut();
+                // Both the retained tail and the live successor can reach a
+                // seam hit (issue 773). Compare their nearest open notes before
+                // committing the observation, so an exact successor downbeat
+                // belongs to the successor rather than becoming an outgoing
+                // extra. The successor borrow is scoped to this block.
+                let successor_scorer = scoring_for_hit.borrow();
                 match drain.as_mut() {
                     Some(ledger)
-                        if ledger.scorer.can_attribute(calibrated_ms, event.instrument) =>
+                        if retained_owns_boundary_hit(
+                            &ledger.scorer,
+                            successor_scorer.as_ref(),
+                            calibrated_ms,
+                            event.instrument,
+                        ) =>
                     {
                         // Drain-routed results are timed against the
                         // retained attempt's own origin (issue 158 review):
@@ -9003,6 +9015,87 @@ mod tests {
         assert!(!count_in_hit_is_scorable(false, 500.0, 480.0));
         // Far ahead of the first practice beat stays rejected.
         assert!(!count_in_hit_is_scorable(true, 100.0, 480.0));
+    }
+
+    #[test]
+    fn exact_successor_downbeat_is_not_an_outgoing_extra() {
+        // Issue 773: a 180 BPM sixteenth seam. The outgoing snare tail is at
+        // beat 3.75 (2,250 ms on a 1,000 ms origin); the incoming attempt's
+        // first note is its beat zero (2,333.333 ms). Both same-instrument
+        // windows cover the second strike, so routing must compare them.
+        fn seam_expected(id: &str, beat: f64) -> ExpectedHit {
+            ExpectedHit {
+                id: id.into(),
+                tick: (beat * 480.0).round() as u64,
+                beat,
+                notation_beat: beat,
+                raw_duration_ticks: Some(120),
+                notation_duration_beats: 0.25,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity: 100,
+                accent: false,
+                grace: false,
+                hand: rudiment_core::Hand::Unknown,
+                channel: 9,
+                note: 38,
+            }
+        }
+        fn seam_strike(ms: f64) -> ObservedHit {
+            ObservedHit {
+                timestamp_ms: ms,
+                instrument: Instrument::Snare,
+                articulation: Articulation::Center,
+                velocity: 100,
+                source: InputSource::Demo,
+                raw_note: Some(38),
+                raw_channel: None,
+            }
+        }
+        let outgoing_expected = [seam_expected("out", 3.75)];
+        let successor_expected = [seam_expected("in", 0.0)];
+        let incoming_origin = 2_333.333_333_333_333;
+        let mut outgoing = IncrementalScorer::new(
+            &outgoing_expected,
+            180.0,
+            1_000.0,
+            ScoringConfig::default(),
+            &[],
+        );
+        let mut successor = IncrementalScorer::new(
+            &successor_expected,
+            180.0,
+            incoming_origin,
+            ScoringConfig::default(),
+            &[],
+        );
+        // First strike is exactly the outgoing tail and stays there.
+        let first = 2_250.0;
+        assert!(retained_owns_boundary_hit(
+            &outgoing,
+            Some(&successor),
+            first,
+            Instrument::Snare
+        ));
+        outgoing.observe(seam_strike(first), first).unwrap();
+        // A hit still nearer the outgoing target (30 ms late) stays on it.
+        assert!(
+            retained_owns_boundary_hit(&outgoing, Some(&successor), 2_280.0, Instrument::Snare),
+            "a true late hit stays on the outgoing note"
+        );
+        // The successor's exact downbeat belongs to the successor.
+        let second = incoming_origin;
+        assert!(
+            !retained_owns_boundary_hit(&outgoing, Some(&successor), second, Instrument::Snare),
+            "an exact successor downbeat belongs to the successor"
+        );
+        successor.observe(seam_strike(second), second).unwrap();
+        let outgoing_summary = outgoing.finish().unwrap();
+        let successor_summary = successor.finish().unwrap();
+        assert_eq!(outgoing_summary.matched, 1);
+        assert_eq!(outgoing_summary.extras, 0);
+        assert_eq!(successor_summary.matched, 1);
+        assert_eq!(successor_summary.missed, 0);
     }
 
     #[test]
