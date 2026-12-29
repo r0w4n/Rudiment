@@ -1219,9 +1219,9 @@ fn App() -> impl IntoView {
     let pending_warm_up_load = RwSignal::new(false);
     let warm_up_request = RwSignal::new(0u64);
     let warm_up_loading = RwSignal::new(false);
-    let warm_up_offer = RwSignal::new(true);
     let warm_up_error = RwSignal::new(None::<String>);
     let warm_up_history_ready = RwSignal::new(false);
+    let warm_up_sessions_ready = RwSignal::new(false);
     let warm_up_favourites_ready = RwSignal::new(false);
     let warm_up_sessions = RwSignal::new(Vec::<WarmUpSessionRecord>::new());
     let warm_up_plan = RwSignal::new(None::<crate::warm_up::WarmUpPlan>);
@@ -4521,11 +4521,10 @@ fn App() -> impl IntoView {
             // A fresh start begins the gap cycle at its first bar; retry and
             // chunk history belongs to the previous activity (D5).
             carried_gap_bars_for_start.set(0);
-            // Any start path, including a drum hit, supersedes an entry offer
-            // and an unfinished warm-up preparation.
+            // Any start path, including a drum hit, supersedes an unfinished
+            // warm-up preparation.
             warm_up_request.update(|request| *request += 1);
             warm_up_loading.set(false);
-            warm_up_offer.set(false);
             result_modal_open.set(false);
             selection_changed.set(false);
             // Issue 284: starting, restarting or retrying from the results
@@ -5623,6 +5622,7 @@ fn App() -> impl IntoView {
         Rc::new(move |planned, fallback_path_id| {
             if warm_up_loading.get_untracked()
                 || !warm_up_history_ready.get_untracked()
+                || !warm_up_sessions_ready.get_untracked()
                 || !warm_up_favourites_ready.get_untracked()
             {
                 return;
@@ -5639,7 +5639,11 @@ fn App() -> impl IntoView {
             let request = warm_up_request.get_untracked() + 1;
             warm_up_request.set(request);
             let plan = planned.unwrap_or_else(|| {
-                warm_up::plan(&history.get_untracked(), &favourites.get_untracked())
+                warm_up::plan(
+                    &history.get_untracked(),
+                    &warm_up_sessions.get_untracked(),
+                    &favourites.get_untracked(),
+                )
             });
             warm_up_plan.set(Some(plan.clone()));
             let callback = callback.clone();
@@ -5702,7 +5706,6 @@ fn App() -> impl IntoView {
                             &JsValue::FALSE,
                             &JsValue::from_str(""),
                         );
-                        warm_up_offer.set(false);
                         if !automatic {
                             onboarding_open.set(false);
                         }
@@ -5753,6 +5756,7 @@ fn App() -> impl IntoView {
             if startup_session_decided.get()
                 || startup_session_chosen.get()
                 || !warm_up_history_ready.get()
+                || !warm_up_sessions_ready.get()
                 || !warm_up_favourites_ready.get()
                 || !settings_loaded.get()
                 || !imports_restored.get()
@@ -5768,7 +5772,12 @@ fn App() -> impl IntoView {
                     .get()
                     .then(|| selected_learning_path.get())
             });
-            match startup_session::select(&history.get(), &favourites.get(), path_id.as_deref()) {
+            match startup_session::select(
+                &history.get(),
+                &warm_up_sessions.get(),
+                &favourites.get(),
+                path_id.as_deref(),
+            ) {
                 startup_session::StartupSession::WarmUp(plan) => {
                     startup_session_decided.set(true);
                     startup_session_loading.set(true);
@@ -6236,7 +6245,8 @@ fn App() -> impl IntoView {
         warm_up_history_ready,
     ));
     // Warm-up history is independent of ordinary exercise history: it powers
-    // only the warm-up completion chart and never feeds high scores or paths.
+    // the completion chart and feeds the next warm-up selection, but never
+    // enters high scores, mastery or pathways.
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_warm_up_sessions()).await
             && let Ok(mut records) =
@@ -6249,6 +6259,7 @@ fn App() -> impl IntoView {
             });
             warm_up_sessions.set(records);
         }
+        warm_up_sessions_ready.set(true);
     });
     spawn_local(async move {
         if let Ok(value) = JsFuture::from(load_profiles()).await {
@@ -6992,7 +7003,6 @@ fn App() -> impl IntoView {
         let from_settings = onboarding_from_settings.get_untracked();
         warm_up_request.update(|request| *request += 1);
         warm_up_loading.set(false);
-        warm_up_offer.set(false);
         if onboarding_skip.get_untracked() {
             save_onboarding_skip(true);
         }
@@ -7007,8 +7017,7 @@ fn App() -> impl IntoView {
         }
     });
     let enter_practice_action = enter_practice.clone();
-    let start_warm_up_onboarding = StoredValue::new_local(start_warm_up.clone());
-    let start_warm_up_workspace = StoredValue::new_local(start_warm_up);
+    let start_warm_up_onboarding = StoredValue::new_local(start_warm_up);
     let presenter_view = presenter.clone();
     // Issue 181: handles for the results-modal view closures — the prominent
     // manual "Next exercise" action and the visible countdown controls.
@@ -7062,7 +7071,7 @@ fn App() -> impl IntoView {
           </Show>
           <label class="toggle-row onboarding-skip"><input type="checkbox" prop:checked=move || onboarding_skip.get() on:change=move |event|onboarding_skip.set(event_target_checked(&event))/><span>"Don't show me this again"</span></label>
           <div class="onboarding-actions">
-            <button id="onboarding-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_onboarding.get_value()(None,None)>{move || if warm_up_loading.get(){"Preparing warm-up…"}else{"Start personalised warm-up"}}</button>
+            <button id="onboarding-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_sessions_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_onboarding.get_value()(None,None)>{move || if warm_up_loading.get(){"Preparing warm-up…"}else{"Start personalised warm-up"}}</button>
             <button id="onboarding-enter" class="primary" on:click=move |_|enter_practice_action()>"Enter practice workspace"</button>
           </div>
           <Show when=move || warm_up_error.get().is_some()>
@@ -7154,13 +7163,6 @@ fn App() -> impl IntoView {
 
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
-              <Show when=move || warm_up_offer.get() && !onboarding_open.get()>
-                <aside class="warm-up-offer" aria-label="Optional warm-up">
-                  <span>"Start with a short session built from familiar exercises."</span>
-                  <button id="workspace-warm-up" type="button" disabled=move || !warm_up_history_ready.get() || !warm_up_favourites_ready.get() || warm_up_loading.get() on:click=move |_|start_warm_up_workspace.get_value()(None,None)>{move || if warm_up_loading.get(){"Preparing…"}else{"Warm up"}}</button>
-                  <button id="workspace-skip-warm-up" type="button" on:click=move |_|{warm_up_request.update(|request|*request+=1);warm_up_loading.set(false);warm_up_offer.set(false);}>"Skip"</button>
-                </aside>
-              </Show>
               <div class="score-meta">
                 <div class="score-actions" role="group" aria-label="Workspace actions">
                   <button id="view-toggle" class="stats-trigger view-toggle" type="button" aria-label=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} title=move || if highway.get(){"Switch to Notation"}else{"Switch to Highway"} on:click=move |_|{let next=!highway.get_untracked();highway.set(next);save_highway_mode(next);}>{move || if highway.get(){view!{<ListMusic size=19/>}.into_any()}else{view!{<ChartGantt size=19/>}.into_any()}}</button>
