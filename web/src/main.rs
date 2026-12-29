@@ -6000,17 +6000,22 @@ fn App() -> impl IntoView {
 
     {
         let file_callback = file_callback.clone();
+        // Issue 764: bind the file/drop callback immediately, as before. The
+        // workspace is hidden, so this cannot show content, and early callers
+        // such as loadBundledFromLibrary need the callback to be ready.
         Effect::new(move |_| {
-            // Issue 764: the workspace stays hidden until player selection
-            // has resolved, so wait for it before binding notation and drop.
+            let callback = file_callback.as_ref().as_ref().unchecked_ref::<Function>();
+            bind_drop(callback, MAX_MIDI_FILE_BYTES);
+        });
+        Effect::new(move |_| {
+            // Issue 764: do not render notation until player selection has
+            // resolved and the workspace can be shown.
             if !profile_registry_ready.get() || profile_registry.get().needs_selection {
                 return;
             }
             if let Ok(value) = serde_wasm_bindgen::to_value(&exercise.get()) {
                 render_score(value);
             }
-            let callback = file_callback.as_ref().as_ref().unchecked_ref::<Function>();
-            bind_drop(callback, MAX_MIDI_FILE_BYTES);
         });
     }
     Effect::new(move |_| {
