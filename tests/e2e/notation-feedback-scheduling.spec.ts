@@ -1,6 +1,12 @@
-import { test, expect, openApp } from './fixtures';
+import { test, expect, openApp, setCountIn } from './fixtures';
 
 type Rudiment = {
+  audioDiagnostics(): {
+    activeRun: boolean;
+    originProvisional: boolean;
+    originPerformanceMs: number;
+    transportBpm: number;
+  };
   renderScore(exercise: unknown): void;
   queueScoreFeedback(judgements: unknown[]): void;
   flushScoreFeedback(): void;
@@ -27,25 +33,50 @@ const result = {
 // therefore paint it in one coalesced task, not wait for an additional
 // animation-frame opportunity. Withholding rAF callbacks makes the extra
 // fence observable: the hit must still appear.
-test('a queued hit is painted without an animation-frame opportunity', async ({ page }) => {
+test('a scored hit is painted without an extra animation-frame opportunity', async ({ page }) => {
   await openApp(page);
-  await page.evaluate((value) => (window as unknown as { rudiment: Rudiment }).rudiment.renderScore(value), exercise);
-  await page.locator('#notation svg .score-note').first().waitFor();
-  const painted = await page.evaluate(async (judgement) => {
+  await page.locator('#visual-metronome').click();
+  await setCountIn(page, '0');
+  await page.getByLabel('Close metronome settings').click();
+  await page.evaluate(() => {
     const rudiment = (window as unknown as { rudiment: Rudiment }).rudiment;
-    const original = window.requestAnimationFrame;
-    window.requestAnimationFrame = () => 0;
-    try {
-      rudiment.queueScoreFeedback([judgement]);
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      return document.querySelectorAll('#notation svg [data-judgement]').length;
-    } finally {
-      window.requestAnimationFrame = original;
-      rudiment.clearScoreFeedback();
-    }
-  }, result);
-  expect(painted, 'queued feedback is applied in its coalesced task').toBeGreaterThan(0);
+    const queue = rudiment.queueScoreFeedback.bind(rudiment);
+    rudiment.queueScoreFeedback = (judgements) => {
+      // Allow the transport's frames to run. Only withhold a frame requested
+      // by the notation queue itself, after Rust supplies scored feedback.
+      const original = window.requestAnimationFrame;
+      window.requestAnimationFrame = () => 0;
+      try {
+        queue(judgements);
+      } finally {
+        window.requestAnimationFrame = original;
+      }
+    };
+  });
+  await page.locator('.start-button').click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { activeRun, originProvisional } = (
+          window as unknown as { rudiment: Rudiment }
+        ).rudiment.audioDiagnostics();
+        return activeRun && !originProvisional;
+      }),
+    )
+    .toBe(true);
+  await page.evaluate(async () => {
+    const { originPerformanceMs, transportBpm } = (
+      window as unknown as { rudiment: Rudiment }
+    ).rudiment.audioDiagnostics();
+    const strike = originPerformanceMs + 60_000 / transportBpm;
+    await new Promise<void>((resolve) => setTimeout(resolve, strike - performance.now() + 2));
+    const event = new KeyboardEvent('keydown', { key: 'j', bubbles: true });
+    Object.defineProperty(event, 'timeStamp', { value: strike });
+    window.dispatchEvent(event);
+  });
+  await expect(page.locator('#notation .score-note[data-beat="1"]')).toHaveAttribute('data-judgement', 'perfect', {
+    timeout: 4_000,
+  });
 });
 
 // Issue 768: a pause flushes queued feedback before it cancels the scheduled

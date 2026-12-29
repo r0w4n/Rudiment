@@ -401,7 +401,7 @@
         let combined = combined_summaries(&attempts);
         let mut aggregate = RepeatAttemptAggregate::default();
         for attempt in &attempts {
-            aggregate.push(attempt, 4.0, &[0]);
+            aggregate.push(attempt);
         }
         let incremental = aggregate.summary();
 
@@ -432,49 +432,6 @@
             SessionAggregates::from_summary(&combined)
         );
 
-        // The finish-time diagnosis input must match what the concatenated
-        // summary produced. Downstream state keeps only the counts, so compare
-        // the recorded attempt rather than the intentionally unretained
-        // per-hit error lists.
-        let conditions =
-            PracticeConditions::new(60.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 80.0);
-        let expected_observation =
-            diagnosis_observation(1, "exercise", &[0], conditions, 4.0, &combined);
-        let actual_observation = aggregate.observation(1, "exercise", &[0], conditions);
-        assert_eq!(actual_observation.canonical, expected_observation.canonical);
-        assert_eq!(
-            actual_observation
-                .bars
-                .iter()
-                .map(|bar| (bar.bar, bar.expected, bar.perfect, bar.good, bar.missed))
-                .collect::<Vec<_>>(),
-            expected_observation
-                .bars
-                .iter()
-                .map(|bar| (bar.bar, bar.expected, bar.perfect, bar.good, bar.missed))
-                .collect::<Vec<_>>()
-        );
-        let mut expected_state = LearningState::new(16);
-        let mut actual_state = LearningState::new(16);
-        let mut expected_record = expected_state.record(&expected_observation, 0).record;
-        let mut actual_record = actual_state.record(&actual_observation, 0).record;
-        // The repeat aggregate deliberately keeps only counts, so it has no
-        // per-hit errors from which to build the bounded timing summary. Every
-        // other recorded field must still match exactly.
-        assert!(!expected_record.bar_timing.is_empty());
-        assert!(actual_record.bar_timing.is_empty());
-        expected_record.bar_timing.clear();
-        actual_record.bar_timing.clear();
-        // The aggregate keeps the per-pass authored sequence position. A
-        // concatenated summary has only a global result index, so compare the
-        // shared occurrence/count evidence independently of that tie-breaker.
-        for note in &mut expected_record.note_timing {
-            note.authored_order = 0;
-        }
-        for note in &mut actual_record.note_timing {
-            note.authored_order = 0;
-        }
-        assert_eq!(actual_record, expected_record);
     }
 
     #[test]
@@ -492,12 +449,10 @@
         let mut aggregate = RepeatAttemptAggregate::default();
         let baseline = std::mem::size_of_val(&aggregate);
         for _ in 0..1_000 {
-            aggregate.push(&attempt, 4.0, &[0]);
+            aggregate.push(&attempt);
         }
         assert_eq!(std::mem::size_of_val(&aggregate), baseline);
         assert_eq!(aggregate.attempts, 1_000);
-        // The bar map is bounded by the performed selection, not attempts.
-        assert_eq!(aggregate.bars.len(), 1);
         assert!(aggregate.summary().results.is_empty());
     }
 

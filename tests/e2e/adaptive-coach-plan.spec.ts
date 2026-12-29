@@ -272,7 +272,7 @@ test('C10 cancels a delayed detail result when a Coach run takes precedence', as
   await expect(page.locator('.coach-clue')).toHaveCount(0);
 });
 
-test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', async ({ page }) => {
+test('C10 ignores a delayed Performance detail once a Coach check starts', async ({ page }) => {
   await countC10DetailReads(page);
   await page.goto('/');
   await page.evaluate(
@@ -296,27 +296,13 @@ test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', asy
   await page.getByRole('button', { name: 'Coach' }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__c10PendingDetailId)).toBe('c10-delayed-lesson');
 
-  // Coach entry leaves the detail promise held. Switch to ordinary practice
-  // to produce a real settled-attempt diagnosis; the stale detail result must
-  // not replace or accompany that higher-priority lesson when released.
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await page.locator('#visual-metronome').click();
-  await setCountIn(page, '0');
-  await page.getByRole('button', { name: 'Close metronome settings' }).click();
-  await selectBars(page, [1]);
-  await setTempo(page, '240');
-  await page.locator('#loop-control-trigger').click();
-  await page.getByRole('button', { name: '4 LOOPS', exact: true }).click();
+  // Starting the active Coach check supersedes the idle clue request.
   await page.locator('.start-button').click();
-  // Issue 770: with Coach off, ordinary practice surfaces no diagnosis prompt,
-  // so the stale delayed detail is all that could appear. Release it after a
-  // few loops have run and confirm it never surfaces a Coach clue.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await page.waitForTimeout(4_000);
+  await expect(page.locator('.adaptive-status')).toBeVisible();
   await page.evaluate(async () => (window as any).__releaseC10Detail());
-  await page.waitForTimeout(500);
+  await expect(page.locator('.adaptive-status')).toBeVisible();
   await expect(page.locator('.coach-clue')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Practice suggestion' })).toHaveCount(0);
 });
 
 test('Start launches the announced Coach selection once with count-in off', async ({ page }) => {

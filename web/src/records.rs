@@ -208,6 +208,7 @@ pub(super) async fn reload_history(
                 // A failed page read is not an empty history (issue 778). Keep
                 // the last good index, do not mark warm-up history ready from
                 // a failed read, and report the read as unavailable.
+                incomplete_history.set(0);
                 history_read_error.set(Some(format!(
                     "History could not be read from this browser: {}. Showing the last loaded history; progress may be incomplete.",
                     js_error_message(&error)

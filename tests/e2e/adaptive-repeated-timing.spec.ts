@@ -535,12 +535,13 @@ async function performanceScoringOutput(page: Page) {
 
 for (const scenario of [
   { name: 'off', enabled: false, steps: 4, countIn: '0', assisted: true },
+  { name: 'disabled, held on the original setup', enabled: false, steps: 4, countIn: '0', assisted: true, held: true },
   { name: 'quarter', enabled: true, steps: 1, countIn: '1', assisted: true },
   { name: 'eighth', enabled: true, steps: 2, countIn: '0', assisted: false },
   { name: 'eighth triplet', enabled: true, steps: 3, countIn: '1', assisted: true },
   { name: 'sixteenth', enabled: true, steps: 4, countIn: '1', assisted: false },
 ]) {
-  test(`Coach offbeat drill checks and restores a ${scenario.name} click`, async ({ page }) => {
+  test(`Coach offbeat drill checks and restores the original click (${scenario.name})`, async ({ page }) => {
     test.setTimeout(75_000);
     await installMidiDrumInput(page, '__repeatedTimingMidiInput');
     await page.goto('/');
@@ -559,7 +560,7 @@ for (const scenario of [
     const playback = drivePasses(page, {
       passes: 5,
       beatsPerPass: 8,
-      plans: [late, late, late, clean, scenario.assisted ? late : clean],
+      plans: [late, late, late, clean, scenario.assisted && !scenario.held ? late : clean],
     });
     await page.evaluate(() => {
       const runtime = window as any;
@@ -635,8 +636,16 @@ for (const scenario of [
         return runtime.__offbeatUnmatchedMarkers as number;
       }),
     ).toBe(0);
-    await expect(status).toContainText(scenario.assisted ? '7 of 8 on time (was 7)' : '8 of 8 on time (was 7). Held.');
-    if (scenario.assisted) {
+    await expect(status).toContainText(
+      scenario.assisted && !scenario.held ? '7 of 8 on time (was 7)' : '8 of 8 on time (was 7). Held.',
+    );
+    if (scenario.held) {
+      await expect(page.locator('.coach-lesson-save')).toContainText('This lesson was saved on this device.');
+      await page.getByRole('button', { name: 'Coach', exact: true }).click();
+      await page.getByRole('button', { name: 'Coach', exact: true }).click();
+      await expect(page.locator('.coach-lesson-recap')).toContainText('Last lesson');
+      await expect(page.locator('.coach-followup')).toHaveCount(0);
+    } else if (scenario.assisted) {
       await expect(status).toContainText('assisted');
       await expect(status).toContainText('Retry the full selection with an eighth-note click');
       const retry = page.getByRole('button', { name: 'Retry with eighth-note click' });
@@ -656,6 +665,65 @@ for (const scenario of [
     }
   });
 }
+
+test('exact sixteenth-note strikes on both sides of a Coach seam score in their own passes', async ({ page }) => {
+  await installMidiDrumInput(page, '__repeatedTimingMidiInput');
+  await page.goto('/');
+  await page.evaluate(() =>
+    (window as any).rudiment.loadBundledFromLibrary(
+      'public/exercises/rudiments/f04_singles_sixteenths.mid',
+      'Singles - sixteenths',
+    ),
+  );
+  await page.getByLabel('Select bars').click();
+  await page.getByLabel('Bar 1', { exact: true }).check();
+  await page.getByLabel('Close bar selection').click();
+  await setMetronome(page, false);
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('180');
+  await page.getByLabel('Close metronome settings').click();
+  await enableWrittenNoteReference(page);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.selectedMidiInputId())).toBe('adaptive-kit');
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
+
+  const playback = page.evaluate(async () => {
+    const { rudiment: app, __repeatedTimingMidiInputAccess: access } = window as any;
+    const input = access.inputs.get(app.selectedMidiInputId());
+    const deadline = performance.now() + 10_000;
+    const origins: number[] = [];
+    const pending: number[] = [];
+    let firstPass = '';
+    const status = () => document.querySelector('.adaptive-status')?.textContent ?? '';
+    const finished = /Two (steady passes|passes heard)/;
+    while (performance.now() < deadline && !finished.test(status())) {
+      const audio = app.audioDiagnostics();
+      const origin = audio.originPerformanceMs;
+      if (audio.activeRun && !audio.originProvisional && origin > 0) {
+        if (origin !== origins.at(-1)) {
+          origins.push(origin);
+          const stepMs = 60_000 / (4 * audio.transportBpm);
+          // Adoption is announced before the boundary. Keep the outgoing
+          // notes queued so they still sound before the successor downbeat.
+          for (let index = 0; index < 16; index += 1) pending.push(origin + index * stepMs);
+        }
+        if (!firstPass && status().includes('Play again')) firstPass = status();
+      }
+      while (pending.length > 0 && performance.now() >= pending[0]) {
+        input.dispatch([0x99, 38, 100], pending.shift()!);
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 2));
+    }
+    return { origins, firstPass };
+  });
+  await page.locator('.start-button').click();
+  const result = await playback;
+  expect(result.firstPass).toContain('First pass clean: 16 of 16 on time');
+  expect(result.firstPass).not.toMatch(/extra|missed/i);
+  expect(result.origins[1] - result.origins[0]).toBeCloseTo((4 * 60_000) / 180, -1);
+  await expect(page.locator('.adaptive-status')).toContainText(/Two (steady passes|passes heard)/);
+  await expect(page.locator('.coach-guidance')).toContainText('16 of 16 on time');
+  await expect(page.locator('.coach-guidance')).not.toContainText(/extra|missed/i);
+});
 
 test('ordinary Performance after assisted Coach and cancelled speed work matches a clean replay', async ({
   page,

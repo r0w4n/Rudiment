@@ -96,12 +96,6 @@ pub(super) struct Settings {
     /// `rudiment_core::precision`. Absent/invalid/legacy data falls back to
     /// the cold-start default.
     pub(super) precision: Option<PrecisionState>,
-    /// Learner opt-out for adaptive observation/diagnosis (#361). Absent means
-    /// the proposed practice default (enabled).
-    pub(super) diagnosis_enabled: Option<bool>,
-    /// Persisted dismissal key for unchanged diagnosis evidence (#361), so a
-    /// dismissed prompt does not return after a reload.
-    pub(super) diagnosis_dismissed: Option<String>,
 }
 
 impl Settings {
@@ -213,9 +207,23 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("learningPathExplicit", learning_path_explicit, bool);
     field!("activePathway", active_pathway, String);
     field!("precision", precision, PrecisionState);
-    field!("diagnosisEnabled", diagnosis_enabled, bool);
-    field!("diagnosisDismissed", diagnosis_dismissed, String);
     Some(recovered)
+}
+
+#[cfg(test)]
+#[test]
+fn retired_diagnosis_fields_do_not_block_settings_recovery() {
+    let old = serde_json::json!({
+        "bpm": 111,
+        "diagnosisEnabled": "invalid",
+        "diagnosisDismissed": "old exercise",
+    });
+    let recovered = recover_settings(&old).unwrap();
+    assert_eq!(recovered.settings.bpm, Some(111.0));
+    assert!(recovered.rejected.is_empty());
+    let next = serde_json::to_value(&recovered.settings).unwrap();
+    assert!(next.get("diagnosisEnabled").is_none());
+    assert!(next.get("diagnosisDismissed").is_none());
 }
 
 pub(super) fn persist_settings(settings: Settings, error: RwSignal<Option<String>>) {

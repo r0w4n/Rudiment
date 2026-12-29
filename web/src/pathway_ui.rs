@@ -543,6 +543,7 @@ fn stage_map_detail(
     active_pathway: RwSignal<Option<String>>,
     learning_path_origin: RwSignal<Option<String>>,
     learning_stage_index: RwSignal<Option<u8>>,
+    touch_pathway: StoredValue<Rc<dyn Fn()>, LocalStorage>,
 ) -> impl IntoView {
     let view = stage_programme::stage_map_view(
         stage_programme::stage_programme(),
@@ -915,6 +916,7 @@ fn stage_map_detail(
           <button class="learning-path-back" type="button" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
           {if active {
             view! { <button class="learning-path-exit" type="button" aria-label=format!("Exit Pathway \u{b7} {exit_title}") on:click=move |_|{
+              touch_pathway.get_value()();
               active_pathway.set(None);
               learning_path_origin.set(None);
               learning_paths_detail.set(false);
@@ -972,6 +974,7 @@ pub(super) struct PathwayDialogInputs {
     pub(super) pending_path_load: RwSignal<Option<String>>,
     pub(super) focused_stage: RwSignal<Option<u8>>,
     pub(super) learning_stage_index: RwSignal<Option<u8>>,
+    pub(super) touch_pathway: StoredValue<Rc<dyn Fn()>, LocalStorage>,
 }
 
 /// The whole conditional Learning Paths dialog: overview of every committed
@@ -989,6 +992,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
         pending_path_load,
         focused_stage,
         learning_stage_index,
+        touch_pathway,
     } = inputs;
     move || {
         if learning_paths_open.get() {
@@ -1014,7 +1018,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     let current_exercise_id=exercise.get().id;
                     if path_id==learning_paths::STAGE_JOURNEY_ID{
                       let active=active_pathway.get().as_deref()==Some(path_id.as_str());
-                      return stage_map_detail(definition,history_value,current_exercise_id.to_string(),active,focused_stage.get(),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_path_origin,learning_stage_index).into_any();
+                      return stage_map_detail(definition,history_value,current_exercise_id.to_string(),active,focused_stage.get(),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_path_origin,learning_stage_index,touch_pathway).into_any();
                     }
                     let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
                     let next=learning_paths::next_recommended_step(&path_id,&history_value);
@@ -1036,6 +1040,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                             // inside the still-open dialog.
                             let exit_title=definition.title;
                             view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
+                              touch_pathway.get_value()();
                               active_pathway.set(None);
                               learning_path_origin.set(None);
                               learning_paths_detail.set(false);
@@ -1135,7 +1140,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                 {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
                                 {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
                               </div>
-                              <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());selected_learning_path_saved.set(true);active_pathway.set(Some(path_id.to_string()));focused_stage.set(None);learning_paths_detail.set(true);}>"Continue"</button>
+                              <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{touch_pathway.get_value()();selected_learning_path.set(path_id.to_string());selected_learning_path_saved.set(true);active_pathway.set(Some(path_id.to_string()));focused_stage.set(None);learning_paths_detail.set(true);}>"Continue"</button>
                             </article>
                           }
                         }).collect_view()}

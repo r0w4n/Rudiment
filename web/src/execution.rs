@@ -6,10 +6,6 @@
 //! the transport lifecycle, which share one ledger and generation across
 //! practice modes.
 
-use rudiment_core::learning::{
-    AttemptObservation, BarObservation, CanonicalAttemptResult, NoteTimingOutcome,
-    NoteTimingRecord, PracticeConditions,
-};
 use rudiment_core::practice::{
     BarSelection, BarSequence, CountIn, ExecutionStart, ScoringHit, SeamlessTransition, Tempo,
 };
@@ -22,12 +18,10 @@ use rudiment_core::{
 use rudiment_core::{
     ExpectedHit, HitResult, ScoringConfig, beat_at_elapsed_ms, summary_from_results,
 };
-use std::collections::BTreeMap;
 #[cfg(test)]
 use std::collections::HashSet;
 
 use crate::RepeatTolerance;
-use crate::coach_observation::{DiagnosisBarMap, empty_bar_observation, record_bar_judgement};
 #[cfg(test)]
 use crate::live_feedback::{LiveJudgement, display_expected_id};
 use crate::progress::is_white_mastery_from;
@@ -328,18 +322,6 @@ pub(super) struct RepeatAttemptAggregate {
     good: usize,
     early: usize,
     late: usize,
-    /// Canonical judgement counts over every attempt. `expected` is filled
-    /// from the running total when an observation is built.
-    canonical: CanonicalAttemptResult,
-    /// Per-bar diagnosis counts keyed by source bar. The map is bounded by the
-    /// performed selection. `matched_errors_ms` is deliberately not retained:
-    /// it grows with attempts, `LearningState` stores only the counts, and the
-    /// precision tracker receives the live attempt's errors separately.
-    pub(super) bars: BTreeMap<usize, BarObservation>,
-    /// Per-note matched timing outcomes keyed by expected note identity
-    /// (#677). Bounded by the selection's note positions and outcomes, not by
-    /// attempts: repeated notes aggregate their counts.
-    note_timing: BTreeMap<(usize, i64, Instrument, NoteTimingOutcome), (u32, usize)>,
 }
 
 impl RepeatAttemptAggregate {
@@ -350,48 +332,10 @@ impl RepeatAttemptAggregate {
     /// Folds one completed attempt into the running totals. The arithmetic
     /// mirrors `summary_from_results` so the combined aggregate matches the
     /// previous all-at-once combination.
-    pub(super) fn push(
-        &mut self,
-        summary: &SessionSummary,
-        bar_beats: f64,
-        performed_bars: &[usize],
-    ) {
+    pub(super) fn push(&mut self, summary: &SessionSummary) {
         self.attempts += 1;
         self.expected += summary.expected;
-        let bar_map = DiagnosisBarMap::new(bar_beats, performed_bars);
-        // Per-note timing identity folds with the same bar mapping the bar
-        // grouping uses, so a looped run's observation keeps the expected
-        // note identity the single-attempt path records (#677).
-        for record in crate::coach_observation::diagnosis_note_timing(
-            &summary.results,
-            bar_beats,
-            performed_bars,
-        ) {
-            let entry = self
-                .note_timing
-                .entry((
-                    record.bar,
-                    record.offset_micro_beats,
-                    record.instrument,
-                    record.outcome,
-                ))
-                .or_insert((0, record.authored_order));
-            entry.0 += record.count;
-            entry.1 = entry.1.min(record.authored_order);
-        }
         for result in &summary.results {
-            self.canonical.record(result.judgement);
-            if let Some(bar_map) = &bar_map
-                && let Some(bar) = result
-                    .expected_beat
-                    .and_then(|beat| bar_map.source_bar(beat))
-            {
-                let entry = self
-                    .bars
-                    .entry(bar)
-                    .or_insert_with(|| empty_bar_observation(bar));
-                record_bar_judgement(entry, result.judgement);
-            }
             if result.judgement == Judgement::Extra {
                 self.extras += 1;
             }
@@ -479,41 +423,6 @@ impl RepeatAttemptAggregate {
             mastery: is_white_mastery_from(&summary, self.expected_results, !self.expected_unclean),
             stars: performance_rating_with_perfect(&summary, self.expected_perfect).stars,
         }
-    }
-
-    /// The diagnosis observation for the whole repeat run, folded from the
-    /// per-attempt evidence exactly as the previous concatenated summary
-    /// produced it (minus the unread per-hit error lists).
-    pub(super) fn observation(
-        &self,
-        attempt: u64,
-        exercise: &str,
-        performed_bars: &[usize],
-        conditions: PracticeConditions,
-    ) -> AttemptObservation {
-        let mut observation =
-            AttemptObservation::new(attempt, exercise, performed_bars.to_vec(), conditions);
-        let mut canonical = self.canonical;
-        canonical.expected = self.expected;
-        observation.canonical = canonical;
-        observation.bars = self.bars.values().cloned().collect();
-        observation.note_timing = self
-            .note_timing
-            .iter()
-            .map(
-                |((bar, offset_micro_beats, instrument, outcome), (count, authored_order))| {
-                    NoteTimingRecord {
-                        bar: *bar,
-                        offset_micro_beats: *offset_micro_beats,
-                        instrument: *instrument,
-                        outcome: *outcome,
-                        count: *count,
-                        authored_order: *authored_order,
-                    }
-                },
-            )
-            .collect();
-        observation
     }
 }
 

@@ -42,7 +42,6 @@ const measuredChromeSeconds = {
   'tests/e2e/bar-progress-footer.spec.ts': 10.5,
   'tests/e2e/calibration-ordinal.spec.ts': 41.8,
   'tests/e2e/coach-timing-cue.spec.ts': 27.9,
-  'tests/e2e/diagnosis-repetition.spec.ts': 25.3,
   'tests/e2e/exercise-reset.spec.ts': 12.2,
   'tests/e2e/feedback-audio.spec.ts': 21.6,
   'tests/e2e/highway-disable-diagnostics.spec.ts': 12.4,
