@@ -57946,6 +57946,7 @@
             "denominator": 1
           },
           "line": "system",
+          "note": 42,
           "reason": "Closed hat rests during the tom fill on beats 3-4."
         },
         {
@@ -57955,6 +57956,7 @@
             "denominator": 2
           },
           "line": "system",
+          "note": 42,
           "reason": "Closed hat rests during the tom fill on beats 3-4."
         },
         {
@@ -57964,6 +57966,7 @@
             "denominator": 1
           },
           "line": "system",
+          "note": 42,
           "reason": "Closed hat rests during the tom fill on beats 3-4."
         },
         {
@@ -57973,6 +57976,7 @@
             "denominator": 2
           },
           "line": "system",
+          "note": 42,
           "reason": "Closed hat rests during the tom fill on beats 3-4."
         }
       ],

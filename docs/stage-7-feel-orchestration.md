@@ -22,8 +22,10 @@ existing `stage-7-l03-nested-cycles` revisit is now published in this stage;
 | `g07_fill_crash_recovery`   | `g06_tom_fill_transfer`    | Bar 3 carries a four-stroke descending tom fill after a half groove; bar 4 beat 1 is only crash (RH) plus kick (RF), then a complete F15 groove bar follows. |
 
 All four studies use explicit limb assignments (RF kick, LH snare, RH hat/ride/
-crash/toms, LF pedal closure), exact dynamics (kick 90, taps 80, crash accent
-100), and explicit system silences on D's fill-beat hat rests. Equipment
+crash, alternating RH/LH toms: high tom RH, mid tom LH, mid tom RH, floor tom
+LH; LF pedal closure), exact dynamics (kick 90, taps 80, crash accent 100), and
+explicit closed-hat (GM 42) voice-specific system rests on D's fill beats.
+Equipment
 metadata requires hi-hat plus hi-hat pedal for A/B, ride cymbal for C and crash
 cymbal for D; the practice-pad fallback states that a pad cannot evidence the
 pedal closure, ride voice or crash landing, so unsupported gear never claims
