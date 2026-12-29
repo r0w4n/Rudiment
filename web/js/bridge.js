@@ -629,7 +629,7 @@ const visualMetronome = {
     root.dataset.pulse = String(event.step);
     root.dataset.scheduledAt = String(event.performanceTime);
   },
-  render(beat, meter, subdivision, now, gapSuppressed = false, gapUnsupported = false) {
+  render(beat, meter, subdivision, now, gapSuppressed = false, gapUnsupported = false, preparation = null) {
     if (diagnostics.metronomeVisual) {
       const root = this.metronomeRoot();
       if (!root) return;
@@ -638,9 +638,19 @@ const visualMetronome = {
       // announcing a beat that the bar has already left. N is the reserved
       // cell count (ceil) and the position wraps on the exact bar length.
       meter = Number.isFinite(meter) && meter > 0 ? meter : 1;
-      const meterCells = Math.max(1, Math.ceil(meter));
-      const count = beat < 0;
-      const beatInBar = Math.min(meterCells - 1, Math.floor(((beat % meter) + meter) % meter));
+      let meterCells = Math.max(1, Math.ceil(meter));
+      // Preparation is a phase, not an absolute position (issue 782): with a
+      // later bar selected, the score-axis beat stays nonnegative through the
+      // count-in, so `beat < 0` announced PLAY for the whole lead-in. The run
+      // passes its real phase and relative count beat instead.
+      const count = Boolean(preparation?.active);
+      if (count) {
+        meterCells = Math.max(1, Math.round(preparation.beats));
+        meter = meterCells;
+      }
+      const beatInBar = count
+        ? Math.max(0, Math.min(meterCells - 1, Math.floor(preparation.beat + meterCells)))
+        : Math.min(meterCells - 1, Math.floor(((beat % meter) + meter) % meter));
       const last = this.lastDisplayBeat;
       // The suppressed-visual state joins the change detection: a 1-beat bar
       // always shows beatInBar 0, so the quiet transition must not depend on
@@ -2035,6 +2045,11 @@ const audio = {
       updateScore(scoreBeat, undefined, true);
       if (presentation.isActive()) presentation.position(displayBeat, transport.bpm.value);
       const gapSuppressed = gapQuiet && this.gap.hideVisual;
+      // The count-in is preparation until the selected range's first playable
+      // beat. Pass that phase explicitly instead of letting the label infer it
+      // from the absolute score beat (issue 782).
+      const countInActive = run.countBeats > 0 && beat < offset - 0.000001;
+      const preparation = countInActive ? { active: true, beat: beat - offset, beats: run.countBeats } : null;
       visualMetronome.render(
         Math.min(displayBeat, options.totalBeats - 0.000001),
         options.meter,
@@ -2042,6 +2057,7 @@ const audio = {
         now,
         gapSuppressed,
         gapSuppressed && gapUnsupported(this.gap),
+        preparation,
       );
       // UI counters and scoring state do not need 60 updates per second. Keep
       // the playhead on every display frame, independent of the WASM work.

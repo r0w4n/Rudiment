@@ -1206,3 +1206,22 @@ test('a 3/8 bar keeps every downbeat and no false accent', async ({ page }) => {
     'beat 2.5 is not a downbeat',
   ).toBe(true);
 });
+
+// Issue 782: with a later bar selected, the score-axis beat stays nonnegative
+// through the lead-in, so the metronome announced PLAY for the whole count-in.
+// Preparation must be announced until the selected bar's first playable beat.
+test('a later-bar count-in announces preparation, then playback', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.score-note[data-score-bar="2"]').first().click();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '1');
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.locator('#visual-metronome').click();
+  await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
+  await page.getByLabel('Close metronome settings').click();
+  await page.getByRole('button', { name: /Start practice/ }).click();
+  const label = () => page.locator('#visual-metronome').getAttribute('aria-label');
+  // One bar of count-in at 60 BPM leaves four seconds of preparation.
+  await expect.poll(label, { timeout: 3000 }).toMatch(/count-in, beat \d of 4/);
+  await expect.poll(label, { timeout: 8000 }).toMatch(/PLAY, beat \d of 4/);
+});
