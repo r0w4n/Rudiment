@@ -188,6 +188,10 @@ pub(super) struct DiagnosisPromptSignals<'a> {
     pub(super) prompt: &'a RwSignal<Option<DiagnosisRecommendation>>,
     pub(super) dismissed: &'a RwSignal<Option<String>>,
     pub(super) run_dismissed: &'a RwSignal<Option<String>>,
+    /// The Coach boundary (#770): the diagnosis is a pedagogical prompt, so
+    /// ordinary practice with Coach off must neither collect attempts for it
+    /// nor surface a focused-work offer.
+    pub(super) coach: &'a RwSignal<bool>,
 }
 
 /// Record settled repetition summaries as independent diagnosis attempts.
@@ -205,7 +209,7 @@ pub(super) fn record_repetition_summaries(
     summaries: &[SessionSummary],
     consult_policy: bool,
 ) {
-    if summaries.is_empty() {
+    if summaries.is_empty() || !signals.coach.get_untracked() {
         return;
     }
     let mut state = state.borrow_mut();

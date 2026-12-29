@@ -1,14 +1,17 @@
 import type { Page } from '@playwright/test';
 import { test, expect, setCountIn } from './fixtures';
 
-// Issue 444: diagnosis observes every completed musical repetition of an
-// ordinary loop run. A four-loop run must supply four independent attempts
-// (not one), and continuous looping must surface the same recommendation while
-// the transport is still running, without a manual stop/restart.
+// Issue 770: the settled-attempt diagnosis and its focused-practice offer are
+// Coach pedagogical prompts. With Coach off, ordinary isolated practice must
+// stay quiet: four finite loops and continuous looping may collect no
+// suggestions, and no unsolicited drill may be offered.
 //
 // One short bar at 240 BPM keeps each repetition near one second. No hits are
-// played, so every repetition repeats the same persistent weakness and the
-// policy's existing evidence requirements are reached after four repetitions.
+// played, so before the Coach boundary was enforced every repetition repeated
+// the same persistent weakness and the policy surfaced a suggestion after
+// four repetitions (issue 444).
+// The diagnosis policy's own behaviour keeps its Rust unit coverage in
+// crates/core/src/learning/diagnosis.rs.
 
 async function setTempo(page: Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -33,57 +36,28 @@ async function prepareSingleBar(page: Page, count: '4' | '0') {
   await selectLoops(page, count);
 }
 
-const suggestion = (page: Page) =>
-  page.getByRole('region', { name: 'Practice suggestion' });
+const suggestion = (page: Page) => page.getByRole('region', { name: 'Practice suggestion' });
+const focusedTrial = (page: Page) => page.getByRole('region', { name: 'Focused practice trial' });
 
-test('four finite loops supply one diagnosis attempt each', async ({ page }) => {
+test('Coach off offers no focused work after four finite loops', async ({ page }) => {
   await prepareSingleBar(page, '4');
   await page.getByRole('button', { name: /Start practice/ }).click();
-  // Four separate repetitions reach the policy's evidence threshold in one
-  // four-loop run; a single folded observation would never get there.
-  await expect(suggestion(page)).toBeVisible({ timeout: 20_000 });
-  await expect(
-    suggestion(page).getByRole('button', { name: /Start focused practice: bars 1-1/ }),
-  ).toBeVisible();
+  // Four repetitions complete inside this window. The suggestion used to
+  // appear once the policy's evidence threshold was reached.
+  await page.waitForTimeout(6_000);
+  await expect(suggestion(page)).toHaveCount(0);
+  await expect(focusedTrial(page)).toHaveCount(0);
 });
 
-test('infinite looping surfaces a suggestion without stopping the transport', async ({
-  page,
-}) => {
+test('Coach off offers no focused work during continuous looping', async ({ page }) => {
   await prepareSingleBar(page, '0');
   await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(6_000);
+  // Still looping and still quiet: no suggestion, no drill, no pause.
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(suggestion(page)).toBeVisible({ timeout: 20_000 });
-  // Still looping: the suggestion is surfaced at a loop boundary, it does not
-  // end or pause the run.
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-
-  await suggestion(page).getByRole('button', { name: 'Dismiss' }).click();
   await expect(suggestion(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  // Keep looping for several more repetitions. The evidence counts grow with
-  // every failing repetition, but the dismissed section and conditions are
-  // unchanged, so the suggestion must stay away instead of returning after one
-  // repetition.
-  await page.waitForTimeout(4_000);
-  await expect(suggestion(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-});
-
-test('accepting during infinite looping enters focused practice at a boundary', async ({
-  page,
-}) => {
-  await prepareSingleBar(page, '0');
-  await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(suggestion(page)).toBeVisible({ timeout: 20_000 });
-  const focused = page.getByRole('region', { name: 'Focused practice trial' });
-  await suggestion(page)
-    .getByRole('button', { name: /Start focused practice: bars 1-1/ })
-    .click();
-  // The request is applied at the next musical boundary, through the existing
-  // execution start, and never by mutating the live attempt mid-bar.
-  await expect(focused).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(focusedTrial(page)).toHaveCount(0);
 });
 
 test('Coach off shows no Coach cue, clue, plan or follow-up during ordinary looping', async ({ page }) => {
@@ -96,4 +70,5 @@ test('Coach off shows no Coach cue, clue, plan or follow-up during ordinary loop
   await expect(page.locator('.coach-followup')).toHaveCount(0);
   await expect(page.locator('.coach-plan')).toHaveCount(0);
   await expect(page.locator('.adaptive-status')).toHaveCount(0);
+  await expect(suggestion(page)).toHaveCount(0);
 });

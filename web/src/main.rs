@@ -2080,7 +2080,12 @@ fn App() -> impl IntoView {
         // A focused trial also observes its reassessment attempt when the
         // restored full selection makes the run a performance; the diagnosis
         // prompt itself stays practice-only.
+        // #770: the settled-attempt diagnosis is a Coach pedagogical prompt.
+        // With Coach off, ordinary isolated practice stays quiet; only an
+        // already-running focused trial (which belongs to Coach) may observe
+        // its reassessment here.
         if (app_mode.get_untracked() == AppMode::Practice || trial_active)
+            && (adaptive_mode.get_untracked() || trial_active)
             && !adaptive_session_active.get_untracked()
             && (diagnosis_enabled || trial_active)
         {
@@ -2159,6 +2164,7 @@ fn App() -> impl IntoView {
                             prompt: &diagnosis_prompt,
                             dismissed: &diagnosis_dismissed_key,
                             run_dismissed: &diagnosis_run_dismissed,
+                            coach: &adaptive_mode,
                         },
                         &context,
                         &summaries,
@@ -2533,6 +2539,7 @@ fn App() -> impl IntoView {
             let continuous_diagnosis = if !repeat_enabled
                 && repetition == Repetition::Continuous
                 && app_mode.get_untracked() == AppMode::Practice
+                && adaptive_mode.get_untracked()
                 && !adaptive_session_for_launch.get_untracked()
                 && !trial_owns_transport
                 && expected_per_repetition > 0
@@ -3108,6 +3115,7 @@ fn App() -> impl IntoView {
                                         prompt: &diagnosis_prompt_for_launch,
                                         dismissed: &diagnosis_dismissed_for_launch,
                                         run_dismissed: &diagnosis_run_dismissed_for_launch,
+                                        coach: &adaptive_mode,
                                     },
                                     &tracker.context,
                                     &summaries,
@@ -3259,6 +3267,7 @@ fn App() -> impl IntoView {
                                                 prompt: &diagnosis_prompt_for_launch,
                                                 dismissed: &diagnosis_dismissed_for_launch,
                                                 run_dismissed: &diagnosis_run_dismissed_for_launch,
+                                                coach: &adaptive_mode,
                                             },
                                             &tracker.context,
                                             &remaining,
