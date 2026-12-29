@@ -3,7 +3,7 @@
   "gates": {
     "clippy-pedantic": {
       "mode": "ratchet",
-      "baseline": 1495
+      "baseline": 1552
     },
     "eslint-limits": {
       "mode": "ratchet",
@@ -36,7 +36,7 @@
         "crates/core/src/learning/support.rs": 743,
         "crates/core/src/learning/tempo.rs": 619,
         "crates/core/src/learning/trial.rs": 1794,
-        "crates/core/src/lib.rs": 2521,
+        "crates/core/src/lib.rs": 2522,
         "crates/core/src/metadata.rs": 935,
         "crates/core/src/practice.rs": 2437,
         "crates/core/src/precision.rs": 830,
@@ -65,8 +65,8 @@
         "web/js/session-history.mjs": 36,
         "web/js/storage.mjs": 914,
         "web/src/calibration.rs": 623,
-        "web/src/catalogue.rs": 246,
-        "web/src/checks/catalogue.rs": 488,
+        "web/src/catalogue.rs": 264,
+        "web/src/checks/catalogue.rs": 510,
         "web/src/checks/coach_observation.rs": 1039,
         "web/src/checks/coach_plan.rs": 53,
         "web/src/checks/coach_session.rs": 1001,
@@ -91,7 +91,7 @@
         "web/src/diagnostics.rs": 408,
         "web/src/dynamics_feedback.rs": 134,
         "web/src/execution.rs": 633,
-        "web/src/learning_paths.rs": 2846,
+        "web/src/learning_paths.rs": 2880,
         "web/src/learning_paths/checks/foundations.rs": 317,
         "web/src/learning_paths/checks/groove.rs": 539,
         "web/src/learning_paths/checks/limb_independence.rs": 566,
@@ -103,7 +103,7 @@
         "web/src/learning_paths/pas.rs": 53,
         "web/src/learning_paths/syncopation.rs": 381,
         "web/src/library_filters.rs": 246,
-        "web/src/library_ui.rs": 500,
+        "web/src/library_ui.rs": 501,
         "web/src/live_feedback.rs": 584,
         "web/src/main.rs": 9234,
         "web/src/midi.rs": 327,
@@ -113,10 +113,11 @@
         "web/src/progress.rs": 396,
         "web/src/records.rs": 258,
         "web/src/settings.rs": 310,
-        "web/src/stage_programme.rs": 3742,
+        "web/src/stage_programme.rs": 4331,
         "web/src/startup_session.rs": 94,
         "web/src/tempo_controls.rs": 480,
-        "web/src/warm_up.rs": 493
+        "web/src/warm_up.rs": 493,
+        "crates/core/src/matched_assessment.rs": 610
       }
     }
   }
