@@ -6290,13 +6290,13 @@ fn App() -> impl IntoView {
     // publishing, so arrival stays blank and goes straight to the picker or
     // shared MIDI setup without rendering any workspace content first.
     Effect::new(move |_| {
-        if !profile_registry_loaded.get()
-            || !(midi_state_ready.get() || midi_state_timed_out.get())
-            || profile_registry_ready.get_untracked()
-        {
+        if !profile_registry_loaded.get() || profile_registry_ready.get_untracked() {
             return;
         }
         let registry = profile_registry.get_untracked();
+        if registry.needs_selection && !(midi_state_ready.get() || midi_state_timed_out.get()) {
+            return;
+        }
         if registry.needs_selection {
             let selected = selected_midi.get_untracked();
             let midi_ready = selected.is_some()
