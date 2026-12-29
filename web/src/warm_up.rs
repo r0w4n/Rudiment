@@ -1,7 +1,7 @@
 //! Player-history selection for the single-exercise warm-up.
 
 use crate::{
-    BuiltinRudiment, Difficulty, Favourites, SessionRecord, builtin_catalogue,
+    BuiltinRudiment, Difficulty, Favourites, SessionRecord, WarmUpSessionRecord, builtin_catalogue,
     learning_paths::{best_gold_stars, eligible_for_best, record_matches_builtin},
 };
 
@@ -32,11 +32,28 @@ fn suitable(entry: &BuiltinRudiment) -> bool {
     entry.meter == "4/4" && entry.bars >= 2 && entry.note_count > 0
 }
 
+fn warm_up_level(difficulty: &str) -> u8 {
+    match difficulty {
+        "Advanced" => 2,
+        "Intermediate" => 1,
+        _ => 0,
+    }
+}
+
 /// Only a scored attempt with at least two stars establishes ability above
-/// beginner level. Favourites affect preference, never the ability ceiling.
-pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
+/// beginner level. Warm-up results count when they reach the same 75-point
+/// two-star boundary. Favourites affect preference, never the ability ceiling.
+///
+/// The most recent completed ordinary exercise is always included in the next
+/// plan when it fits the ability ceiling, so a new result visibly changes the
+/// warm-up even when older familiar exercises have more lifetime plays.
+pub fn plan(
+    history: &[SessionRecord],
+    warm_ups: &[WarmUpSessionRecord],
+    favourites: &Favourites,
+) -> WarmUpPlan {
     let catalogue = builtin_catalogue();
-    let ability = catalogue
+    let history_ability = catalogue
         .iter()
         .filter(|entry| suitable(entry))
         .filter(|entry| {
@@ -49,6 +66,32 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
         .map(|entry| level(entry.difficulty))
         .max()
         .unwrap_or(0);
+    let warm_up_ability = warm_ups
+        .iter()
+        .filter(|session| session.score >= 75.0)
+        .map(|session| warm_up_level(&session.difficulty))
+        .max()
+        .unwrap_or(0);
+    let ability = history_ability.max(warm_up_ability);
+
+    let mut eligible_sessions = history
+        .iter()
+        .filter(|session| eligible_for_best(session))
+        .collect::<Vec<_>>();
+    eligible_sessions.sort_by(|left, right| {
+        right
+            .ended_at
+            .cmp(&left.ended_at)
+            .then_with(|| right.id.cmp(&left.id))
+    });
+    let latest = eligible_sessions.iter().find_map(|session| {
+        catalogue.iter().find(|entry| {
+            suitable(entry)
+                && entry.id != FOUNDATIONS[0]
+                && level(entry.difficulty) <= ability
+                && record_matches_builtin(session, entry)
+        })
+    });
 
     let mut ranked = catalogue
         .iter()
@@ -61,7 +104,12 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
                 .filter(|session| {
                     eligible_for_best(session) && record_matches_builtin(session, entry)
                 })
-                .count();
+                .count()
+                + warm_ups
+                    .iter()
+                    .flat_map(|session| session.exercise_ids.iter())
+                    .filter(|id| *id == &entry.id)
+                    .count();
             let favourite = favourites.builtin.contains(&entry.id);
             (played > 0 || favourite).then_some((
                 entry,
@@ -83,8 +131,16 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
             .find(|entry| entry.id == FOUNDATIONS[0])
             .expect("foundation exercise exists"),
     ];
-    for (entry, _) in ranked.into_iter().take(2) {
+    if let Some(entry) = latest {
         chosen.push(entry);
+    }
+    for (entry, _) in ranked {
+        if chosen.len() >= 3 {
+            break;
+        }
+        if !chosen.iter().any(|selected| selected.id == entry.id) {
+            chosen.push(entry);
+        }
     }
     for id in FOUNDATIONS.iter().skip(1) {
         if chosen.len() >= 3 {
@@ -128,6 +184,12 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
             eligible_for_best(session) && session.stars() >= 2 && session.bpm.is_finite()
         })
         .map(|session| session.bpm.round().clamp(50.0, 90.0) as u32)
+        .chain(
+            warm_ups
+                .iter()
+                .filter(|session| session.score >= 75.0 && session.bpm.is_finite())
+                .map(|session| session.bpm.round().clamp(50.0, 90.0) as u32),
+        )
         .collect::<Vec<_>>();
     tempos.sort_unstable();
     let bpm = tempos.get(tempos.len() / 2).copied().unwrap_or(60);
@@ -138,9 +200,16 @@ pub fn plan(history: &[SessionRecord], favourites: &Favourites) -> WarmUpPlan {
     }
 }
 
-pub fn personalized_plan(history: &[SessionRecord], favourites: &Favourites) -> Option<WarmUpPlan> {
-    let personalized = plan(history, favourites);
-    (personalized != plan(&[], &Favourites::default())).then_some(personalized)
+pub fn personalized_plan(
+    history: &[SessionRecord],
+    warm_ups: &[WarmUpSessionRecord],
+    favourites: &Favourites,
+) -> Option<WarmUpPlan> {
+    let has_player_data = !history.is_empty()
+        || !warm_ups.is_empty()
+        || !favourites.builtin.is_empty()
+        || !favourites.personal.is_empty();
+    has_player_data.then(|| plan(history, warm_ups, favourites))
 }
 
 #[cfg(test)]
@@ -149,12 +218,12 @@ mod tests {
     use crate::AppMode;
     use rudiment_core::{InputSource, SCORING_VERSION, SessionSummary};
 
-    fn record(id: &str, score: f64) -> SessionRecord {
+    fn record_at(id: &str, exercise_id: &str, score: f64, ended_at: &str) -> SessionRecord {
         SessionRecord {
             id: id.into(),
-            ended_at: "2026-12-13T12:00:00Z".into(),
-            exercise_id: id.into(),
-            exercise_title: id.into(),
+            ended_at: ended_at.into(),
+            exercise_id: exercise_id.into(),
+            exercise_title: exercise_id.into(),
             exercise_hash: String::new(),
             bpm: 72.0,
             input_mode: InputSource::Demo,
@@ -181,10 +250,32 @@ mod tests {
         }
     }
 
+    fn record(id: &str, score: f64) -> SessionRecord {
+        record_at(id, id, score, "2026-12-13T12:00:00Z")
+    }
+
+    fn warm_up_record(
+        id: &str,
+        ended_at: &str,
+        score: f64,
+        bpm: f64,
+        difficulty: &str,
+        exercise_ids: &[&str],
+    ) -> WarmUpSessionRecord {
+        WarmUpSessionRecord {
+            id: id.into(),
+            ended_at: ended_at.into(),
+            score,
+            bpm,
+            difficulty: difficulty.into(),
+            exercise_ids: exercise_ids.iter().map(|id| (*id).into()).collect(),
+        }
+    }
+
     #[test]
     fn no_history_uses_foundational_pyramid() {
         assert_eq!(
-            plan(&[], &Favourites::default()).exercise_ids,
+            plan(&[], &[], &Favourites::default()).exercise_ids,
             vec![
                 "f01_singles_quarters",
                 "f02_singles_eighths",
@@ -197,7 +288,7 @@ mod tests {
 
     #[test]
     fn no_player_data_does_not_make_a_personalized_plan() {
-        assert_eq!(personalized_plan(&[], &Favourites::default()), None);
+        assert_eq!(personalized_plan(&[], &[], &Favourites::default()), None);
     }
 
     #[test]
@@ -207,7 +298,7 @@ mod tests {
             personal: vec![],
         };
         assert!(
-            personalized_plan(&[], &favourites)
+            personalized_plan(&[], &[], &favourites)
                 .is_some_and(|plan| plan.exercise_ids.contains(&"f05_doubles_eighths".into()))
         );
     }
@@ -216,6 +307,7 @@ mod tests {
     fn history_changes_selection_without_exceeding_ability() {
         let beginner = plan(
             &[record("f05_doubles_eighths", 80.0)],
+            &[],
             &Favourites::default(),
         );
         assert!(
@@ -230,6 +322,7 @@ mod tests {
         );
         let intermediate = plan(
             &[record("f06_doubles_sixteenths", 80.0)],
+            &[],
             &Favourites::default(),
         );
         assert!(
@@ -247,7 +340,7 @@ mod tests {
             builtin: vec!["f06_doubles_sixteenths".into()],
             personal: vec![],
         };
-        let selected = plan(&[], &favourites);
+        let selected = plan(&[], &[], &favourites);
         assert!(
             !selected
                 .exercise_ids
@@ -263,6 +356,7 @@ mod tests {
                 record("f04_singles_sixteenths", 95.0),
                 record("f05_doubles_eighths", 80.0),
             ],
+            &[],
             &Favourites::default(),
         );
         assert!(
@@ -280,5 +374,64 @@ mod tests {
                 .exercise_ids
                 .contains(&"f02_singles_eighths".into())
         );
+    }
+
+    #[test]
+    fn recent_completed_exercise_changes_the_next_warm_up() {
+        let mut history = Vec::new();
+        for index in 0..6 {
+            history.push(record_at(
+                &format!("old-eighths-{index}"),
+                "f02_singles_eighths",
+                85.0,
+                "2026-01-01T00:00:00Z",
+            ));
+            history.push(record_at(
+                &format!("old-sixteenths-{index}"),
+                "f04_singles_sixteenths",
+                85.0,
+                "2026-01-02T00:00:00Z",
+            ));
+        }
+        let before = plan(&history, &[], &Favourites::default());
+        assert!(
+            !before
+                .exercise_ids
+                .contains(&"f06_doubles_sixteenths".into())
+        );
+        history.push(record_at(
+            "recent-doubles",
+            "f06_doubles_sixteenths",
+            85.0,
+            "2026-12-28T00:00:00Z",
+        ));
+        let after = plan(&history, &[], &Favourites::default());
+        assert!(
+            after
+                .exercise_ids
+                .contains(&"f06_doubles_sixteenths".into())
+        );
+        assert_ne!(before.exercise_ids, after.exercise_ids);
+    }
+
+    #[test]
+    fn completed_warm_up_results_feed_the_next_warm_up() {
+        let warm_ups = [warm_up_record(
+            "warm-up-1",
+            "2026-12-28T00:00:00Z",
+            82.0,
+            84.0,
+            "Intermediate",
+            &["f06_doubles_sixteenths"],
+        )];
+        let personalized = personalized_plan(&[], &warm_ups, &Favourites::default())
+            .expect("warm-up history makes the next warm-up personal");
+        assert!(
+            personalized
+                .exercise_ids
+                .contains(&"f06_doubles_sixteenths".into())
+        );
+        assert_eq!(personalized.bpm, 84);
+        assert_eq!(personalized.difficulty, "Intermediate");
     }
 }

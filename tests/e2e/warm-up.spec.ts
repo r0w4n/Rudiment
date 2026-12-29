@@ -18,8 +18,7 @@ async function installMidiInput(page: Page) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[]) =>
-        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
     const access = {
       inputs: new Map([[input.id, input]]),
@@ -76,9 +75,7 @@ async function saveStartupPath(page: Page) {
   const modal = page.getByRole('dialog', { name: 'Learning paths' });
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
   await expect
-    .poll(async () =>
-      page.evaluate(async () => (await (window as any).rudiment.loadSettings()).activePathway),
-    )
+    .poll(async () => page.evaluate(async () => (await (window as any).rudiment.loadSettings()).activePathway))
     .toBe('foundations');
 }
 
@@ -201,6 +198,8 @@ test('a personalized warm-up loads automatically without a dialog', async ({ pag
   await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.warm-up-offer')).toHaveCount(0);
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.locator('#workspace-skip-warm-up')).toHaveCount(0);
 });
 
 test('a restored import does not override a personalized warm-up', async ({ page }) => {
@@ -282,9 +281,7 @@ test('a failed automatic warm-up falls through to the saved learning path', asyn
   await expect(page.locator('.exercise-heading strong')).toHaveText('Singles - quarters');
 });
 
-test('a failed automatic warm-up without a saved path keeps the existing default', async ({
-  page,
-}) => {
+test('a failed automatic warm-up without a saved path keeps the existing default', async ({ page }) => {
   await page.goto('/');
   await seedPersonalizedSession(page);
   await page.route('**/public/exercises/rudiments/*.mid', (route) =>
@@ -315,10 +312,7 @@ test('an explicit exercise choice during startup is not replaced when its defaul
   await page.reload();
   await startupFetch;
   await page.locator('#midi-library-trigger').click();
-  await page
-    .locator('.bundled-entry .library-load')
-    .filter({ hasText: 'Single Paradiddle - startup' })
-    .click();
+  await page.locator('.bundled-entry .library-load').filter({ hasText: 'Single Paradiddle - startup' }).click();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
   releaseStartupFetch();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
@@ -347,26 +341,38 @@ test('a practice-setting choice during startup cancels the pending default load'
   await page.getByLabel('Close metronome settings').click();
   releaseStartupFetch();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle');
-  await expect(page.locator('#visual-metronome')).toHaveAttribute(
-    'aria-label',
-    'Metronome settings, 120 BPM',
-  );
+  await expect(page.locator('#visual-metronome')).toHaveAttribute('aria-label', 'Metronome settings, 120 BPM');
 });
 
-test('a returning player can skip the optional warm-up', async ({ page }) => {
+test('a returning player without player data starts the existing default without a warm-up offer', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#workspace-warm-up')).toBeVisible();
-  await page.locator('#workspace-skip-warm-up').click();
-  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
   await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+  await expect(page.locator('.warm-up-offer')).toHaveCount(0);
+  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
+  await expect(page.locator('#workspace-skip-warm-up')).toHaveCount(0);
 });
 
-test('starting normal practice dismisses the warm-up offer', async ({ page }) => {
+test('the removed warm-up offer never appears, even briefly, on arrival or warm-up load', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#workspace-warm-up')).toBeVisible();
-  await page.getByRole('button', { name: /Start performance/ }).click();
-  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
-  await expect(page.locator('.exercise-heading')).toContainText('Single Paradiddle');
+  await seedPersonalizedSession(page);
+  await page.addInitScript(() => {
+    const seen = { offer: false };
+    Object.assign(window, { __warmUpOfferSeen: seen });
+    const check = () => {
+      if (document.querySelector('.warm-up-offer, #workspace-warm-up, #workspace-skip-warm-up')) {
+        seen.offer = true;
+      }
+    };
+    new MutationObserver(check).observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+    });
+    check();
+  });
+  await page.reload();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
+  expect(await page.evaluate(() => (window as any).__warmUpOfferSeen.offer)).toBe(false);
 });
 
 test('a MIDI drum-started run cancels an unfinished warm-up preparation', async ({ page }) => {
@@ -384,8 +390,7 @@ test('a MIDI drum-started run cancels an unfinished warm-up preparation', async 
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[]) =>
-        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
     const access = {
       inputs: new Map([[input.id, input]]),
@@ -404,23 +409,25 @@ test('a MIDI drum-started run cancels an unfinished warm-up preparation', async 
   });
   await page.goto('/');
   await page.waitForFunction(() => typeof (window as any).__warmUpInput?.onmidimessage === 'function');
-  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  await seedPersonalizedSession(page);
   let releaseFetch!: () => void;
   let reportFetch!: () => void;
-  const heldFetch = new Promise<void>((resolve) => { releaseFetch = resolve; });
-  const fetchStarted = new Promise<void>((resolve) => { reportFetch = resolve; });
+  const heldFetch = new Promise<void>((resolve) => {
+    releaseFetch = resolve;
+  });
+  const fetchStarted = new Promise<void>((resolve) => {
+    reportFetch = resolve;
+  });
   await page.route('**/public/exercises/rudiments/*.mid', async (route) => {
     reportFetch();
     await heldFetch;
     await route.continue();
   });
-  await page.locator('#workspace-warm-up').click();
+  await page.reload();
   await fetchStarted;
-  await expect(page.locator('#workspace-warm-up')).toHaveText('Preparing…');
   await page.evaluate(() => (window as any).__warmUpInput.dispatch([0x99, 38, 100]));
-  await expect(page.locator('#workspace-warm-up')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  const finalSource = page.waitForResponse((response) => response.url().endsWith('/f04_singles_sixteenths.mid'));
+  const finalSource = page.waitForResponse((response) => response.url().endsWith('/f05_doubles_eighths.mid'));
   releaseFetch();
   await finalSource;
   // Let the final fetch and its async assembly continuation settle before
@@ -469,7 +476,9 @@ test('finishing a warm-up preserves saved source achievement and pathway state',
   await paths.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
   await page.keyboard.press('Escape');
   await expect(paths).toBeHidden();
-  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway).toBe('foundations');
+  await expect
+    .poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSettings())).activePathway)
+    .toBe('foundations');
   const savedBefore = await page.evaluate(async () => (window as any).rudiment.loadSessions());
   expect(savedBefore).toHaveLength(1);
   await page.locator('#visual-metronome').click();
@@ -521,7 +530,7 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
     for (const record of records) await (window as any).rudiment.saveWarmUpSession(record);
   }, seeded);
   await page.reload();
-  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
+  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
   // Warm-up history is its own record: it survives the reload without adding
   // anything to ordinary exercise history.
   expect(
@@ -529,12 +538,8 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
       (await (window as any).rudiment.loadWarmUpSessions()).map((record: any) => record.score),
     ),
   ).toEqual([55, 68]);
-  expect(
-    await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length),
-  ).toBe(0);
+  expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
 
-  await page.locator('#workspace-warm-up').click();
-  await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
   await setCountIn(page, '0');
@@ -553,30 +558,21 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
   await expect(chart.locator('.progress-point.latest')).toHaveCount(1);
   // The seeded mix and tempo differ from the generated plan, so the dialog
   // says so instead of presenting the raw score change as improvement.
-  await expect(resultDialog.locator('.warm-up-comparison')).toContainText(
-    'Not directly comparable',
-  );
+  await expect(resultDialog.locator('.warm-up-comparison')).toContainText('Not directly comparable');
   // The completed run is saved once to warm-up history only.
-  expect(
-    await page.evaluate(async () => (await (window as any).rudiment.loadWarmUpSessions()).length),
-  ).toBe(3);
-  expect(
-    await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length),
-  ).toBe(0);
+  expect(await page.evaluate(async () => (await (window as any).rudiment.loadWarmUpSessions()).length)).toBe(3);
+  expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
   await page.reload();
-  expect(
-    await page.evaluate(async () => (await (window as any).rudiment.loadWarmUpSessions()).length),
-  ).toBe(3);
+  expect(await page.evaluate(async () => (await (window as any).rudiment.loadWarmUpSessions()).length)).toBe(3);
 });
 
 test('a MIDI drum hit dismisses a completed warm-up and the next hit continues', async ({ page }) => {
   await installMidiInput(page);
   await page.goto('/');
-  await page.waitForFunction(
-    () => typeof (window as any).__warmUpResultInput?.onmidimessage === 'function',
-  );
-  await expect(page.locator('#workspace-warm-up')).toBeEnabled();
-  await page.locator('#workspace-warm-up').click();
+  await page.waitForFunction(() => typeof (window as any).__warmUpResultInput?.onmidimessage === 'function');
+  await seedPersonalizedSession(page);
+  await page.reload();
+  await page.waitForFunction(() => typeof (window as any).__warmUpResultInput?.onmidimessage === 'function');
   await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
   await page.locator('#visual-metronome').click();
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('240');
