@@ -11,17 +11,10 @@
           "statement": "Read and play an even quarter-note pulse with alternating hands."
         }
       ],
-      "focus_skill_tags": [
-        "rudiments",
-        "reading"
-      ],
-      "first_teaching_ids": [
-        "f01_singles_quarters"
-      ],
+      "focus_skill_tags": ["rudiments", "reading"],
+      "first_teaching_ids": ["f01_singles_quarters"],
       "consolidation_application_ids": [],
-      "evidence": [
-        "Play and hold an even pulse with a relaxed alternating stroke at the authored tempo."
-      ],
+      "evidence": ["Play and hold an even pulse with a relaxed alternating stroke at the authored tempo."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -57,10 +50,7 @@
           "statement": "Change hand pattern or subdivision while keeping the underlying beat."
         }
       ],
-      "focus_skill_tags": [
-        "rudiments",
-        "reading"
-      ],
+      "focus_skill_tags": ["rudiments", "reading"],
       "first_teaching_ids": [
         "f02_singles_eighths",
         "f03_singles_triplets",
@@ -78,9 +68,7 @@
         "w05_advanced_subdivision_pyramid",
         "w09_singles_to_doubles"
       ],
-      "evidence": [
-        "Hold the pulse while the hands move from quarters to eighths, triplets and sixteenths."
-      ],
+      "evidence": ["Hold the pulse while the hands move from quarters to eighths, triplets and sixteenths."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -116,12 +104,7 @@
           "statement": "Read one changing limb line over a fixed counting or foot system."
         }
       ],
-      "focus_skill_tags": [
-        "reading",
-        "syncopation",
-        "foot-technique",
-        "limb-independence"
-      ],
+      "focus_skill_tags": ["reading", "syncopation", "foot-technique", "limb-independence"],
       "first_teaching_ids": [
         "s01_on_beat_omission",
         "s01_on_beat_omission_placement",
@@ -140,9 +123,7 @@
         "l02_two_limb_foot_reading",
         "l02_two_limb_foot_reading_offbeat"
       ],
-      "evidence": [
-        "Count through silences, add the foot anchor and keep a fixed limb under a moving reader."
-      ],
+      "evidence": ["Count through silences, add the foot anchor and keep a fixed limb under a moving reader."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -174,18 +155,8 @@
           "statement": "Add ghost notes to the snare line without disturbing the backbeat."
         }
       ],
-      "focus_skill_tags": [
-        "groove",
-        "limb-independence",
-        "foot-technique",
-        "reading",
-        "syncopation"
-      ],
-      "first_teaching_ids": [
-        "f14_basic_groove_quarters",
-        "f15_basic_groove_eighths",
-        "g03_ghost_groove_1and"
-      ],
+      "focus_skill_tags": ["groove", "limb-independence", "foot-technique", "reading", "syncopation"],
+      "first_teaching_ids": ["f14_basic_groove_quarters", "f15_basic_groove_eighths", "g03_ghost_groove_1and"],
       "consolidation_application_ids": [
         "g01_kick_variation_bridge",
         "g01_kick_variation_bridge_displaced",
@@ -194,9 +165,7 @@
         "f16_basic_groove_moving_kick",
         "g03_ghost_groove_1and_3and"
       ],
-      "evidence": [
-        "Keep a steady backbeat while kick placement, hat movement and ghost notes change."
-      ],
+      "evidence": ["Keep a steady backbeat while kick placement, hat movement and ghost notes change."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -228,19 +197,16 @@
           "statement": "Shape accents, flams, drags and rolls in the rudiment vocabulary."
         }
       ],
-      "focus_skill_tags": [
-        "syncopation",
-        "rudiments",
-        "reading",
-        "groove"
-      ],
+      "focus_skill_tags": ["syncopation", "rudiments", "reading", "groove"],
       "first_teaching_ids": [
         "f11_accent_displacement_eighths",
         "f12_accent_displacement_sixteenths",
+        "s05_isolated_ghost",
         "f13_accent_ghost_control",
         "s04_eighth_displacement"
       ],
       "consolidation_application_ids": [
+        "s05_ghost_pair",
         "pas02_single_stroke_four",
         "pas03_single_stroke_seven",
         "pas05_triple_stroke_roll",
@@ -279,11 +245,10 @@
         "pas39_double_ratamacue",
         "pas40_triple_ratamacue",
         "single-paradiddle",
-        "s04_eighth_displacement_placement"
+        "s04_eighth_displacement_placement",
+        "s05_displacement_ghost_kit"
       ],
-      "evidence": [
-        "Displace accents or quarter strokes and shape authored dynamic layers in rudiments."
-      ],
+      "evidence": ["Displace accents or quarter strokes and shape authored dynamic layers in rudiments."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -311,24 +276,16 @@
           "statement": "Apply rudiment vocabulary inside a longer exercise without losing the pulse."
         }
       ],
-      "focus_skill_tags": [
-        "fills",
-        "groove",
-        "limb-independence",
-        "reading",
-        "syncopation",
-        "foot-technique"
-      ],
-      "first_teaching_ids": [
-        "f17_groove_and_fill"
-      ],
+      "focus_skill_tags": ["fills", "groove", "limb-independence", "reading", "syncopation", "foot-technique"],
+      "first_teaching_ids": ["f17_groove_and_fill", "g06_short_snare_pickup"],
       "consolidation_application_ids": [
+        "g06_tom_fill_transfer",
+        "g06_long_phrase_return",
+        "g06_pickup_entry_shift",
         "g04_fill_transition_1bar",
         "g04_transition_two_bar_phrase"
       ],
-      "evidence": [
-        "Hear and recover a multi-bar phrase, including a fill resolving into the next downbeat."
-      ],
+      "evidence": ["Hear and recover a multi-bar phrase, including a fill resolving into the next downbeat."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -352,23 +309,14 @@
           "statement": "Coordinate a moving hand line over the foot pattern through a structured pyramid."
         }
       ],
-      "focus_skill_tags": [
-        "limb-independence",
-        "reading",
-        "foot-technique"
-      ],
-      "first_teaching_ids": [
-        "w06_beginner_coordination_pyramid",
-        "l03_three_limb_system"
-      ],
+      "focus_skill_tags": ["limb-independence", "reading", "foot-technique"],
+      "first_teaching_ids": ["w06_beginner_coordination_pyramid", "l03_three_limb_system"],
       "consolidation_application_ids": [
         "w07_full_coordination_pyramid",
         "w08_advanced_coordination_pyramid",
         "l03_three_limb_system_offbeat"
       ],
-      "evidence": [
-        "Hold an independent ostinato while a reader line cycles or changes."
-      ],
+      "evidence": ["Hold an independent ostinato while a reader line cycles or changes."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -392,22 +340,10 @@
           "statement": "Play a long-short triplet shuffle with the offbeat at two-thirds of the beat."
         }
       ],
-      "focus_skill_tags": [
-        "groove",
-        "limb-independence",
-        "foot-technique",
-        "reading",
-        "syncopation"
-      ],
-      "first_teaching_ids": [
-        "g05_sixteenth_funk_groove"
-      ],
-      "consolidation_application_ids": [
-        "g05_shuffle_groove_jazz"
-      ],
-      "evidence": [
-        "Switch between straight sixteenth and triplet-shuffle feels while keeping the backbeat."
-      ],
+      "focus_skill_tags": ["groove", "limb-independence", "foot-technique", "reading", "syncopation"],
+      "first_teaching_ids": ["g05_sixteenth_funk_groove"],
+      "consolidation_application_ids": ["g05_shuffle_groove_jazz"],
+      "evidence": ["Switch between straight sixteenth and triplet-shuffle feels while keeping the backbeat."],
       "unseen_evidence": false,
       "missing_outcomes": [],
       "minimum_budget": {
@@ -431,15 +367,10 @@
           "statement": "Play swing repertoire with an established swing feel and phrasing."
         }
       ],
-      "focus_skill_tags": [
-        "groove",
-        "reading"
-      ],
+      "focus_skill_tags": ["groove", "reading"],
       "first_teaching_ids": [],
       "consolidation_application_ids": [],
-      "evidence": [
-        "The catalogue remains 4/4 only; triplet shuffle intro in stage 7 is not a compound-meter study."
-      ],
+      "evidence": ["The catalogue remains 4/4 only; triplet shuffle intro in stage 7 is not a compound-meter study."],
       "unseen_evidence": true,
       "missing_outcomes": [
         "No catalogue exercise in compound meter (6/8, 12/8 or other non-4/4 meter) supplies this stage."
@@ -465,20 +396,12 @@
           "statement": "Keep coordination across a full song form and dynamics."
         }
       ],
-      "focus_skill_tags": [
-        "groove",
-        "fills",
-        "limb-independence"
-      ],
+      "focus_skill_tags": ["groove", "fills", "limb-independence"],
       "first_teaching_ids": [],
       "consolidation_application_ids": [],
-      "evidence": [
-        "No chart-comping or song-form material; this remains an explicit gap."
-      ],
+      "evidence": ["No chart-comping or song-form material; this remains an explicit gap."],
       "unseen_evidence": true,
-      "missing_outcomes": [
-        "No comping chart or song-form accompaniment exercise exists in the catalogue."
-      ],
+      "missing_outcomes": ["No comping chart or song-form accompaniment exercise exists in the catalogue."],
       "minimum_budget": {
         "first_teaching": 1,
         "consolidation_application": 0,
@@ -507,9 +430,7 @@
       ],
       "first_teaching_ids": [],
       "consolidation_application_ids": [],
-      "evidence": [
-        "Advanced ensemble studies are absent; no single-exercise warm-up can satisfy this outcome."
-      ],
+      "evidence": ["Advanced ensemble studies are absent; no single-exercise warm-up can satisfy this outcome."],
       "unseen_evidence": true,
       "missing_outcomes": [
         "No advanced ensemble studies or full-piece performance arrangements exist in the catalogue."
@@ -1262,6 +1183,33 @@
       "reason": "Primary consolidation application for stage 4 outcome eighth-displacement."
     },
     {
+      "id": "s05_isolated_ghost",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "first_teaching",
+      "outcome_key": "accent-ghost",
+      "family": "soft-stroke-pulse",
+      "reason": "Introduces one isolated soft stroke against a sparse pulse before dense F13 ghost streams."
+    },
+    {
+      "id": "s05_ghost_pair",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "accent-ghost",
+      "family": "soft-stroke-pulse",
+      "reason": "Consolidates accent/ghost contrast with two soft strokes at changing positions."
+    },
+    {
+      "id": "s05_displacement_ghost_kit",
+      "disposition": "primary",
+      "stage": 4,
+      "role": "consolidation_application",
+      "outcome_key": "eighth-displacement",
+      "family": "displacement-ghost-kit",
+      "reason": "Transfers the displaced S04 reading line as soft offbeat strokes over a fixed hat and kick system."
+    },
+    {
       "id": "s04_eighth_displacement_assessment",
       "disposition": "held_out_probe",
       "stage": 4,
@@ -1343,6 +1291,42 @@
       "reason": "Primary consolidation application for stage 3 outcome backbeat-ghost-dynamics."
     },
     {
+      "id": "g06_short_snare_pickup",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "first_teaching",
+      "outcome_key": "phrase-groove-fill",
+      "family": "fill-recovery-phrase",
+      "reason": "Introduces a short 4& snare pickup with a complete following groove bar inside one phrase."
+    },
+    {
+      "id": "g06_tom_fill_transfer",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "consolidation_application",
+      "outcome_key": "phrase-groove-fill",
+      "family": "fill-recovery-phrase",
+      "reason": "Transfers the fill rhythm across toms and recovers into a complete groove bar."
+    },
+    {
+      "id": "g06_long_phrase_return",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "consolidation_application",
+      "outcome_key": "phrase-rudiment-application",
+      "family": "fill-recovery-phrase",
+      "reason": "Applies a single paradiddle pickup inside an eight-bar phrase and resolves both fills to complete groove bars in one pass."
+    },
+    {
+      "id": "g06_pickup_entry_shift",
+      "disposition": "primary",
+      "stage": 5,
+      "role": "consolidation_application",
+      "outcome_key": "phrase-groove-fill",
+      "family": "fill-recovery-phrase",
+      "reason": "Consolidates recovery with the pickup entry moved to beat 3."
+    },
+    {
       "id": "g04_fill_transition_1bar",
       "disposition": "primary",
       "stage": 5,
@@ -1381,6 +1365,14 @@
   ],
   "revisits": [
     {
+      "id": "f07_singles_kick_quarters",
+      "stage": 3,
+      "occurrence_key": "stage-3-f07-foot-anchor-return",
+      "primary_stage": 2,
+      "objective": "Return to the quarter-kick foot anchor after the backbeat studies, keeping the kick steady while counting the snare backbeat in your head.",
+      "changed_demand": "Spaced return across stages 2 to 3: the same F07 notes now serve as a foot anchor under backbeat counting rather than as a standalone subdivision study."
+    },
+    {
       "id": "g02_kick_phrase_alternating",
       "stage": 5,
       "occurrence_key": "stage-5-g02-abab",
@@ -1397,12 +1389,12 @@
       "changed_demand": "The phrase period doubles to four bars (phrase_length 4) with the same kick events."
     },
     {
-      "id": "g04_fill_transition_1bar",
+      "id": "w09_singles_to_doubles",
       "stage": 5,
-      "occurrence_key": "stage-5-g04-groove-recovery",
-      "primary_stage": 5,
-      "objective": "Recover the backbeat groove immediately after each one-bar fill.",
-      "changed_demand": "Listen for groove recovery at the barline while the fill itself stays the stage 5 primary focus."
+      "occurrence_key": "stage-5-w09-hand-change-phrase",
+      "primary_stage": 1,
+      "objective": "Carry the single-to-double hand change across phrase boundaries without a pattern reset.",
+      "changed_demand": "Hand changes continue inside repeated bars despite phrase_length staying 1."
     },
     {
       "id": "l03_three_limb_system",
@@ -1413,12 +1405,12 @@
       "changed_demand": "Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids."
     },
     {
-      "id": "w09_singles_to_doubles",
-      "stage": 5,
-      "occurrence_key": "stage-5-w09-hand-change-phrase",
-      "primary_stage": 1,
-      "objective": "Carry the single-to-double hand change across phrase boundaries without a pattern reset.",
-      "changed_demand": "Hand changes continue inside repeated bars despite phrase_length staying 1."
+      "id": "g04_fill_transition_1bar",
+      "stage": 6,
+      "occurrence_key": "stage-6-g04-groove-recovery",
+      "primary_stage": 5,
+      "objective": "Recover the backbeat groove immediately after each one-bar fill.",
+      "changed_demand": "Spaced return after the stage 5 fill studies: recover the groove at the barline under stage 6 foot-reading demands."
     },
     {
       "id": "g05_shuffle_groove_jazz",
@@ -1427,14 +1419,6 @@
       "primary_stage": 7,
       "objective": "Transfer the long-short swing offbeat into swing repertoire.",
       "changed_demand": "Swing feel transfer; this revisit does not supply compound-meter evidence for the missing stage 8 outcome."
-    },
-    {
-      "id": "f07_singles_kick_quarters",
-      "stage": 3,
-      "occurrence_key": "stage-3-f07-foot-anchor-return",
-      "primary_stage": 2,
-      "objective": "Return to the quarter-kick foot anchor after the backbeat studies, keeping the kick steady while counting the snare backbeat in your head.",
-      "changed_demand": "Spaced return across stages 2 to 3: the same F07 notes now serve as a foot anchor under backbeat counting rather than as a standalone subdivision study."
     }
   ],
   "special_cases": [
@@ -1450,34 +1434,22 @@
     },
     {
       "key": "l03-nested-cycles",
-      "ids": [
-        "l03_three_limb_system",
-        "l03_three_limb_system_offbeat"
-      ],
+      "ids": ["l03_three_limb_system", "l03_three_limb_system_offbeat"],
       "description": "L03 uses nested cycles over a three-limb system and is mapped to stage 6 with a stage 2 cycle-reading revisit."
     },
     {
       "key": "s04-matched-reference",
-      "ids": [
-        "s04_eighth_displacement",
-        "s04_eighth_displacement_placement",
-        "s04_eighth_displacement_assessment"
-      ],
+      "ids": ["s04_eighth_displacement", "s04_eighth_displacement_placement", "s04_eighth_displacement_assessment"],
       "description": "The S04 assessment is a matched equal-demand reference held out from teaching coverage as a probe."
     },
     {
       "key": "w09-hand-changes-despite-phrase-length-1",
-      "ids": [
-        "w09_singles_to_doubles"
-      ],
+      "ids": ["w09_singles_to_doubles"],
       "description": "W09 changes hand pattern inside repeated bars even though phrase_length stays 1, so feature tags alone cannot classify its outcome."
     },
     {
       "key": "g04-recovery",
-      "ids": [
-        "g04_fill_transition_1bar",
-        "g04_transition_two_bar_phrase"
-      ],
+      "ids": ["g04_fill_transition_1bar", "g04_transition_two_bar_phrase"],
       "description": "G04 fills resolve back into the groove on loop or to the final downbeat on a single pass; recovery is the phrase outcome."
     },
     {

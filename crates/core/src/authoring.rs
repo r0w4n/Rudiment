@@ -887,7 +887,7 @@ pub fn validate_profile(profile: &ExerciseAuthoringProfile) -> Result<(), Vec<Au
     for silence in &profile.expected_silences {
         if silence.offset.denominator == 0
             || !silence.offset.is_on_grid(profile.grid)
-            || silence.offset.to_beats() >= profile.meter.beats_per_bar()
+            || silence.offset.to_beats() >= f64::from(profile.meter.numerator)
         {
             errors.push(AuthoringError::OffGridEvent {
                 id: id.clone(),
@@ -1084,6 +1084,11 @@ pub fn validate_profile(profile: &ExerciseAuthoringProfile) -> Result<(), Vec<Au
     }
 }
 
+// Profile offsets are fractions of one meter beat (the note value named by
+// the meter denominator): a 6/8 bar has six eighth-note beat units, while
+// `Meter::beats_per_bar` counts quarter notes (3). Geometry must compare
+// against the numerator in meter-beat units so eighths 3-6 of a 6/8 bar are
+// valid.
 fn validate_event_geometry(
     errors: &mut Vec<AuthoringError>,
     id: &str,
@@ -1092,7 +1097,7 @@ fn validate_event_geometry(
 ) {
     if event.offset.denominator == 0
         || !event.offset.is_on_grid(profile.grid)
-        || event.offset.to_beats() >= profile.meter.beats_per_bar()
+        || event.offset.to_beats() >= f64::from(profile.meter.numerator)
     {
         errors.push(AuthoringError::OffGridEvent {
             id: id.to_string(),
