@@ -1935,7 +1935,10 @@ mod tests {
             !eligible_for_best(&session),
             "explicit practice is not performance evidence"
         );
-        assert_eq!(best_gold_stars("f01_singles_quarters", &[session.clone()]), 0);
+        assert_eq!(
+            best_gold_stars("f01_singles_quarters", &[session.clone()]),
+            0
+        );
 
         // Pre-mode legacy performances deserialise to the default Practice with
         // schema_version 0; they stay eligible.
