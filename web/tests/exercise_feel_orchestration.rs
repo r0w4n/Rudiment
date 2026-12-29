@@ -479,10 +479,56 @@ fn stage7_feel_orchestration_matches_brief_and_rejects_voice_loss_mutations() {
         4,
         "hat rests are explicit on the fill beats"
     );
+    let system_attacks: BTreeSet<(u32, QuarterPosition, u8)> = d
+        .expected_attacks
+        .iter()
+        .filter(|attack| attack.line == LineRole::System)
+        .map(|attack| {
+            (
+                attack.event.bar,
+                QuarterPosition::from_beat_offset(attack.event.offset, d.meter),
+                attack.event.note,
+            )
+        })
+        .collect();
+    let fill_offsets = [(2u64, 1u64), (5, 2), (3, 1), (7, 2)];
+    for silence in &d.expected_silences {
+        let offset = QuarterPosition::from_beat_offset(silence.offset, d.meter);
+        assert_eq!(silence.bar, 3);
+        assert_eq!(silence.line, LineRole::System);
+        assert_eq!(silence.note, Some(HAT), "voice-specific closed-hat rest");
+        assert!(
+            fill_offsets.contains(&(offset.numerator(), offset.denominator())),
+            "silence sits on a fill beat"
+        );
+        assert!(
+            !system_attacks.contains(&(silence.bar, offset, HAT)),
+            "declared silence has no attack of its voice on its line"
+        );
+        let fill_tick =
+            2 * bt + offset.numerator() * u64::from(ex_d.ticks_per_beat) / offset.denominator();
+        assert!(
+            !ex_d
+                .hits
+                .iter()
+                .any(|h| h.tick == fill_tick && h.note == HAT),
+            "MIDI has no closed hat on the declared rest"
+        );
+    }
+    // Failing mutation: dropping voice specificity turns the fill-beat hat
+    // rest into a whole-line system rest, which conflicts with kick/toms.
+    let mut line_rest = d.clone();
+    line_rest.expected_silences[0].note = None;
     assert!(
-        d.expected_silences
-            .iter()
-            .all(|s| s.bar == 3 && s.line == LineRole::System)
+        validate_profile(&line_rest).is_err(),
+        "line-wide system rest conflicts with fill attacks"
+    );
+    // Failing mutation: a rest for a voice that does attack at that slot fails.
+    let mut wrong_voice_rest = d.clone();
+    wrong_voice_rest.expected_silences[0].note = Some(KICK);
+    assert!(
+        validate_profile(&wrong_voice_rest).is_err(),
+        "voice-specific rest cannot cover an attacking voice"
     );
 
     // Voice-loss scoring: dropping any required orchestration voice is counted

@@ -419,6 +419,10 @@ pub struct ExpectedSilence {
     pub bar: u32,
     pub offset: BeatOffset,
     pub line: LineRole,
+    /// Optional GM note for a voice-specific rest on a multi-voice line.
+    /// When absent, the whole declared line rests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<u8>,
     pub reason: String,
 }
 
@@ -692,9 +696,9 @@ pub enum AuthoringError {
     #[error("authoring profile `{id}` omits reading attack from its selector: {event}")]
     ReadingAttackNotSelected { id: String, event: String },
     #[error(
-        "authoring profile `{id}` expects silence where the reading line attacks at bar {bar} offset {offset}"
+        "authoring profile `{id}` expects silence where the declared line attacks at bar {bar} offset {offset}"
     )]
-    SilenceOverlapsReading {
+    SilenceOverlapsLine {
         id: String,
         bar: u32,
         offset: String,
@@ -901,19 +905,20 @@ pub fn validate_profile(profile: &ExerciseAuthoringProfile) -> Result<(), Vec<Au
                 field: "expected_silences.reason",
             });
         }
-        if !silences.insert((silence.bar, silence.offset, silence.line)) {
+        if !silences.insert((silence.bar, silence.offset, silence.line, silence.note)) {
             errors.push(AuthoringError::DuplicateExpectedSilence {
                 id: id.clone(),
                 bar: silence.bar,
                 offset: offset_label(silence.offset),
             });
         }
-        if silence.line == LineRole::Reading
-            && profile.reading_attacks().any(|attack| {
-                attack.event.bar == silence.bar && attack.event.offset == silence.offset
-            })
-        {
-            errors.push(AuthoringError::SilenceOverlapsReading {
+        if profile.expected_attacks.iter().any(|attack| {
+            attack.line == silence.line
+                && attack.event.bar == silence.bar
+                && attack.event.offset == silence.offset
+                && silence.note.is_none_or(|note| attack.event.note == note)
+        }) {
+            errors.push(AuthoringError::SilenceOverlapsLine {
                 id: id.clone(),
                 bar: silence.bar,
                 offset: offset_label(silence.offset),
