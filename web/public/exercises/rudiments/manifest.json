@@ -10165,7 +10165,7 @@
           "required": ["snare-drum"],
           "fallback": {
             "equipment": ["practice-pad"],
-            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor."
+            "note": "Play the hand pattern on a practice pad; this snare-only study has no foot events."
           }
         },
         "source": {
@@ -10248,7 +10248,7 @@
           "required": ["snare-drum"],
           "fallback": {
             "equipment": ["practice-pad"],
-            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor."
+            "note": "Play the hand pattern on a practice pad; this snare-only study has no foot events."
           }
         },
         "source": {

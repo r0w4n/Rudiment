@@ -8,7 +8,7 @@ paths in `learning_paths()` are unchanged.
 
 ## Published route
 
-Stages 0–3 resolve from Z01 through Z02:
+Stages 0–4 resolve from Z01 through Z02:
 
 | Stage | Title                     | Primary occurrences | Named outcomes                                                                               |
 | ----: | ------------------------- | ------------------: | -------------------------------------------------------------------------------------------- |
@@ -45,12 +45,16 @@ Focused Rust tests cover:
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 11 passed (Z02 tests plus the two Z03a golden/flow tests).
+Expected: 15 passed (Z02 tests plus the two Z03a golden/flow tests).
+
+Stage 4 soft-stroke studies author ghost (45) and tap (80) velocity layers. When live
+velocity evidence or pad calibration is unavailable, dynamics assessment reports
+`Unavailable` and is never penalised; the studies remain timing-only practice.
 
 ## Z03b stage map, per-skill evidence and accessible override (#719)
 
 Opening Zero to Hero now shows the stage map from
-`stage_programme::stage_map_view`: only published stages (0–3 now; later
+`stage_programme::stage_map_view`: only published stages (0–4 now; later
 publication grows the same view without UI changes), the current
 recommendation and its reasons, missing outcome evidence, per-stage named
 outcomes and skill focus, and a separate pool-wide weighted skill-mastery
