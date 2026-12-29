@@ -11,7 +11,7 @@ manifest or stage map. No new public exercise, fifth engine or clock is added.
 | GM note | Instrument | Articulation | Matching identity | Notation pitch | Highway lane |
 | ------: | ---------- | ------------ | ----------------- | -------------- | ------------ |
 |      42 | ClosedHat  | Closed       | ClosedHat         | g/5/x          | hi_hat       |
-|      44 | ClosedHat  | Pedal        | ClosedHat         | g/5/x          | hi_hat       |
+|      44 | ClosedHat  | Pedal        | ClosedHat         | d/4/x          | hi_hat       |
 |      46 | OpenHat    | Open         | OpenHat           | g/5/x          | hi_hat       |
 |      49 | Crash      | Unspecified  | Crash             | a/5/x          | crash        |
 |      51 | Ride       | Unspecified  | Ride              | f/5/x          | ride         |
@@ -30,6 +30,9 @@ manifest or stage map. No new public exercise, fifth engine or clock is added.
   expected and a ride struck at the same tick is `WrongInstrument`, not a
   match. Highway lanes share one hi-hat lane for closed, open and pedal hats
   and report unsupported voices explicitly (`Highway does not support: ...`).
+- Pedal hi-hat (GM 44) engraves below the staff at `d/4/x` instead of the
+  closed/open hi-hat `g/5/x` slot. A simultaneous RH closed hat and LF pedal
+  closure therefore keep separate noteheads instead of collapsing into one.
 - GM 46 is an open-hi-hat articulation and GM 44 is a pedal closure event.
   Rudiment does not infer acoustic sustain, decay time, choke timing or actual
   pedal motion from these note events.

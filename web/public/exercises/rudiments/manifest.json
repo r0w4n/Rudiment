@@ -10752,6 +10752,338 @@
           }
         }
       }
+    },
+    {
+      "id": "l04_changed_cycle_reading",
+      "title": "Changed cycle reading",
+      "description": "Reading line L03 over a changed kick and hat cycle with offbeat hats away from the kick",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["coordination", "singles"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l04_changed_cycle_reading.mid",
+      "provenance": "Issue #723, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat"],
+      "gm_notes": [36, 38, 42],
+      "sha256": "8dfd472e97d1657f9c318bd9e59f2cad5148d68d3b903062e150d779fbf54c44",
+      "note_count": 46,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l04_changed_cycle_reading",
+        "skill_tags": [
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["coordination", "singles"],
+        "prerequisites": ["l03_three_limb_system"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play both hand lines on a practice pad and tap the quarter kick with the foot; the offbeat closed hats are approximated on the pad."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #723, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.75,
+            "peak_density": 6.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.173913,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.826087,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.931034,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        }
+      }
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "title": "Reading foot transfer",
+      "description": "L03 reading line moved to the right foot under a stable closed-hat and snare hand system",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["coordination", "singles"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l04_reading_foot_transfer.mid",
+      "provenance": "Issue #723, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat"],
+      "gm_notes": [36, 38, 42],
+      "sha256": "ea21223ad211e33be40ce37aa6857ce89e89cba5c805b7dca320a9c5047a1724",
+      "note_count": 38,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l04_reading_foot_transfer",
+        "skill_tags": [
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["coordination", "singles"],
+        "prerequisites": ["l03_three_limb_system"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad", "hi-hat-pedal"],
+            "note": "Play the hand system on a practice pad, but keep the reading line on the right foot with a foot pedal: a hands-only pad cannot evidence foot reading."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #723, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 4.75,
+            "peak_density": 5.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 1.0,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.695652,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        }
+      }
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "title": "Pedal foot independence",
+      "description": "Two-bar kick reading cycle with LF pedal-only offbeats and simultaneous on-beat foot attacks",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["coordination", "singles"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l04_pedal_foot_independence.mid",
+      "provenance": "Issue #723, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat", "pedal hi-hat"],
+      "gm_notes": [36, 38, 42, 44],
+      "sha256": "d0195de2f084733a22474945394d94b0d7cb5eef833a91095b4f773385174024",
+      "note_count": 46,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l04_pedal_foot_independence",
+        "skill_tags": [
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["coordination", "singles"],
+        "prerequisites": ["l04_reading_foot_transfer"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "hi-hat-pedal", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand system on a practice pad and represent the LF pedal-only events with a left-foot tap on the floor while tapping the RF kick pattern on the floor: a hands-only pad cannot evidence separated foot attacks."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #723, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.75,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.086957,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 4,
+            "simultaneous_hit_share": 0.913043,
+            "independent_patterns": 4,
+            "sticking_alternation": 0.695652,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.0,
+            "repetition_share": 0.5,
+            "phrase_length": 2,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.5
+          }
+        }
+      }
+    },
+    {
+      "id": "l04_phrase_pedal_consolidation",
+      "title": "Phrase pedal consolidation",
+      "description": "Eight-bar consolidation of the stable hands with changed kick and pedal decisions in the second half",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["coordination", "singles"],
+      "meter": "4/4",
+      "bars": 8,
+      "starting_bpm": 60,
+      "asset_path": "midi/l04_phrase_pedal_consolidation.mid",
+      "provenance": "Issue #723, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat", "pedal hi-hat"],
+      "gm_notes": [36, 38, 42, 44],
+      "sha256": "c294d0624aaf9161dc55650909d593925333eeec091cff3987a6a0a95b9decce",
+      "note_count": 92,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l04_phrase_pedal_consolidation",
+        "skill_tags": [
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["coordination", "singles"],
+        "prerequisites": ["l04_pedal_foot_independence"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "hi-hat-pedal", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand system on a practice pad and represent the LF pedal events with a left-foot tap on the floor while tapping the RF kick reading line on the floor: a hands-only pad cannot evidence the separated or simultaneous foot attacks."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #723, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 5.75,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.086957,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 4,
+            "simultaneous_hit_share": 0.913043,
+            "independent_patterns": 4,
+            "sticking_alternation": 0.680851,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 2.155639,
+            "repetition_share": 0.375,
+            "phrase_length": 8,
+            "ostinato_load": 0.875,
+            "reading_line_load": 0.375
+          }
+        }
+      }
     }
   ]
 }
