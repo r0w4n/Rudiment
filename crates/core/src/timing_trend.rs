@@ -109,6 +109,11 @@ pub struct TimingTrendSnapshot {
     pub voice_samples: [u16; 4],
     /// Signed mean error by [`TimingVoice`] order, in milliseconds.
     pub voice_bias_ms: [f32; 4],
+    /// Error change per beat by [`TimingVoice`] order, in milliseconds.
+    ///
+    /// Each family is fitted on its own, so a fixed placement difference
+    /// between voices cannot masquerade as whole-player drift (issue 774).
+    pub voice_slope_ms_per_beat: [f32; 4],
 }
 
 impl TimingTrendSnapshot {
@@ -120,6 +125,11 @@ impl TimingTrendSnapshot {
     /// Signed mean error for one coarse instrument family.
     pub fn voice_bias(self, voice: TimingVoice) -> f64 {
         f64::from(self.voice_bias_ms[voice.index()])
+    }
+
+    /// Error change per beat for one coarse instrument family.
+    pub fn voice_slope(self, voice: TimingVoice) -> f64 {
+        f64::from(self.voice_slope_ms_per_beat[voice.index()])
     }
 }
 
@@ -233,10 +243,17 @@ pub struct TimingTrendEstimator {
     min_position: f64,
     max_position: f64,
     // Voice tracking is a coarse conflict test, so single precision keeps the
-    // whole estimator inside its fixed 128-byte budget.
+    // whole estimator inside its fixed 192-byte budget. Each voice keeps its
+    // own regression state so a between-voice placement shift cannot look
+    // like player-wide drift (issue 774).
     voice_weight: [f32; 4],
     voice_mean: [f32; 4],
     voice_samples: [u16; 4],
+    // Within-voice regression state. A fixed per-voice placement bias leaves
+    // this slope at zero even when pooling the voices produces a trend.
+    voice_mean_beat: [f32; 4],
+    voice_m2_beat: [f32; 4],
+    voice_co_error: [f32; 4],
 }
 
 impl Default for TimingTrendEstimator {
@@ -275,6 +292,9 @@ impl TimingTrendEstimator {
             voice_weight: [0.0; 4],
             voice_mean: [0.0; 4],
             voice_samples: [0; 4],
+            voice_mean_beat: [0.0; 4],
+            voice_m2_beat: [0.0; 4],
+            voice_co_error: [0.0; 4],
         }
     }
 
@@ -363,13 +383,18 @@ impl TimingTrendEstimator {
             return false;
         }
         self.observe(error_ms, beat);
-        self.observe_voice(error_ms, result.instrument);
+        self.observe_voice(error_ms, beat, result.instrument);
         true
     }
 
     /// Track one confirmed hit per instrument family so a whole-player speed
     /// instruction can be withheld when, say, the kick and hi-hat disagree.
-    fn observe_voice(&mut self, error_ms: f64, instrument: Instrument) {
+    ///
+    /// The family keeps its own exponentially weighted regression as well as
+    /// its mean. Pooling a late kick and an early snare can produce a slope
+    /// even when neither voice drifts, so speed language additionally demands
+    /// within-voice drift (issue 774).
+    fn observe_voice(&mut self, error_ms: f64, beat: f64, instrument: Instrument) {
         let family = match instrument {
             Instrument::Snare => TimingVoice::Snare,
             Instrument::Kick => TimingVoice::Kick,
@@ -381,7 +406,14 @@ impl TimingTrendEstimator {
         .index();
         let weight = self.decay as f32 * self.voice_weight[family] + 1.0;
         self.voice_weight[family] = weight;
-        self.voice_mean[family] += (error_ms as f32 - self.voice_mean[family]) / weight;
+        let delta_beat = beat as f32 - self.voice_mean_beat[family];
+        let delta_error = error_ms as f32 - self.voice_mean[family];
+        self.voice_mean[family] += delta_error / weight;
+        self.voice_mean_beat[family] += delta_beat / weight;
+        self.voice_m2_beat[family] = self.decay as f32 * self.voice_m2_beat[family]
+            + delta_beat * (beat as f32 - self.voice_mean_beat[family]);
+        self.voice_co_error[family] = self.decay as f32 * self.voice_co_error[family]
+            + delta_beat * (error_ms as f32 - self.voice_mean[family]);
         self.voice_samples[family] = self.voice_samples[family].saturating_add(1);
     }
 
@@ -400,6 +432,7 @@ impl TimingTrendEstimator {
         };
         let mut early_voice = false;
         let mut late_voice = false;
+        let mut voice_slope_ms_per_beat = [0.0f32; 4];
         for family in 0..self.voice_samples.len() {
             if usize::from(self.voice_samples[family]) < TIMING_TREND_MIN_VOICE_SAMPLES {
                 continue;
@@ -407,6 +440,12 @@ impl TimingTrendEstimator {
             let mean = f64::from(self.voice_mean[family]);
             early_voice |= mean <= -TIMING_TREND_VOICE_CONFLICT_MS;
             late_voice |= mean >= TIMING_TREND_VOICE_CONFLICT_MS;
+            let weight = f64::from(self.voice_weight[family]);
+            let variance = f64::from(self.voice_m2_beat[family]) / weight;
+            if weight > 0.0 && variance > MIN_POSITION_VARIANCE {
+                voice_slope_ms_per_beat[family] =
+                    ((f64::from(self.voice_co_error[family]) / weight) / variance) as f32;
+            }
         }
         TimingTrendSnapshot {
             bias_ms: self.mean_error,
@@ -422,6 +461,7 @@ impl TimingTrendEstimator {
             conflicting_voices: early_voice && late_voice,
             voice_samples: self.voice_samples,
             voice_bias_ms: self.voice_mean,
+            voice_slope_ms_per_beat,
         }
     }
 }
@@ -592,11 +632,11 @@ mod tests {
         for beat in 0..6 {
             estimator.observe(0.0, beat as f64);
         }
-        for _ in 0..3 {
-            estimator.observe_voice(30.0, Instrument::Kick);
+        for beat in 0..3 {
+            estimator.observe_voice(30.0, f64::from(beat), Instrument::Kick);
         }
-        for _ in 0..3 {
-            estimator.observe_voice(-30.0, Instrument::ClosedHat);
+        for beat in 0..3 {
+            estimator.observe_voice(-30.0, f64::from(beat), Instrument::ClosedHat);
         }
         assert!(estimator.snapshot().conflicting_voices);
     }
@@ -607,9 +647,9 @@ mod tests {
         for beat in 0..6 {
             estimator.observe(0.0, beat as f64);
         }
-        for _ in 0..3 {
-            estimator.observe_voice(20.0, Instrument::Kick);
-            estimator.observe_voice(24.0, Instrument::ClosedHat);
+        for beat in 0..3 {
+            estimator.observe_voice(20.0, f64::from(beat), Instrument::Kick);
+            estimator.observe_voice(24.0, f64::from(beat), Instrument::ClosedHat);
         }
         assert!(!estimator.snapshot().conflicting_voices);
     }
@@ -694,7 +734,7 @@ mod tests {
         let mut estimator = TimingTrendEstimator::new();
         let footprint = std::mem::size_of_val(&estimator);
         assert!(
-            footprint <= 128,
+            footprint <= 192,
             "unexpected heap or oversized state: {footprint}"
         );
         for index in 0..1_000_000u64 {
