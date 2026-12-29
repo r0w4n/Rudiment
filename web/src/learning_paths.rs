@@ -546,7 +546,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// The published Zero to Hero stage journey view (stages 0–5). This is a
+/// The published Zero to Hero stage journey view (stages 0–7). This is a
 /// path-like handle over the canonical catalogue for the existing library,
 /// launch, results and Continue flow; it is not one of the five focused paths.
 pub fn stage_journey_definition() -> &'static LearningPathDefinition {
@@ -554,7 +554,7 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
     JOURNEY.get_or_init(|| LearningPathDefinition {
         id: STAGE_JOURNEY_ID,
         title: "Zero to Hero",
-        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills.",
+        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills, independent systems, and contrasting feels and orchestration.",
         view: crate::stage_programme::stage_programme_pool_view(),
         stages: vec![
             LearningStageDefinition {
@@ -597,6 +597,20 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
                 title: "Phrases and fills",
                 selector: StageSelector::Take(None),
                 focus_skill: Some(SkillTag::Fills),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "independent-systems",
+                title: "Independent systems",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::LimbIndependence),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "contrasting-feels",
+                title: "Contrasting feels and orchestration",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Groove),
                 focus_exception: None,
             },
         ],
@@ -2195,9 +2209,11 @@ mod tests {
         // two G01 kick-variation bridge entries, the two G02 kick-phrase
         // studies (#576, #577), the two G03 ghost-note groove studies (#578),
         // the four G04/G05 fill, phrase and contrasting-feel grooves (#480)
-        // the three Z04a soft-stroke/kit-transfer studies (#720) and the four
-        // Z04b fill-recovery studies (#721).
-        assert_eq!(entries.len(), 62);
+        // the three Z04a soft-stroke/kit-transfer studies (#720), the four
+        // Z04b fill-recovery studies (#721), the four Z04d independent-foot
+        // studies (#723), the four Z04e feel/orchestration studies (#724)
+        // and the three Z05a compound-meter studies (#725).
+        assert_eq!(entries.len(), 73);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)

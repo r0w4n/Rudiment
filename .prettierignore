@@ -8,3 +8,7 @@
 /web/pathways.css
 /web/styles.css
 /web/workspace.css
+
+# Generated stage-map and tempo/limb-load tables must stay byte-identical to their generators.
+/docs/stage-map.md
+/docs/tempo-limb-load.md

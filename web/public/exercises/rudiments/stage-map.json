@@ -310,8 +310,15 @@
         }
       ],
       "focus_skill_tags": ["limb-independence", "reading", "foot-technique"],
-      "first_teaching_ids": ["w06_beginner_coordination_pyramid", "l03_three_limb_system"],
+      "first_teaching_ids": [
+        "w06_beginner_coordination_pyramid",
+        "l03_three_limb_system",
+        "l04_reading_foot_transfer",
+        "l04_pedal_foot_independence"
+      ],
       "consolidation_application_ids": [
+        "l04_changed_cycle_reading",
+        "l04_phrase_pedal_consolidation",
         "w07_full_coordination_pyramid",
         "w08_advanced_coordination_pyramid",
         "l03_three_limb_system_offbeat"
@@ -341,8 +348,12 @@
         }
       ],
       "focus_skill_tags": ["groove", "limb-independence", "foot-technique", "reading", "syncopation"],
-      "first_teaching_ids": ["g05_sixteenth_funk_groove"],
-      "consolidation_application_ids": ["g05_shuffle_groove_jazz"],
+      "first_teaching_ids": ["g05_sixteenth_funk_groove", "g07_closed_to_open_hat", "g07_ride_pulse_transfer"],
+      "consolidation_application_ids": [
+        "g07_displaced_hat_opening",
+        "g07_fill_crash_recovery",
+        "g05_shuffle_groove_jazz"
+      ],
       "evidence": ["Switch between straight sixteenth and triplet-shuffle feels while keeping the backbeat."],
       "unseen_evidence": false,
       "missing_outcomes": [],
@@ -368,13 +379,13 @@
         }
       ],
       "focus_skill_tags": ["groove", "reading"],
-      "first_teaching_ids": [],
-      "consolidation_application_ids": [],
-      "evidence": ["The catalogue remains 4/4 only; triplet shuffle intro in stage 7 is not a compound-meter study."],
-      "unseen_evidence": true,
-      "missing_outcomes": [
-        "No catalogue exercise in compound meter (6/8, 12/8 or other non-4/4 meter) supplies this stage."
+      "first_teaching_ids": ["c01_six_eight_pulse_grouping"],
+      "consolidation_application_ids": ["c02_six_eight_rest_reading", "c03_six_eight_kit_backing"],
+      "evidence": [
+        "Original 6/8 studies c01-c03 now supply compound-meter pulse grouping, rest reading and prepared kit backing evidence. The stage 7 G05 shuffle revisit is not 6/8 and does not supply a swing-repertoire study."
       ],
+      "unseen_evidence": true,
+      "missing_outcomes": ["No swing-repertoire study yet; the G05 shuffle revisit is not a swing repertoire study."],
       "minimum_budget": {
         "first_teaching": 1,
         "consolidation_application": 0,
@@ -1048,33 +1059,6 @@
       "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
     },
     {
-      "id": "w06_beginner_coordination_pyramid",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "first_teaching",
-      "outcome_key": "system-coordination-pyramid",
-      "family": "routines",
-      "reason": "Primary first teaching for stage 6 outcome system-coordination-pyramid."
-    },
-    {
-      "id": "w07_full_coordination_pyramid",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "consolidation_application",
-      "outcome_key": "system-coordination-pyramid",
-      "family": "routines",
-      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
-    },
-    {
-      "id": "w08_advanced_coordination_pyramid",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "consolidation_application",
-      "outcome_key": "system-coordination-pyramid",
-      "family": "routines",
-      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
-    },
-    {
       "id": "w09_singles_to_doubles",
       "disposition": "primary",
       "stage": 1,
@@ -1255,24 +1239,6 @@
       "reason": "Primary consolidation application for stage 2 outcome limb-reading-system."
     },
     {
-      "id": "l03_three_limb_system",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "first_teaching",
-      "outcome_key": "system-three-limb-nested-cycles",
-      "family": "three-limb-system",
-      "reason": "Primary first teaching for stage 6 outcome system-three-limb-nested-cycles."
-    },
-    {
-      "id": "l03_three_limb_system_offbeat",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "consolidation_application",
-      "outcome_key": "system-three-limb-nested-cycles",
-      "family": "three-limb-system",
-      "reason": "Primary consolidation application for stage 6 outcome system-three-limb-nested-cycles."
-    },
-    {
       "id": "g03_ghost_groove_1and",
       "disposition": "primary",
       "stage": 3,
@@ -1345,6 +1311,87 @@
       "reason": "Primary consolidation application for stage 5 outcome phrase-two-bar-resolution."
     },
     {
+      "id": "w06_beginner_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary first teaching for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "l03_three_limb_system",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "three-limb-system",
+      "reason": "Primary first teaching for stage 6 outcome system-three-limb-nested-cycles."
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "independent-foot-systems",
+      "reason": "Transfers the known L03 reading line to the right foot under a stable hand system as preparation for independent foot decisions."
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "independent-foot-systems",
+      "reason": "Introduces left-foot pedal-only events and simultaneous foot attacks while both hands stay fixed."
+    },
+    {
+      "id": "l04_changed_cycle_reading",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "independent-foot-systems",
+      "reason": "Applies the L03 reading line over a changed kick and offbeat hat cycle with attacks away from the kick."
+    },
+    {
+      "id": "l04_phrase_pedal_consolidation",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "independent-foot-systems",
+      "reason": "Consolidates independent RF/LF decisions over an eight-bar changed phrase with new omissions and pedal placement."
+    },
+    {
+      "id": "w07_full_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "w08_advanced_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "l03_three_limb_system_offbeat",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "three-limb-system",
+      "reason": "Primary consolidation application for stage 6 outcome system-three-limb-nested-cycles."
+    },
+    {
       "id": "g05_sixteenth_funk_groove",
       "disposition": "primary",
       "stage": 7,
@@ -1354,6 +1401,42 @@
       "reason": "Primary first teaching for stage 7 outcome feel-sixteenth-funk."
     },
     {
+      "id": "g07_closed_to_open_hat",
+      "disposition": "primary",
+      "stage": 7,
+      "role": "first_teaching",
+      "outcome_key": "feel-sixteenth-funk",
+      "family": "feel-and-orchestration",
+      "reason": "Introduces a controlled closed-to-open hi-hat change with an explicit pedal closure over the F15 backing groove."
+    },
+    {
+      "id": "g07_ride_pulse_transfer",
+      "disposition": "primary",
+      "stage": 7,
+      "role": "first_teaching",
+      "outcome_key": "feel-sixteenth-funk",
+      "family": "feel-and-orchestration",
+      "reason": "Transfers the known F15 eighth-note pulse to the ride cymbal while preserving the straight-feel backing."
+    },
+    {
+      "id": "g07_displaced_hat_opening",
+      "disposition": "primary",
+      "stage": 7,
+      "role": "consolidation_application",
+      "outcome_key": "feel-sixteenth-funk",
+      "family": "feel-and-orchestration",
+      "reason": "Consolidates open-hat control by displacing the opening to 3& with pedal closure on beat 4."
+    },
+    {
+      "id": "g07_fill_crash_recovery",
+      "disposition": "primary",
+      "stage": 7,
+      "role": "consolidation_application",
+      "outcome_key": "feel-sixteenth-funk",
+      "family": "feel-and-orchestration",
+      "reason": "Recovers from a tom fill with a crash-and-kick landing and a complete following groove bar."
+    },
+    {
       "id": "g05_shuffle_groove_jazz",
       "disposition": "primary",
       "stage": 7,
@@ -1361,6 +1444,33 @@
       "outcome_key": "feel-triplet-shuffle",
       "family": "contrasting-feel-groove",
       "reason": "Primary consolidation application for stage 7 outcome feel-triplet-shuffle."
+    },
+    {
+      "id": "c01_six_eight_pulse_grouping",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "first_teaching",
+      "outcome_key": "compound-meter",
+      "family": "compound-pulse-and-phrase",
+      "reason": "First 6/8 study: two dotted-quarter pulses with six eighth positions and the bridge from F03 triplet groups."
+    },
+    {
+      "id": "c02_six_eight_rest_reading",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "compound-meter",
+      "family": "compound-pulse-and-phrase",
+      "reason": "Consolidates the 6/8 pulse with explicit reading rests against the dotted-pulse hat anchor."
+    },
+    {
+      "id": "c03_six_eight_kit_backing",
+      "disposition": "primary",
+      "stage": 8,
+      "role": "consolidation_application",
+      "outcome_key": "compound-meter",
+      "family": "compound-pulse-and-phrase",
+      "reason": "Applies 6/8 pulse and rest reading to a prepared kit backing with a displaced snare consolidation."
     }
   ],
   "revisits": [
@@ -1398,11 +1508,11 @@
     },
     {
       "id": "l03_three_limb_system",
-      "stage": 6,
-      "occurrence_key": "stage-6-l03-nested-cycles",
+      "stage": 7,
+      "occurrence_key": "stage-7-l03-nested-cycles",
       "primary_stage": 6,
       "objective": "Read the nested two-bar cycles while the three-limb system stays fixed.",
-      "changed_demand": "Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids."
+      "changed_demand": "Spaced return after stage 6 independent foot reading: transfer the nested reading cycles into stage 7 contrasting feels and orchestration."
     },
     {
       "id": "g04_fill_transition_1bar",
@@ -1459,12 +1569,7 @@
     }
   ],
   "dependencies": [
-    "Stage 1 assumes the stage 0 quarter pulse; stage 2 adds rests and feet after pulse and subdivision readiness.",
-    "Stage 3 backbeat assumes the stage 1 eighth subdivision and stage 2 foot anchor (F07 or equivalent).",
-    "Stage 4 displacement and dynamics assumes stage 1 subdivisions and stage 2 counting through rests.",
-    "Stage 5 phrases and fills assumes stage 3 backbeat and G03 ghost dynamics before G04 fill recovery.",
-    "Stage 6 independent systems uses L01/L02 reading systems and L03 nested cycles before the W06-W08 pyramids.",
-    "Stages 8-10 depend on compound-meter, comping and ensemble material that is not present in the catalogue."
+    "Stage 8 has original 6/8 compound-meter studies but lacks the swing-repertoire family; stages 9-10 depend on comping and ensemble material that is not present in the catalogue."
   ],
   "scope_limits": [
     "Z01 is an editorial mapping and audit only: it adds no playable path, no catalogue MIDI, no scoring change and no Coach file change.",

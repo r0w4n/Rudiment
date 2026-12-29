@@ -424,6 +424,7 @@ fn stage_map_markdown(map: &Value, manifest: &Value, profiles: &Value) -> String
          `UPDATE_STAGE_MAP=1 cargo test -p rudiment-web --locked --test stage_map`.\n\
          Do not edit the matrix by hand; edit the JSON mapping and rerun.\n\n",
     );
+    out.push_str("<!-- prettier-ignore-start -->\n\n");
     out.push_str("## Stage definitions (0–10)\n\n");
     out.push_str("| Stage | Key | Title | Observable outcomes | Focus skill tags | Evidence | First teaching | Consolidation / application | Unseen evidence | Missing outcomes |\n");
     out.push_str("| ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
@@ -648,6 +649,7 @@ fn stage_map_markdown(map: &Value, manifest: &Value, profiles: &Value) -> String
             cell(assignment["reason"].as_str().unwrap_or("")),
         ));
     }
+    out.push_str("<!-- prettier-ignore-end -->\n");
     out
 }
 
@@ -813,9 +815,22 @@ fn gap_register_quantifies_missing_stages_and_other_stages_meet_budget() {
         .collect();
     assert_eq!(gap_stages, vec![8, 9, 10]);
     for gap in &gaps {
-        assert!(gap["missing_primary_ids"].as_u64().unwrap() > 0);
         assert_eq!(gap["unseen_evidence"], true);
         assert!(!gap["missing_outcomes"].as_str().unwrap().is_empty());
+    }
+    // Stage 8 has compound-meter primary studies that meet its numeric
+    // budget, but it stays gapped and unpublished until swing repertoire
+    // exists. Stages 9-10 have no primary assignment.
+    assert_eq!(gaps[0]["stage"], 8);
+    assert_eq!(gaps[0]["missing_primary_ids"], 0);
+    assert!(
+        gaps[0]["missing_outcomes"]
+            .as_str()
+            .unwrap()
+            .contains("swing")
+    );
+    for gap in &gaps[1..] {
+        assert!(gap["missing_primary_ids"].as_u64().unwrap() > 0);
     }
     assert!(
         gaps[2]["missing_outcomes"]
@@ -824,8 +839,8 @@ fn gap_register_quantifies_missing_stages_and_other_stages_meet_budget() {
             .contains("advanced ensemble")
     );
     // Repeats, benchmark changes and tag-only reappearances cannot create
-    // primary coverage: stages 8-10 have no primary assignment at all.
-    for stage in 8..=10 {
+    // primary coverage: stages 9-10 have no primary assignment at all.
+    for stage in 9..=10 {
         assert!(
             !map["assignments"]
                 .as_array()
