@@ -1297,6 +1297,9 @@ fn App() -> impl IntoView {
             .map(|session| best_achievement(&session, &history.get()))
     });
     let incomplete_history = RwSignal::new(0usize);
+    // A history read failure is surfaced explicitly instead of looking like
+    // genuinely empty history (issue 778).
+    let history_read_error = RwSignal::new(None::<String>);
     let practice_time_ms = RwSignal::new(None::<f64>);
     let comparison = RwSignal::new(None::<f64>);
     let settings_open = RwSignal::new(false);
@@ -6356,6 +6359,7 @@ fn App() -> impl IntoView {
         history,
         incomplete_history,
         warm_up_history_ready,
+        history_read_error,
     ));
     // Warm-up history is independent of ordinary exercise history: it powers
     // the completion chart and feeds the next warm-up selection, but never
@@ -7555,6 +7559,7 @@ fn App() -> impl IntoView {
                 </div>
                 <p class="practice-time-help">"Practice time is recorded on this device during playback; older sessions have no recorded duration."</p>
                 <p class=move || if incomplete_history.get()!=0{"practice-time-help"}else{"practice-time-help hidden"} role="status">{move || format!("{} incomplete historical record(s) could not be displayed.",incomplete_history.get())}</p>
+                {move || history_read_error.get().map(|message|view!{<p class="history-read-error" role="alert">{message}</p>})}
                 <h3>"Recent sessions"</h3>
                 <ol class="stats-recent">
                   {move || if history.get().is_empty(){
@@ -7638,7 +7643,7 @@ fn App() -> impl IntoView {
               <label>"Required accuracy"<select aria-label="Repeat tolerance" prop:value=move || match repeat_tolerance.get(){RepeatTolerance::Relaxed=>"relaxed",RepeatTolerance::Standard=>"standard",RepeatTolerance::Strict=>"strict"} on:change=move |event|{repeat_tolerance.set(match event_target_value(&event).as_str(){"relaxed"=>RepeatTolerance::Relaxed,"strict"=>RepeatTolerance::Strict,_=>RepeatTolerance::Standard});save_repeat_tolerance();}><option value="relaxed">"Relaxed · no misses"</option><option value="standard">"Standard · Good or Perfect"</option><option value="strict">"Strict · Perfect only"</option></select><small class="help">"Extra hits and wrong drums always fail the current attempt. This setting does not change the timing windows."</small></label>
             </section>
             <section><h3>"Timing feedback"</h3><p class="help">{format!("Perfect hits are green (±{DEFAULT_PERFECT_MS:.0} ms by default), Good hits light green, Early hits orange and Late hits purple. Unplayed notes remain neutral. Matching closes outside ±{DEFAULT_MATCH_MS:.0} ms.")}</p><label>{move || format!("Perfect window · ±{:.0} ms",excellent_ms.get())}<input type="range" min="5" max="40" step="1" prop:value=move || excellent_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_PERFECT_MS).min(on_time_ms.get_untracked());excellent_ms.set(value);save_excellent();}/></label><label>{move || format!("Good window · ±{:.0} ms",on_time_ms.get())}<input type="range" min="20" max="60" step="1" prop:value=move || on_time_ms.get() on:input=move |event|{let value=event_target_value(&event).parse::<f64>().unwrap_or(DEFAULT_GOOD_MS);on_time_ms.set(value);if excellent_ms.get_untracked()>value{excellent_ms.set(value);}save_on_time();}/></label></section>
-            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p>{move || history_write_error.get().map(|message|view!{<p class="help" role="alert">{message}</p>})}<div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button id="import-history" on:click=move |_|{
+            <section><h3>"Local data"</h3><p class="help">{move || format!("{} completed performance(s) stored only in this browser.",history.get().len())}</p>{move || history_read_error.get().map(|message|view!{<p class="help" role="alert">{message}</p>})}{move || history_write_error.get().map(|message|view!{<p class="help" role="alert">{message}</p>})}<div class="button-row"><button on:click=move |_|{let promise=export_history();spawn_local(async move{let _=JsFuture::from(promise).await;});}>"Export JSON"</button><button id="import-history" on:click=move |_|{
               history_import_status.set(None);
               let promise=import_history();
               spawn_local(async move{
@@ -7646,7 +7651,7 @@ fn App() -> impl IntoView {
                   Ok(value) if !value.is_null() && !value.is_undefined() => {
                     match serde_wasm_bindgen::from_value::<HistoryImportSummary>(value){
                       Ok(summary) => {
-                        reload_history(history,incomplete_history,warm_up_history_ready).await;
+                        reload_history(history,incomplete_history,warm_up_history_ready,history_read_error).await;
                         history_import_status.set(Some(format!("Imported {} new and {} updated performance(s) from {} ({} unchanged).",summary.added,summary.updated,summary.file_name,summary.unchanged)));
                       }
                       Err(error) => history_import_status.set(Some(format!("History was imported, but the result could not be read: {error}"))),

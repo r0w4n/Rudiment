@@ -78,3 +78,49 @@ test('a rejected performance write is reported and not counted as stored', async
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(page.getByText('0 completed performance(s) stored only in this browser.')).toBeVisible();
 });
+
+// Issue 778: a failed history read must not look like genuinely empty history.
+// The last good index stays visible and the failure is reported.
+test('a failed history read is reported and keeps the last good history', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(
+    async (record) => (window as unknown as { rudiment: Rudiment }).rudiment.saveSession(record),
+    sessionRecord('kept-session'),
+  );
+  await page.reload();
+  await expect(page.locator('#view-toggle')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await expect(page.getByText('1 completed performance(s) stored only in this browser.')).toBeVisible();
+
+  // Only the sessions cursor fails; every other read keeps working.
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.openCursor;
+    IDBObjectStore.prototype.openCursor = function (
+      range?: IDBValidKey | IDBKeyRange | null,
+      direction?: IDBCursorDirection,
+    ) {
+      if (this.name === 'sessions') {
+        return {
+          then(_resolve: unknown, reject: (error: unknown) => void) {
+            reject(new DOMException('simulated read failure', 'UnknownError'));
+          },
+        } as unknown as IDBRequest<IDBCursorWithValue | null>;
+      }
+      return original.call(this, range, direction);
+    };
+  });
+
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#import-history').click();
+  await (
+    await chooser
+  ).setFiles({
+    name: 'empty.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"schemaVersion":1,"records":[]}'),
+  });
+  await expect(page.getByRole('alert').filter({ hasText: /could not be read/i })).toBeVisible();
+  // The last successful index stays authoritative instead of collapsing to 0.
+  await expect(page.getByText('1 completed performance(s) stored only in this browser.')).toBeVisible();
+});
