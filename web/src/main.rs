@@ -1921,13 +1921,17 @@ fn App() -> impl IntoView {
         diagnosis_dismissed: diagnosis_dismissed_key.get(),
     });
 
-    // Issue 784: the startup settings read can settle after the player has
-    // already changed a control. This pre-hydration snapshot lets the restore
-    // merge saved values into untouched fields only.
+    // A field that has been explicitly edited must win even when the player
+    // picked its startup value. The baseline also catches programmatic changes
+    // that did not go through a control.
     let hydration_baseline = snapshot_settings();
-    // Equality alone cannot tell an explicit reset to the startup default
-    // from no edit at all. All tempo controls converge at change_tempo.
-    let hydration_tempo_edited = Rc::new(Cell::new(false));
+    let hydration_edited = Rc::new(RefCell::new(HashSet::<&'static str>::new()));
+    let touch_hydration: Rc<dyn Fn(&'static str)> = {
+        let edited = hydration_edited.clone();
+        Rc::new(move |field| {
+            edited.borrow_mut().insert(field);
+        })
+    };
 
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
@@ -4515,8 +4519,10 @@ fn App() -> impl IntoView {
     let toggle_bar: Rc<dyn Fn(usize)> = {
         let pause = pause_run.clone();
         let save = save_current_settings.clone();
+        let touch = touch_hydration.clone();
         let timing_trend_for_selection = timing_trend.clone();
         Rc::new(move |bar| {
+            touch("selected_bars");
             timing_trend_for_selection.reset_for(TimingTrendBoundary::SelectionChange);
             if matches!(
                 phase.get_untracked().as_str(),
@@ -4549,9 +4555,9 @@ fn App() -> impl IntoView {
     let scoring_for_tempo = scoring_engine.clone();
     let timing_trend_for_tempo = timing_trend.clone();
     let finish_coach = StoredValue::new_local(end_coach_comparison.clone());
-    let tempo_edited = hydration_tempo_edited.clone();
+    let tempo_edited = touch_hydration.clone();
     let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
-        tempo_edited.set(true);
+        tempo_edited("bpm");
         // Absolute edits, slider drags and the relative +/- steps all arrive
         // here, so one typed clamp governs every tempo mechanism.
         let value = Tempo::clamped(value);
@@ -4953,6 +4959,7 @@ fn App() -> impl IntoView {
         })
     };
     let reset_exercise_defaults: Rc<dyn Fn()> = {
+        let touch_hydration = touch_hydration.clone();
         let reset_transport = reset_run.clone();
         let cancel_path = cancel_path_advance.clone();
         let controller = adaptive_controller.clone();
@@ -5001,6 +5008,7 @@ fn App() -> impl IntoView {
             adaptive_original_loops.set(1);
             // The loaded exercise's own metadata is the only tempo source, so
             // built-in and imported MIDI both resolve their original value.
+            touch_hydration("bpm");
             bpm.set(default_bpm.get_untracked());
             selected_bars.set(vec![]);
             loops.set(1);
@@ -5548,6 +5556,7 @@ fn App() -> impl IntoView {
     let path_advance_load_flag_for_file = path_advance_load_flag.clone();
     let cancel_startup_for_file = cancel_startup_session.clone();
     let learning_stage_index_for_file = learning_stage_index;
+    let touch_hydration_for_file = touch_hydration.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
               name: String,
@@ -5659,6 +5668,7 @@ fn App() -> impl IntoView {
                         warm_up_plan.set(None);
                     }
                     if !restoring_import.get_untracked() && !automatic_startup_path_load {
+                        touch_hydration_for_file("bpm");
                         bpm.set(Tempo::clamped(parsed.tempo_bpm).bpm().round());
                     }
                     import_error.set(None);
@@ -5998,6 +6008,7 @@ fn App() -> impl IntoView {
     let callback_last_selected_for_state = callback_last_selected.clone();
     let callback_input_setup_evidence = input_setup_evidence;
     let callback_drain = drain_slot.clone();
+    let touch_midi_hydration = touch_hydration.clone();
     let midi_callback: Rc<Closure<dyn FnMut(JsValue)>> = Rc::new(Closure::wrap(Box::new(
         move |value: JsValue| {
             let Ok(event) = serde_wasm_bindgen::from_value::<MidiEnvelope>(value) else {
@@ -6120,6 +6131,7 @@ fn App() -> impl IntoView {
                 return;
             }
             if let Some(target) = midi_learn.get_untracked() {
+                touch_midi_hydration("midi_bindings");
                 let binding = MidiBinding {
                     note,
                     channel,
@@ -6134,6 +6146,8 @@ fn App() -> impl IntoView {
                     invalidate_input_setup(callback_input_setup_evidence, &callback_drain);
                 }
                 if target == Instrument::Snare {
+                    touch_midi_hydration("snare_note");
+                    touch_midi_hydration("snare_channel");
                     snare_note.set(note);
                     snare_channel.set(channel);
                 }
@@ -6515,14 +6529,15 @@ fn App() -> impl IntoView {
                 }
                 let saved = recovered.settings;
                 let baseline = hydration_baseline;
-                // A saved field may only be applied while its workspace value
-                // still equals the pre-hydration value (issue 784).
+                // An explicit edit wins even when it sets the startup value.
+                // The baseline additionally catches other in-visit changes.
                 macro_rules! untouched {
                     ($signal:expr, $field:ident) => {
-                        baseline
-                            .$field
-                            .as_ref()
-                            .is_none_or(|previous| previous == &$signal)
+                        !hydration_edited.borrow().contains(stringify!($field))
+                            && baseline
+                                .$field
+                                .as_ref()
+                                .is_none_or(|previous| previous == &$signal)
                     };
                 }
                 let has_explicit_learning_path = saved.has_explicit_learning_path();
@@ -6540,9 +6555,7 @@ fn App() -> impl IntoView {
                 }
                 if let Some(v) = saved
                     .bpm
-                    .filter(|_| {
-                        !hydration_tempo_edited.get() && untouched!(bpm.get_untracked(), bpm)
-                    })
+                    .filter(|_| untouched!(bpm.get_untracked(), bpm))
                     .filter(|v| v.is_finite())
                 {
                     bpm.set(Tempo::clamped(v).bpm().round());
@@ -6755,6 +6768,10 @@ fn App() -> impl IntoView {
                 {
                     snare_channel.set(v);
                 }
+                let has_saved_bindings = saved
+                    .midi_bindings
+                    .as_ref()
+                    .is_some_and(|items| !items.is_empty());
                 if let Some(bindings) = saved.midi_bindings.filter(|items| {
                     !items.is_empty() && untouched!(midi_bindings.get_untracked(), midi_bindings)
                 }) {
@@ -6764,7 +6781,10 @@ fn App() -> impl IntoView {
                         invalidate_input_setup(input_setup_evidence, &drain_for_saved_settings);
                     }
                     midi_bindings.set(bindings);
-                } else if saved.snare_note.is_some() || saved.snare_channel.is_some() {
+                } else if !has_saved_bindings
+                    && untouched!(midi_bindings.get_untracked(), midi_bindings)
+                    && (saved.snare_note.is_some() || saved.snare_channel.is_some())
+                {
                     let mut bindings = default_midi_bindings();
                     if let Some(snare) = bindings
                         .iter_mut()
@@ -7209,19 +7229,27 @@ fn App() -> impl IntoView {
     };
     let choose_cb = file_callback.clone();
     let stop_for_import = stop_for_navigation.clone();
-    let save_snare_mute = save_current_settings.clone();
-    let save_snare_reference_mode = save_current_settings.clone();
-    let save_snare_volume = save_current_settings.clone();
-    let save_loops = StoredValue::new_local(save_current_settings.clone());
-    let save_repeat_bar = save_current_settings.clone();
-    let save_repeat_tolerance = save_current_settings.clone();
+    let save_touched = |field| -> Rc<dyn Fn()> {
+        let save = save_current_settings.clone();
+        let touch = touch_hydration.clone();
+        Rc::new(move || {
+            touch(field);
+            save();
+        })
+    };
+    let save_snare_mute = save_touched("snare_muted");
+    let save_snare_reference_mode = save_touched("snare_reference_mode");
+    let save_snare_volume = save_touched("snare_volume");
+    let save_loops = StoredValue::new_local(save_touched("loops"));
+    let save_repeat_bar = save_touched("repeat_bar_until_good");
+    let save_repeat_tolerance = save_touched("repeat_tolerance");
     let save_diagnosis_view = StoredValue::new_local(save_current_settings.clone());
     let trial_begin_view = StoredValue::new_local(trial_begin_holder.clone());
     let pending_trial_view = StoredValue::new_local(pending_trial_recommendation.clone());
-    let save_selection_all = save_current_settings.clone();
-    let save_cal_reset = save_current_settings.clone();
-    let save_cal_manual = save_current_settings.clone();
-    let save_cal_apply = save_current_settings.clone();
+    let save_selection_all = save_touched("selected_bars");
+    let save_cal_reset = save_touched("latency_ms");
+    let save_cal_manual = save_touched("latency_ms");
+    let save_cal_apply = save_touched("latency_ms");
     // Guided calibration results (issue 274): Apply persists the suggested
     // offset through the existing settings pipeline and it affects score
     // feedback exactly like the manual slider. Retry restarts cleanly;
@@ -7265,9 +7293,9 @@ fn App() -> impl IntoView {
     let cal_cancel_view = StoredValue::new_local(cal_cancel);
     let cal_reset_view = StoredValue::new_local(cal_reset);
     let save_cal_manual_view = StoredValue::new_local(save_cal_manual);
-    let save_on_time = save_current_settings.clone();
-    let save_excellent = save_current_settings.clone();
-    let save_auto_statistics = save_current_settings.clone();
+    let save_on_time = save_touched("on_time_ms");
+    let save_excellent = save_touched("excellent_ms");
+    let save_auto_statistics = save_touched("auto_show_statistics");
     let cancel_startup_for_workspace_click = cancel_startup_session.clone();
     let cancel_startup_for_workspace_pointer = cancel_startup_session.clone();
     let cancel_startup_for_workspace_key = cancel_startup_session.clone();
@@ -7305,6 +7333,7 @@ fn App() -> impl IntoView {
     let coach_clue_request_for_clear = StoredValue::new_local(coach_clue_request.clone());
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
+    let touch_for_reset_settings = StoredValue::new_local(touch_hydration.clone());
     view! {
       <section id="onboarding" class=move || if profile_registry_ready.get() && onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
@@ -7484,7 +7513,7 @@ fn App() -> impl IntoView {
                     </button>
                     <div id="metronome-popover" class=move || if context_popup.get()==Some(ContextPopup::Metronome){"bar-selection-popover metronome-popover"}else{"bar-selection-popover metronome-popover hidden"} role="dialog" aria-label="Metronome">
                       <div class="bar-selection-popover-head"><strong>"Metronome"</strong><button class="bar-selection-close" type="button" aria-label="Close metronome settings" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Metronome);}><X size=15/></button></div>
-                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=metronome_beats gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() default_bpm=default_bpm popup=true/>
+                      <MetronomeSettings bpm=bpm count_in=count_in subdivision=subdivision timbre=timbre metronome=metronome click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=metronome_beats gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted error=metronome_preview_error change_tempo=change_tempo.clone() save=save_current_settings.clone() touch=touch_hydration.clone() default_bpm=default_bpm popup=true/>
                     </div>
                   </div>
                 </div>
@@ -7869,6 +7898,20 @@ fn App() -> impl IntoView {
                        <div class="delete-confirm-actions">
                          <button id="reset-settings-cancel" on:click=move |_|{pending_reset_settings.set(false);}>"Cancel"</button>
                           <button class="delete-confirm-danger" on:click=move |_|{
+                            // The reset is an explicit choice even for fields
+                            // whose default happens to equal the startup value.
+                            for field in [
+                                "mode", "bpm", "count_in_bars", "subdivision", "timbre",
+                                "metronome", "auto_show_statistics", "auto_reset_on_miss",
+                                "click_volume", "click_mix", "beat_pattern", "gap",
+                                "snare_volume", "snare_muted", "snare_reference_mode",
+                                "loops", "repeat_bar_until_good", "repeat_tolerance",
+                                "selected_bars", "latency_ms", "on_time_ms", "excellent_ms",
+                                "snare_note", "snare_channel", "midi_bindings", "adaptive",
+                                "precision", "diagnosis_enabled", "diagnosis_dismissed",
+                            ] {
+                                touch_for_reset_settings.get_value()(field);
+                            }
                             pending_reset_settings.set(false);
                             auto_reset_on_miss.set(false);
                             let promise=reset_local_setup();
