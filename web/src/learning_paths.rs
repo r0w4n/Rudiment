@@ -943,7 +943,15 @@ pub fn equipment_fallback<'a>(
 /// comparable. Shared by the path and best-achievement selectors so the rule
 /// exists once.
 pub fn eligible_for_best(session: &SessionRecord) -> bool {
-    session.scoring_version == SCORING_VERSION && session.summary.score.is_some()
+    // A record that explicitly carries Practice mode is not performance
+    // evidence (issue 780). Records written before the mode field existed
+    // deserialise to the default Practice with schema_version 0; keep those
+    // legacy performances eligible.
+    let performance_evidence =
+        session.mode == crate::AppMode::Performance || session.schema_version == 0;
+    session.scoring_version == SCORING_VERSION
+        && session.summary.score.is_some()
+        && performance_evidence
 }
 
 /// One logical exercise identity across saved sessions.
@@ -1915,6 +1923,28 @@ mod tests {
             !eligible_for_best(&session),
             "retired scoring versions are not comparable"
         );
+    }
+
+    #[test]
+    fn explicitly_imported_practice_is_not_performance_evidence() {
+        // Issue 780: a current-format record that explicitly says practice
+        // must not complete a stage outcome or advance a recommendation.
+        let mut session = record("r1", "f01_singles_quarters", 100.0);
+        session.mode = crate::AppMode::Practice;
+        assert!(
+            !eligible_for_best(&session),
+            "explicit practice is not performance evidence"
+        );
+        assert_eq!(best_gold_stars("f01_singles_quarters", &[session.clone()]), 0);
+
+        // Pre-mode legacy performances deserialise to the default Practice with
+        // schema_version 0; they stay eligible.
+        session.schema_version = 0;
+        assert!(
+            eligible_for_best(&session),
+            "legacy records without the mode field stay eligible"
+        );
+        assert_eq!(best_gold_stars("f01_singles_quarters", &[session]), 3);
     }
 
     #[test]

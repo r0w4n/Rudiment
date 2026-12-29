@@ -46,50 +46,24 @@ test('parses the current bare-array export', () => {
 });
 
 test('parses a versioned envelope and rejects unsupported versions', () => {
-  const parsed = parseHistoryExport(
-    JSON.stringify({ schemaVersion: 1, records: [record('a')] }),
-  );
+  const parsed = parseHistoryExport(JSON.stringify({ schemaVersion: 1, records: [record('a')] }));
   assert.equal(parsed.records.length, 1);
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify({ schemaVersion: 2, records: [] })),
-    /schema version 2/,
-  );
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify({ schemaVersion: 0, records: [] })),
-    /invalid schema version/,
-  );
+  assert.throws(() => parseHistoryExport(JSON.stringify({ schemaVersion: 2, records: [] })), /schema version 2/);
+  assert.throws(() => parseHistoryExport(JSON.stringify({ schemaVersion: 0, records: [] })), /invalid schema version/);
 });
 
 test('rejects malformed files and records before anything is written', () => {
   assert.throws(() => parseHistoryExport('{not json'), /not valid JSON/);
   assert.throws(() => parseHistoryExport('{"hello":1}'), /does not contain Rudiment history/);
   assert.throws(() => parseHistoryExport(JSON.stringify([{ id: 'a' }])), /completion time/);
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { endedAt: 'never' })])),
-    /completion time/,
-  );
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { summary: null })])),
-    /session summary/,
-  );
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { endedAt: 'never' })])), /completion time/);
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { summary: null })])), /session summary/);
   // An empty summary used to pass validation, get written, and then be dropped
   // by the Rust reload because SessionSummary's required fields were missing.
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { summary: {} })])),
-    /session summary/,
-  );
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { inputMode: 'theremin' })])),
-    /input mode/,
-  );
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { exerciseId: undefined })])),
-    /exercise id/,
-  );
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { schemaVersion: 99 })])),
-    /session format 99/,
-  );
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { summary: {} })])), /session summary/);
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { inputMode: 'theremin' })])), /input mode/);
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { exerciseId: undefined })])), /exercise id/);
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { schemaVersion: 99 })])), /session format 99/);
 });
 
 test('rejects records the Rust reload would drop', () => {
@@ -107,27 +81,16 @@ test('rejects records the Rust reload would drop', () => {
     /session aggregates/,
   );
   assert.throws(
-    () =>
-      parseHistoryExport(
-        JSON.stringify([
-          record('a', { summary: { ...base.summary, matched: 0x1_0000_0000 } }),
-        ]),
-      ),
+    () => parseHistoryExport(JSON.stringify([record('a', { summary: { ...base.summary, matched: 0x1_0000_0000 } })])),
     /session summary/,
   );
   // HitResult requires window_ms, instrument and judgement.
   assert.throws(
-    () =>
-      parseHistoryExport(
-        JSON.stringify([record('a', { summary: { ...base.summary, results: [{}] } })]),
-      ),
+    () => parseHistoryExport(JSON.stringify([record('a', { summary: { ...base.summary, results: [{}] } })])),
     /summary result/,
   );
   // ObservedHit requires timestamp_ms, instrument, velocity and source.
-  assert.throws(
-    () => parseHistoryExport(JSON.stringify([record('a', { observed: [{}] })])),
-    /observed hit/,
-  );
+  assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { observed: [{}] })])), /observed hit/);
   assert.throws(
     () =>
       parseHistoryExport(
@@ -187,6 +150,32 @@ test('conflict order prefers completion time, then completeness, then content', 
   const first = compareSessionRecords(low, high);
   assert.equal(first, -compareSessionRecords(high, low));
   assert.notEqual(first, 0);
+});
+
+test('conflict order compares instants, not timestamp text (issue 775)', () => {
+  // "...00Z" sorts after "...00.900Z" as text because 'Z' > '.', yet it is
+  // 900 ms older. The older, less detailed copy must not replace the newer one.
+  const existing = record('same-session', {
+    endedAt: '2026-12-28T12:00:00.900Z',
+    observed: [{ timestamp_ms: 1000, instrument: 'snare', velocity: 100, source: 'demo' }],
+  });
+  const older = record('same-session', { endedAt: '2026-12-28T12:00:00Z', observed: [] });
+  assert.ok(compareSessionRecords(existing, older) > 0);
+  assert.deepEqual(mergeSessionRecord(existing, older), { record: existing, action: 'unchanged' });
+
+  // Equal instants written with different precision or an explicit offset are
+  // a tie, so completeness decides rather than string order.
+  const offset = record('same-session', {
+    endedAt: '2026-12-28T13:00:00+01:00',
+    observed: [],
+  });
+  const detailed = record('same-session', {
+    endedAt: '2026-12-28T12:00:00.000Z',
+    observed: [{ timestamp_ms: 1000, instrument: 'snare', velocity: 100, source: 'demo' }],
+  });
+  assert.ok(compareSessionRecords(detailed, offset) > 0);
+  assert.ok(compareSessionRecords(offset, detailed) < 0);
+  assert.equal(mergeSessionRecord(detailed, offset).action, 'unchanged');
 });
 
 test('merge is idempotent and commutative', () => {
