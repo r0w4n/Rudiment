@@ -629,7 +629,9 @@ const visualMetronome = {
     root.dataset.pulse = String(event.step);
     root.dataset.scheduledAt = String(event.performanceTime);
   },
-  render(beat, meter, subdivision, now, gapSuppressed = false, gapUnsupported = false, preparation = null) {
+  render(beat, meter, subdivision, now, gap = null, preparation = null) {
+    const gapSuppressed = Boolean(gap?.suppressed);
+    const gapUnsupported = Boolean(gap?.unsupported);
     if (diagnostics.metronomeVisual) {
       const root = this.metronomeRoot();
       if (!root) return;
@@ -2062,8 +2064,7 @@ const audio = {
         options.meter,
         subdivision,
         now,
-        gapSuppressed,
-        gapSuppressed && gapUnsupported(this.gap),
+        gapSuppressed ? { suppressed: gapSuppressed, unsupported: gapUnsupported(this.gap) } : null,
         preparation,
       );
       // UI counters and scoring state do not need 60 updates per second. Keep
