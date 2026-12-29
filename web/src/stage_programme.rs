@@ -2648,7 +2648,7 @@ mod tests {
         assert!(
             direct_launch_stage_occurrence(
                 definition,
-                "stage-8-g05_shuffle_groove_jazz",
+                "stage-8-g05-swing-transfer",
                 &history,
                 &ALL_EQUIPMENT,
             )

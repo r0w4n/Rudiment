@@ -38,7 +38,7 @@ Focused Rust tests cover:
   (shared three-gold completion and next step), first launch, direct-launch
   skip without a fake attempt, pad-only and full-kit histories (documented
   fallback vs full kit), reload through the persisted active-pathway setting,
-  and the end of the available prefix (no next step, stage 7 out of
+  and the end of the available prefix (no next step, stage 8 out of
   navigation).
 
 ```sh
