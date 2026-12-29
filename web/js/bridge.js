@@ -638,18 +638,14 @@ const visualMetronome = {
       // announcing a beat that the bar has already left. N is the reserved
       // cell count (ceil) and the position wraps on the exact bar length.
       meter = Number.isFinite(meter) && meter > 0 ? meter : 1;
-      let meterCells = Math.max(1, Math.ceil(meter));
+      const meterCells = Math.max(1, Math.ceil(meter));
       // Preparation is a phase, not an absolute position (issue 782): with a
       // later bar selected, the score-axis beat stays nonnegative through the
       // count-in, so `beat < 0` announced PLAY for the whole lead-in. The run
       // passes its real phase and relative count beat instead.
       const count = Boolean(preparation?.active);
-      if (count) {
-        meterCells = Math.max(1, Math.round(preparation.beats));
-        meter = meterCells;
-      }
       const beatInBar = count
-        ? Math.max(0, Math.min(meterCells - 1, Math.floor(preparation.beat + meterCells)))
+        ? Math.max(0, Math.min(meterCells - 1, Math.floor(((preparation.beat % meter) + meter) % meter)))
         : Math.min(meterCells - 1, Math.floor(((beat % meter) + meter) % meter));
       const last = this.lastDisplayBeat;
       // The suppressed-visual state joins the change detection: a 1-beat bar
@@ -1874,21 +1870,42 @@ const audio = {
       } else firstStepArm(clickPerformance);
       if (options.metronome) this.click(firstStepTime, firstAccented, options.timbre, null, firstLevel);
     }
-    // The click grid is bar-aligned, not a global fixed interval (issue 781).
-    // A 3/8 bar is 1.5 quarter notes, so a quarter-note repeat never reaches
-    // the second bar's downbeat and accents a mid-bar slot instead. Walk the
-    // exact bar grid from just after the pre-scheduled first step and place
-    // one scheduled cue per position; the count-in grid above is unchanged.
+    // Keep only two bars of click events ahead of the transport. A whole
+    // continuous run can span thousands of bars; scheduling every step at
+    // launch would retain an unbounded number of Tone events and closures.
+    // Each bar uses its exact fractional grid (including 3/8 downbeats).
     const firstBeat = firstPracticeBeat + offset - countBeats;
     const gridFrom = firstBeat + 1 / subdivision;
     const gridTo = Math.min(clickLimit, offset + remaining, options.totalBeats);
-    for (const beat of clickGridBeats(options.meter, subdivision, gridFrom, gridTo)) {
-      const transportBeat = beat - offset + countBeats;
-      const position = transportPositionAtBeat(transportBeat, options.meter);
-      transport.scheduleOnce((time) => {
-        if (generation === this.generation) scheduleClick(time);
-      }, position);
-    }
+    const scheduleBar = (barStart) => {
+      for (const beat of clickGridBeats(
+        options.meter,
+        subdivision,
+        Math.max(gridFrom, barStart),
+        Math.min(gridTo, barStart + options.meter),
+      )) {
+        const position = transportPositionAtBeat(beat - offset + countBeats, options.meter);
+        transport.scheduleOnce((time) => {
+          if (generation === this.generation) scheduleClick(time);
+        }, position);
+      }
+    };
+    const firstBar = Math.floor(gridFrom / options.meter + 0.000001) * options.meter;
+    scheduleBar(firstBar);
+    scheduleBar(firstBar + options.meter);
+    const replenish = (barStart) => {
+      const next = barStart + options.meter;
+      if (next + options.meter >= gridTo - 0.000001) return;
+      transport.scheduleOnce(
+        () => {
+          if (generation !== this.generation) return;
+          scheduleBar(next + options.meter);
+          replenish(next);
+        },
+        transportPositionAtBeat(next - offset + countBeats, options.meter),
+      );
+    };
+    replenish(firstBar);
     // Establish the scoring origin from the actual scheduled start (the
     // transportStart computation above, before content scheduling). An
     // adopted run keeps the continuous transport running: transportStart
@@ -2038,7 +2055,7 @@ const audio = {
       // The count-in is preparation until the selected range's first playable
       // beat. Pass that phase explicitly instead of letting the label infer it
       // from the absolute score beat (issue 782).
-      const countInActive = run.countBeats > 0 && beat < offset - 0.000001;
+      const countInActive = !run.adopted && run.countBeats > 0 && beat < offset - 0.000001;
       const preparation = countInActive ? { active: true, beat: beat - offset, beats: run.countBeats } : null;
       visualMetronome.render(
         Math.min(displayBeat, options.totalBeats - 0.000001),

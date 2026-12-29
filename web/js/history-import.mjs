@@ -262,6 +262,11 @@ function validateSessionRecord(record, index) {
   if (record.mode !== undefined && !APP_MODES.has(record.mode)) {
     throw new Error(`${label} has an invalid practice mode.`);
   }
+  // Schema-zero records predate the mode field. Keeping that legacy exception
+  // for an explicitly tagged Practice record would grant false mastery credit.
+  if (version === 0 && record.mode !== undefined) {
+    throw new Error(`${label} has a practice mode in a legacy session.`);
+  }
 }
 
 /**

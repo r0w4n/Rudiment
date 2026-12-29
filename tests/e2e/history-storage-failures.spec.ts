@@ -120,7 +120,30 @@ test('a failed history read is reported and keeps the last good history', async 
     mimeType: 'application/json',
     buffer: Buffer.from('{"schemaVersion":1,"records":[]}'),
   });
-  await expect(page.getByRole('alert').filter({ hasText: /could not be read/i })).toBeVisible();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Sound & drums' })
+      .getByRole('alert')
+      .filter({ hasText: /could not be read/i }),
+  ).toBeVisible();
   // The last successful index stays authoritative instead of collapsing to 0.
   await expect(page.getByText('1 completed performance(s) stored only in this browser.')).toBeVisible();
+});
+
+test('a failed startup history read can be retried without reloading', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = IDBObjectStore.prototype.openCursor;
+    IDBObjectStore.prototype.openCursor = function (...args) {
+      if (this.name === 'sessions') throw new DOMException('temporary read failure', 'UnknownError');
+      return original.apply(this, args);
+    };
+    (window as unknown as { __restoreHistoryRead: () => void }).__restoreHistoryRead = () => {
+      IDBObjectStore.prototype.openCursor = original;
+    };
+  });
+  await page.goto('/');
+  await expect(page.getByRole('alert').filter({ hasText: /History could not be read/ })).toBeVisible();
+  await page.evaluate(() => (window as unknown as { __restoreHistoryRead: () => void }).__restoreHistoryRead());
+  await page.getByRole('button', { name: 'Retry history load' }).click();
+  await expect(page.getByRole('button', { name: 'Retry history load' })).toHaveCount(0);
 });

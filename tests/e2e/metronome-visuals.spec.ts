@@ -393,6 +393,9 @@ test('half-bar count-in lasts half a bar and hands over to the score downbeat', 
     });
   });
   await page.getByRole('button', { name: /Start practice/ }).click();
+  await expect
+    .poll(() => page.locator('#visual-metronome').getAttribute('aria-label'))
+    .toMatch(/count-in, beat [34] of 4/);
   await page.waitForFunction(() => ((window as any).__halfBarLightEvents as unknown[]).length >= 4, undefined, {
     timeout: 12000,
   });

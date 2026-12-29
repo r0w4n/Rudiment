@@ -16,14 +16,22 @@ async function startPerformance(page: Page) {
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 10_000 });
 }
 
-async function dropFile(page: Page, name: string, contents: string) {
+async function dropFile(page: Page, name: string, contents: string, failure?: 'read' | 'oversized') {
   await page.locator('#score-card').evaluate(
     (element, file) => {
       const transfer = new DataTransfer();
-      transfer.items.add(new File([file.contents], file.name, { type: 'audio/midi' }));
+      const selected = new File([file.contents], file.name, { type: 'audio/midi' });
+      if (file.failure === 'read') {
+        selected.arrayBuffer = async () => {
+          throw new Error('simulated read failure');
+        };
+      } else if (file.failure === 'oversized') {
+        Object.defineProperty(selected, 'size', { value: 100_000_000 });
+      }
+      transfer.items.add(selected);
       element.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
     },
-    { name, contents },
+    { name, contents, failure },
   );
 }
 
@@ -41,3 +49,16 @@ test('a rejected MIDI drop keeps the active performance running', async ({ page 
   const before = await page.evaluate(() => (window as any).rudiment.currentAudioBeat());
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(before);
 });
+
+for (const failure of ['read', 'oversized'] as const) {
+  test(`a ${failure} MIDI drop keeps the active performance running`, async ({ page }) => {
+    await startPerformance(page);
+    await dropFile(page, 'rejected.mid', 'unused', failure);
+    await expect(page.locator('.error-row')).toContainText(
+      failure === 'read' ? /simulated read failure/ : /Files larger than/,
+    );
+    const before = await page.evaluate(() => (window as any).rudiment.currentAudioBeat());
+    await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as any).rudiment.currentAudioBeat())).toBeGreaterThan(before);
+  });
+}

@@ -64,6 +64,18 @@ test('rejects malformed files and records before anything is written', () => {
   assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { inputMode: 'theremin' })])), /input mode/);
   assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { exerciseId: undefined })])), /exercise id/);
   assert.throws(() => parseHistoryExport(JSON.stringify([record('a', { schemaVersion: 99 })])), /session format 99/);
+  assert.throws(
+    () => parseHistoryExport(JSON.stringify([record('a', { schemaVersion: 0, mode: 'practice' })])),
+    /legacy session/,
+  );
+  assert.throws(
+    () => parseHistoryExport(JSON.stringify([record('a', { schemaVersion: undefined, mode: 'practice' })])),
+    /legacy session/,
+  );
+  assert.equal(
+    parseHistoryExport(JSON.stringify([record('a', { schemaVersion: 0, mode: undefined })])).records.length,
+    1,
+  );
 });
 
 test('rejects records the Rust reload would drop', () => {

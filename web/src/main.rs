@@ -1925,6 +1925,9 @@ fn App() -> impl IntoView {
     // already changed a control. This pre-hydration snapshot lets the restore
     // merge saved values into untouched fields only.
     let hydration_baseline = snapshot_settings();
+    // Equality alone cannot tell an explicit reset to the startup default
+    // from no edit at all. All tempo controls converge at change_tempo.
+    let hydration_tempo_edited = Rc::new(Cell::new(false));
 
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
@@ -2332,12 +2335,43 @@ fn App() -> impl IntoView {
         // 776). A rejected write removes it again and reports the failure,
         // because an unsaved run must not be counted as stored history.
         history.update(|items| items.push(current.clone()));
+        let fresh_stars = current.stars();
+        let show_statistics = auto_show_statistics.get_untracked();
+        let advance_cancel = cancel_for_finish.clone();
+        let advance_show = show_for_finish.clone();
+        let advance_start = start_for_finish.clone();
+        let origin = learning_path_origin.get_untracked();
         match serde_wasm_bindgen::to_value(&current) {
             Ok(value) => {
                 let saved_id = current.id.clone();
                 spawn_local(async move {
                     match JsFuture::from(save_session(value)).await {
-                        Ok(_) => history_write_error.set(None),
+                        Ok(_) => {
+                            history_write_error.set(None);
+                            // A slow IndexedDB write must not resurrect a
+                            // countdown after the player dismissed the result
+                            // or loaded a different exercise in the meantime.
+                            if show_statistics
+                                && result_modal_open.get_untracked()
+                                && result
+                                    .get_untracked()
+                                    .as_ref()
+                                    .is_some_and(|record| record.id == saved_id)
+                                && learning_path_origin.get_untracked() == origin
+                            {
+                                pathway_advance::arm_after_result(
+                                    pathway_advance::PathAdvanceArmInputs {
+                                        fresh_stars,
+                                        history: history.get_untracked(),
+                                        learning_path_origin: origin,
+                                        cancel: advance_cancel,
+                                        show: advance_show,
+                                        target: path_advance_target,
+                                        start: advance_start,
+                                    },
+                                );
+                            }
+                        }
                         Err(error) => {
                             history.update(|items| items.retain(|item| item.id != saved_id));
                             history_write_error.set(Some(format!(
@@ -2355,24 +2389,12 @@ fn App() -> impl IntoView {
                 )));
             }
         }
-        // Issue 181: the fresh three-star check must read the just-finished
-        // record before it is moved into the result signal.
-        let fresh_stars = current.stars();
         result.set(Some(current));
         phase.set("complete".into());
-        if auto_show_statistics.get_untracked() {
+        if show_statistics {
             result_dismiss_after_ms.set(result_dismiss_deadline());
             result_modal_open.set(true);
             focus_result_close();
-            pathway_advance::arm_after_result(pathway_advance::PathAdvanceArmInputs {
-                fresh_stars,
-                history: history.get_untracked(),
-                learning_path_origin: learning_path_origin.get_untracked(),
-                cancel: cancel_for_finish.clone(),
-                show: show_for_finish.clone(),
-                target: path_advance_target,
-                start: start_for_finish.clone(),
-            });
         } else {
             result_dismiss_after_ms.set(f64::INFINITY);
             cancel_for_finish();
@@ -4527,7 +4549,9 @@ fn App() -> impl IntoView {
     let scoring_for_tempo = scoring_engine.clone();
     let timing_trend_for_tempo = timing_trend.clone();
     let finish_coach = StoredValue::new_local(end_coach_comparison.clone());
+    let tempo_edited = hydration_tempo_edited.clone();
     let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
+        tempo_edited.set(true);
         // Absolute edits, slider drags and the relative +/- steps all arrive
         // here, so one typed clamp governs every tempo mechanism.
         let value = Tempo::clamped(value);
@@ -6516,7 +6540,9 @@ fn App() -> impl IntoView {
                 }
                 if let Some(v) = saved
                     .bpm
-                    .filter(|_| untouched!(bpm.get_untracked(), bpm))
+                    .filter(|_| {
+                        !hydration_tempo_edited.get() && untouched!(bpm.get_untracked(), bpm)
+                    })
                     .filter(|v| v.is_finite())
                 {
                     bpm.set(Tempo::clamped(v).bpm().round());
@@ -6630,6 +6656,9 @@ fn App() -> impl IntoView {
                     adaptive_settings.set(v);
                 }
                 if has_explicit_learning_path
+                    && untouched!(selected_learning_path.get_untracked(), learning_path)
+                    && baseline.learning_path_explicit
+                        == Some(selected_learning_path_saved.get_untracked())
                     && let Some(v) = learning_paths::restore_active_pathway(saved.learning_path)
                 {
                     selected_learning_path.set(v);
@@ -6637,7 +6666,9 @@ fn App() -> impl IntoView {
                 }
                 // Issue 180: the active pathway resumes with the retained
                 // settings; retired IDs fall back to no active pathway.
-                if let Some(v) = learning_paths::restore_active_pathway(saved.active_pathway) {
+                if baseline.active_pathway.as_ref() == active_pathway.get_untracked().as_ref()
+                    && let Some(v) = learning_paths::restore_active_pathway(saved.active_pathway)
+                {
                     active_pathway.set(Some(v));
                 }
                 if let Some(mut bars) = saved
@@ -6647,8 +6678,9 @@ fn App() -> impl IntoView {
                     bars.sort_unstable();
                     bars.dedup();
                     selected_bars.set(bars);
-                } else if let (Some(start), Some(end)) =
-                    (saved.selection_start_bar, saved.selection_end_bar)
+                } else if untouched!(selected_bars.get_untracked(), selected_bars)
+                    && let (Some(start), Some(end)) =
+                        (saved.selection_start_bar, saved.selection_end_bar)
                 {
                     if let Some(hash) = saved
                         .last_import_hash
@@ -6684,14 +6716,20 @@ fn App() -> impl IntoView {
                 // Adaptive precision (issue 209): restore the persisted
                 // capability state; absent, invalid or legacy data falls
                 // back to the cold-start default inside `from_state`.
-                if let Some(state) = saved.precision {
+                if untouched!(precision_tracker.borrow().state().clone(), precision)
+                    && let Some(state) = saved.precision
+                {
                     let mut tracker = precision_tracker.borrow_mut();
                     *tracker = PrecisionTracker::from_state(state);
                     precision_tolerance.set(tracker.tolerance_ms());
                 }
                 // #361: restore the learner's observation opt-out and the last
                 // dismissed evidence identity so unchanged evidence stays quiet.
-                if let Some(enabled) = saved.diagnosis_enabled {
+                if untouched!(
+                    diagnosis_policy.borrow().preference() == DiagnosisPreference::Enabled,
+                    diagnosis_enabled
+                ) && let Some(enabled) = saved.diagnosis_enabled
+                {
                     let mut policy = diagnosis_policy.borrow_mut();
                     if enabled {
                         policy.enable();
@@ -6699,7 +6737,10 @@ fn App() -> impl IntoView {
                         policy.disable();
                     }
                 }
-                if let Some(key) = saved.diagnosis_dismissed {
+                if baseline.diagnosis_dismissed.as_ref()
+                    == diagnosis_dismissed_key.get_untracked().as_ref()
+                    && let Some(key) = saved.diagnosis_dismissed
+                {
                     diagnosis_dismissed_key.set(Some(key));
                 }
                 if let Some(v) = saved
@@ -7391,6 +7432,14 @@ fn App() -> impl IntoView {
           })
         }}
 
+          {move || history_read_error.get().map(|message| view! {
+            <div class="history-read-error" role="alert">
+              <p>{message}</p>
+              <button type="button" on:click=move |_| spawn_local(reload_history(
+                  history, incomplete_history, warm_up_history_ready, history_read_error,
+              ))>"Retry history load"</button>
+            </div>
+          })}
           <section class=move || if highway.get() && !diagnostic_highway_disabled.get(){"workspace highway-workspace"}else{"workspace"}>
             <section id="score-card" class=move || if highway.get() && !diagnostic_highway_disabled.get(){"score-card highway-active"}else if notation_dark.get(){"score-card notation-dark"}else{"score-card"}>
               <div class="score-meta">
