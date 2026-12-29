@@ -21,56 +21,73 @@ type Seed = {
 
 async function seedDatabase(page: Page, name: string, seed: Seed) {
   await page.goto('/__player-profiles-seed');
-  await page.evaluate(async ({ name, seed, version, stores }) => {
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open(name, version);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('sessionDetails')) db.createObjectStore('sessionDetails', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
-        if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
-        if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('warmUpSessions')) db.createObjectStore('warmUpSessions', { keyPath: 'id' });
-        // DB version 5 adds the compact Coach lesson store; seed the full
-        // schema so the first-player migration can copy every store.
-        const lessons = db.objectStoreNames.contains('coachLessons')
-          ? request.transaction!.objectStore('coachLessons')
-          : db.createObjectStore('coachLessons', { keyPath: 'lesson_id' });
-        if (!lessons.indexNames.contains('completed_at_ms')) lessons.createIndex('completed_at_ms', 'completed_at_ms');
-        if (!lessons.indexNames.contains('attempt_id')) lessons.createIndex('attempt_id', 'attempt_id', { unique: true });
-      };
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const db = request.result;
-        const tx = db.transaction(stores, 'readwrite');
-        if (seed.settings) tx.objectStore('settings').put({ key: 'app', value: seed.settings });
-        if (seed.registry) tx.objectStore('settings').put({ key: 'profileRegistry', value: seed.registry });
-        for (const entry of seed.settingsEntries ?? []) tx.objectStore('settings').put(entry);
-        for (const record of seed.sessions ?? []) tx.objectStore('sessions').put(record);
-        for (const record of seed.sessionDetails ?? []) tx.objectStore('sessionDetails').put(record);
-        for (const record of seed.imports ?? []) tx.objectStore('imports').put(record);
-        for (const record of seed.warmUpSessions ?? []) tx.objectStore('warmUpSessions').put(record);
-        tx.oncomplete = () => { db.close(); resolve(); };
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      };
-    });
-  }, { name, seed, version: DB_VERSION, stores: STORES });
+  await page.evaluate(
+    async ({ name, seed, version, stores }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open(name, version);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('sessionDetails'))
+            db.createObjectStore('sessionDetails', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+          if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
+          if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+          if (!db.objectStoreNames.contains('warmUpSessions'))
+            db.createObjectStore('warmUpSessions', { keyPath: 'id' });
+          // DB version 5 adds the compact Coach lesson store; seed the full
+          // schema so the first-player migration can copy every store.
+          const lessons = db.objectStoreNames.contains('coachLessons')
+            ? request.transaction!.objectStore('coachLessons')
+            : db.createObjectStore('coachLessons', { keyPath: 'lesson_id' });
+          if (!lessons.indexNames.contains('completed_at_ms'))
+            lessons.createIndex('completed_at_ms', 'completed_at_ms');
+          if (!lessons.indexNames.contains('attempt_id'))
+            lessons.createIndex('attempt_id', 'attempt_id', { unique: true });
+        };
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction(stores, 'readwrite');
+          if (seed.settings) tx.objectStore('settings').put({ key: 'app', value: seed.settings });
+          if (seed.registry) tx.objectStore('settings').put({ key: 'profileRegistry', value: seed.registry });
+          for (const entry of seed.settingsEntries ?? []) tx.objectStore('settings').put(entry);
+          for (const record of seed.sessions ?? []) tx.objectStore('sessions').put(record);
+          for (const record of seed.sessionDetails ?? []) tx.objectStore('sessionDetails').put(record);
+          for (const record of seed.imports ?? []) tx.objectStore('imports').put(record);
+          for (const record of seed.warmUpSessions ?? []) tx.objectStore('warmUpSessions').put(record);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        };
+      });
+    },
+    { name, seed, version: DB_VERSION, stores: STORES },
+  );
 }
 
 async function readStore(page: Page, database: string, store: string, key?: string) {
-  return page.evaluate(([database, store, key]) => new Promise<unknown>((resolve, reject) => {
-    const request = indexedDB.open(database);
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction(store, 'readonly');
-      const read = key === undefined ? tx.objectStore(store).getAll() : tx.objectStore(store).get(key);
-      read.onerror = () => reject(read.error);
-      read.onsuccess = () => { db.close(); resolve(read.result); };
-    };
-  }), [database, store, key] as const);
+  return page.evaluate(
+    ([database, store, key]) =>
+      new Promise<unknown>((resolve, reject) => {
+        const request = indexedDB.open(database);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction(store, 'readonly');
+          const read = key === undefined ? tx.objectStore(store).getAll() : tx.objectStore(store).get(key);
+          read.onerror = () => reject(read.error);
+          read.onsuccess = () => {
+            db.close();
+            resolve(read.result);
+          };
+        };
+      }),
+    [database, store, key] as const,
+  );
 }
 
 async function readSettings(page: Page, database: string) {
@@ -127,7 +144,7 @@ function c10PerformanceRecord(id: string, missed: number) {
 // Once a profile is active its own onboarding preference applies, so specs
 // that drive the workspace after selecting a player opt out for each profile.
 async function skipOnboardingForProfiles(page: Page, ids: string[]) {
-  await page.addInitScript(profileIds => {
+  await page.addInitScript((profileIds) => {
     for (const id of profileIds) localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true');
   }, ids);
 }
@@ -147,8 +164,7 @@ async function mockReadyMidi(page: Page) {
       onstatechange: null,
       open: async () => input,
       close: async () => input,
-      dispatch: (data: number[]) =>
-        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
     const access = {
       inputs: new Map([[input.id, input]]),
@@ -179,14 +195,7 @@ const registry = (names: [string, string][]) => ({
 // normalised global defaults. The contract is therefore checked key by key
 // against this independent allowlist instead of by an exact object
 // comparison, which rejected the populated shape under load.
-const GLOBAL_SETTING_KEYS = [
-  'latencyMs',
-  'onTimeMs',
-  'excellentMs',
-  'snareNote',
-  'snareChannel',
-  'midiBindings',
-];
+const GLOBAL_SETTING_KEYS = ['latencyMs', 'onTimeMs', 'excellentMs', 'snareNote', 'snareChannel', 'midiBindings'];
 
 function expectSharedSettingsRecord(value: Record<string, unknown> | undefined, latencyMs: unknown) {
   expect(value, 'the shared settings record must exist').toBeTruthy();
@@ -247,7 +256,12 @@ test('players is the first settings section in single-user and multi-user setups
 
   // Multi-user: Settings keeps the switch-user entry point, while adding,
   // renaming and deleting live in the chooser itself.
-  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
   await seedDatabase(page, 'rudiment-profile-a', {});
   await seedDatabase(page, 'rudiment-profile-b', {});
   await skipOnboardingForProfiles(page, ['a', 'b']);
@@ -297,7 +311,7 @@ test('existing single-user data migrates into the first profile and MIDI setting
   expect((await readSettings(page, 'rudiment'))?.value?.snareNote).toBe(40);
 
   const databases = await page.evaluate(() => indexedDB.databases());
-  const profileDb = databases.find(database => database.name?.startsWith('rudiment-profile-'))?.name;
+  const profileDb = databases.find((database) => database.name?.startsWith('rudiment-profile-'))?.name;
   expect(profileDb).toBeTruthy();
   await expect.poll(async () => (await readSettings(page, profileDb!))?.value?.bpm).toBe(111);
   expect(await readStore(page, profileDb!, 'sessions')).toHaveLength(1);
@@ -335,9 +349,8 @@ test('deleting a migrated player removes their database and leaves no personal c
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
 
   const migrated = (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as
-    | { value?: { profiles: { id: string; name: string }[] } }
-    | undefined;
-  const rowanId = migrated?.value?.profiles.find(profile => profile.name === 'Rowan')?.id;
+    { value?: { profiles: { id: string; name: string }[] } } | undefined;
+  const rowanId = migrated?.value?.profiles.find((profile) => profile.name === 'Rowan')?.id;
   expect(rowanId).toBeTruthy();
 
   // A second player keeps the installation usable after the deletion.
@@ -357,7 +370,7 @@ test('deleting a migrated player removes their database and leaves no personal c
   await deleteReload;
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
   await expect
-    .poll(async () => (await page.evaluate(() => indexedDB.databases())).map(database => database.name))
+    .poll(async () => (await page.evaluate(() => indexedDB.databases())).map((database) => database.name))
     .not.toContain(`rudiment-profile-${rowanId}`);
 
   // Nothing of the migrated player survives in the shared database either.
@@ -366,31 +379,42 @@ test('deleting a migrated player removes their database and leaves no personal c
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(5);
 });
 
-onboardingTest('the player picker is shown before the app on a fresh launch with several profiles', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', {
-    settings: { latencyMs: 7 },
-    registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
-  });
-  // The registry is only meaningful for players whose database exists; the
-  // startup reconciliation prunes an entry whose database is gone.
-  await seedDatabase(page, 'rudiment-profile-a', {});
-  await seedDatabase(page, 'rudiment-profile-b', {});
-  await mockReadyMidi(page);
-  await page.goto('/');
+onboardingTest(
+  'the player picker is shown before the app on a fresh launch with several profiles',
+  async ({ page }) => {
+    await seedDatabase(page, 'rudiment', {
+      settings: { latencyMs: 7 },
+      registry: registry([
+        ['a', 'Rowan'],
+        ['b', 'Sam'],
+      ]),
+    });
+    // The registry is only meaningful for players whose database exists; the
+    // startup reconciliation prunes an entry whose database is gone.
+    await seedDatabase(page, 'rudiment-profile-a', {});
+    await seedDatabase(page, 'rudiment-profile-b', {});
+    await mockReadyMidi(page);
+    await page.goto('/');
 
-  // Deliberately unmasked: no legacy single-user onboarding preference exists,
-  // so the shared MIDI readiness alone must let the picker through.
-  expect(await page.evaluate(() => localStorage.getItem('rudiment-onboarding-skipped'))).toBeNull();
-  const picker = page.locator('#profile-picker');
-  await expect(picker).toBeVisible();
-  await expect(page.locator('#onboarding')).toBeHidden();
-  await expect(picker.getByRole('button', { name: 'Rowan', exact: true })).toBeVisible();
-  await expect(picker.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
-  expect(await page.locator('main.app').evaluate(element => (element as HTMLElement).inert)).toBe(true);
-});
+    // Deliberately unmasked: no legacy single-user onboarding preference exists,
+    // so the shared MIDI readiness alone must let the picker through.
+    expect(await page.evaluate(() => localStorage.getItem('rudiment-onboarding-skipped'))).toBeNull();
+    const picker = page.locator('#profile-picker');
+    await expect(picker).toBeVisible();
+    await expect(page.locator('#onboarding')).toBeHidden();
+    await expect(picker.getByRole('button', { name: 'Rowan', exact: true })).toBeVisible();
+    await expect(picker.getByRole('button', { name: 'Sam', exact: true })).toBeVisible();
+    expect(await page.locator('main.app').evaluate((element) => (element as HTMLElement).inert)).toBe(true);
+  },
+);
 
 test('the player picker blocks keyboard and MIDI starts until a player is selected', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
   await seedDatabase(page, 'rudiment-profile-a', {});
   await seedDatabase(page, 'rudiment-profile-b', {});
   await skipOnboardingForProfiles(page, ['a', 'b']);
@@ -436,35 +460,112 @@ test('the player picker blocks keyboard and MIDI starts until a player is select
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
-onboardingTest('MIDI setup precedes the picker when no kit is ready', async ({ page }) => {
+onboardingTest(
+  'the picker is first on a multi-player cold start without MIDI, then the selected player gets setup',
+  async ({ page }) => {
+    await seedDatabase(page, 'rudiment', {
+      settings: { latencyMs: 7 },
+      registry: registry([
+        ['a', 'Rowan'],
+        ['b', 'Sam'],
+      ]),
+    });
+    await seedDatabase(page, 'rudiment-profile-a', {});
+    await seedDatabase(page, 'rudiment-profile-b', {});
+    await skipOnboardingForProfiles(page, ['a', 'b']);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: () => new Promise(() => {}) });
+    });
+    await page.goto('/');
+
+    await expect(page.locator('#profile-picker')).toBeVisible();
+    await expect(page.locator('#onboarding')).toBeHidden();
+    await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
+    await expect(page.locator('#onboarding')).toBeVisible({ timeout: 3000 });
+    await expect(page.locator('#profile-picker')).toBeHidden();
+  },
+);
+
+onboardingTest('selecting a player with onboarding not skipped opens their onboarding', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
-    settings: { latencyMs: 7 },
-    registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
   });
   await seedDatabase(page, 'rudiment-profile-a', {});
   await seedDatabase(page, 'rudiment-profile-b', {});
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: () => new Promise(() => {}) });
-  });
+  await mockReadyMidi(page);
   await page.goto('/');
 
-  // No usable MIDI input: setup is the first blocking page, and the picker
-  // stays hidden behind it.
+  await expect(page.locator('#profile-picker')).toBeVisible();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
   await expect(page.locator('#onboarding')).toBeVisible();
   await expect(page.locator('#profile-picker')).toBeHidden();
-  // Continuing without MIDI still resolves setup and reveals the picker.
-  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+});
+
+test('selecting a player with onboarding skipped goes straight to the workspace', async ({ page }) => {
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
+  await seedDatabase(page, 'rudiment-profile-a', {});
+  await seedDatabase(page, 'rudiment-profile-b', {});
+  await skipOnboardingForProfiles(page, ['a', 'b']);
+  await mockReadyMidi(page);
+  await page.goto('/');
+
   await expect(page.locator('#profile-picker')).toBeVisible();
+  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
+  await expect(page.locator('#profile-picker')).toBeHidden();
   await expect(page.locator('#onboarding')).toBeHidden();
+  await expect(page.locator('main.app')).toBeVisible();
+});
+
+onboardingTest('single-player startup keeps its onboarding-first flow', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('#profile-picker')).toBeHidden();
 });
 
 test('selecting a player loads only that player data and survives a reload', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     settings: { latencyMs: 7 },
-    registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
   });
-  await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 144 }, sessions: [{ id: 'sam-session', endedAt: 2, score: 77 }], warmUpSessions: [{ id: 'sam-warm-up', endedAt: '2026-01-02T00:00:00Z', score: 77, bpm: 144, difficulty: 'Intermediate', exerciseIds: ['f01_singles_quarters'] }] });
-  await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 88 }, sessions: [{ id: 'rowan-session', endedAt: 1, score: 99 }], warmUpSessions: [{ id: 'rowan-warm-up', endedAt: '2026-01-01T00:00:00Z', score: 99, bpm: 88, difficulty: 'Beginner', exerciseIds: ['f02_singles_eighths'] }] });
+  await seedDatabase(page, 'rudiment-profile-b', {
+    settings: { bpm: 144 },
+    sessions: [{ id: 'sam-session', endedAt: 2, score: 77 }],
+    warmUpSessions: [
+      {
+        id: 'sam-warm-up',
+        endedAt: '2026-01-02T00:00:00Z',
+        score: 77,
+        bpm: 144,
+        difficulty: 'Intermediate',
+        exerciseIds: ['f01_singles_quarters'],
+      },
+    ],
+  });
+  await seedDatabase(page, 'rudiment-profile-a', {
+    settings: { bpm: 88 },
+    sessions: [{ id: 'rowan-session', endedAt: 1, score: 99 }],
+    warmUpSessions: [
+      {
+        id: 'rowan-warm-up',
+        endedAt: '2026-01-01T00:00:00Z',
+        score: 99,
+        bpm: 88,
+        difficulty: 'Beginner',
+        exerciseIds: ['f02_singles_eighths'],
+      },
+    ],
+  });
   await skipOnboardingForProfiles(page, ['a', 'b']);
   await mockReadyMidi(page);
   await page.goto('/');
@@ -485,9 +586,14 @@ test('selecting a player loads only that player data and survives a reload', asy
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(7);
 });
 
-test('switch user returns to the blocking picker and does not attribute the session to the next player', async ({ page }) => {
+test('switch user returns to the blocking picker and does not attribute the session to the next player', async ({
+  page,
+}) => {
   await seedDatabase(page, 'rudiment', {
-    registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
   });
   await seedDatabase(page, 'rudiment-profile-a', { settings: { bpm: 90 } });
   await seedDatabase(page, 'rudiment-profile-b', { settings: { bpm: 130 } });
@@ -516,7 +622,10 @@ test('C10 never publishes a pending clue across player handover', async ({ page 
     };
   });
   await seedDatabase(page, 'rudiment', {
-    registry: registry([['a', 'Rowan'], ['b', 'Sam']]),
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
   });
   await seedDatabase(page, 'rudiment-profile-a', {
     settings: { bpm: 60 },
@@ -547,9 +656,7 @@ test('C10 never publishes a pending clue across player handover', async ({ page 
     };
   });
   await page.getByRole('button', { name: 'Coach' }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).__c10PendingDetailId))
-    .toBe('rowan-c10');
+  await expect.poll(() => page.evaluate(() => (window as any).__c10PendingDetailId)).toBe('rowan-c10');
 
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Switch user' }).click();
@@ -585,9 +692,8 @@ test('switching waits for a pending session save and keeps it with the outgoing 
   const switched = page.waitForEvent('load');
   await page
     .evaluate(async () => {
-      const rudiment = (
-        window as unknown as { rudiment: Record<string, (...args: unknown[]) => Promise<unknown>> }
-      ).rudiment;
+      const rudiment = (window as unknown as { rudiment: Record<string, (...args: unknown[]) => Promise<unknown>> })
+        .rudiment;
       void rudiment.saveSession({ id: 'pending-session', bpm: 90, summary: { score: 88 } });
       await rudiment.selectProfile('b');
     })
@@ -597,9 +703,9 @@ test('switching waits for a pending session save and keeps it with the outgoing 
     });
   await switched;
   await expect.poll(async () => currentTempo(page)).toBe('130');
-  expect(((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map(session => session.id)).toEqual([
-    'pending-session',
-  ]);
+  expect(
+    ((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map((session) => session.id),
+  ).toEqual(['pending-session']);
   expect(await readStore(page, 'rudiment-profile-b', 'sessions')).toHaveLength(0);
 });
 
@@ -668,15 +774,20 @@ test('a handover keeps pending personal writes with the outgoing player and shar
   const back = page.waitForEvent('load');
   await page
     .evaluate(() =>
-      (window as unknown as { rudiment: { selectProfile: (id: string) => Promise<boolean> } }).rudiment.selectProfile('a'),
+      (window as unknown as { rudiment: { selectProfile: (id: string) => Promise<boolean> } }).rudiment.selectProfile(
+        'a',
+      ),
     )
     .catch(() => {});
   await back;
   await expect.poll(async () => currentTempo(page)).toBe('90');
-  expect(await readStore(page, 'rudiment-profile-a', 'settings', 'favourites')).toEqual({ key: 'favourites', value: favourite });
-  expect(((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map((session) => session.id)).toEqual([
-    'handover-session',
-  ]);
+  expect(await readStore(page, 'rudiment-profile-a', 'settings', 'favourites')).toEqual({
+    key: 'favourites',
+    value: favourite,
+  });
+  expect(
+    ((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map((session) => session.id),
+  ).toEqual(['handover-session']);
   const details = (await readStore(page, 'rudiment-profile-a', 'sessionDetails')) as {
     id: string;
     observed: unknown[];
@@ -706,9 +817,8 @@ test('profiles can be added, renamed and deleted without affecting the others or
   await page.locator('#profile-dialog').getByRole('button', { name: 'Add player', exact: true }).click();
   await expect(picker.getByRole('button', { name: 'Rename Sam' })).toBeVisible();
   const afterAdd = (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as
-    | { value?: { profiles: { id: string; name: string }[] } }
-    | undefined;
-  const samId = afterAdd?.value?.profiles.find(profile => profile.name === 'Sam')?.id;
+    { value?: { profiles: { id: string; name: string }[] } } | undefined;
+  const samId = afterAdd?.value?.profiles.find((profile) => profile.name === 'Sam')?.id;
   expect(samId).toBeTruthy();
 
   await picker.getByRole('button', { name: 'Rename Sam' }).click();
@@ -723,7 +833,7 @@ test('profiles can be added, renamed and deleted without affecting the others or
   await expect(picker.getByRole('button', { name: 'Rename Sammy' })).toHaveCount(0);
 
   // Deletion really removed the player's database rather than only hiding it.
-  const databases = (await page.evaluate(() => indexedDB.databases())).map(database => database.name);
+  const databases = (await page.evaluate(() => indexedDB.databases())).map((database) => database.name);
   expect(databases).not.toContain(`rudiment-profile-${samId}`);
   expect(databases).toContain('rudiment-profile-a');
   expect((await readSettings(page, 'rudiment'))?.value?.latencyMs).toBe(9);
@@ -743,9 +853,7 @@ test('enabling multi-user settles pending writes and concurrent attempts create 
   // its observable result - a settled settings record carrying startup keys
   // beyond the seeded one - before issuing the pending write, so only the
   // intentional race can write from here on.
-  await expect
-    .poll(async () => Object.keys((await readSettings(page, 'rudiment'))?.value ?? {}))
-    .toContain('bpm');
+  await expect.poll(async () => Object.keys((await readSettings(page, 'rudiment'))?.value ?? {})).toContain('bpm');
 
   await page.evaluate(async () => {
     const rudiment = (window as unknown as { rudiment: Record<string, (...args: unknown[]) => Promise<unknown>> })
@@ -871,7 +979,12 @@ test('profile mutations return the runtime registry, including after deleting th
 });
 
 test('the chooser manages players in place: cancellation, refresh and immediate selection', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
   await seedDatabase(page, 'rudiment-profile-a', {});
   await seedDatabase(page, 'rudiment-profile-b', {});
   await skipOnboardingForProfiles(page, ['a', 'b']);
@@ -911,18 +1024,26 @@ test('the chooser manages players in place: cancellation, refresh and immediate 
     (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as {
       value?: { profiles: { id: string; name: string }[] };
     }
-  ).value?.profiles.find(profile => profile.name === 'Alex')?.id;
+  ).value?.profiles.find((profile) => profile.name === 'Alex')?.id;
   expect(alexId).toBeTruthy();
   // Opt the new player out of first-run onboarding so the reload lands on the
   // workspace and proves the chooser routed to that player.
-  await page.evaluate(id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'), alexId);
+  await page.evaluate(
+    (id) => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
+    alexId,
+  );
   await alexCard.click();
   await expect(picker).toBeHidden();
   await expect(page.getByRole('button', { name: 'Open settings' })).toBeVisible();
 });
 
 test('deleting from the startup chooser keeps the remaining player rehydrated', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
   await seedDatabase(page, 'rudiment-profile-a', {
     settings: { bpm: 88 },
     settingsEntries: [{ key: 'favourites', value: { builtin: ['rudiment-single-stroke'], personal: [] } }],
@@ -969,13 +1090,12 @@ test('deleting from the startup chooser keeps the remaining player rehydrated', 
   // A session saved from the workspace lands in the remaining player's
   // database instead of being silently dropped.
   await page.evaluate(async () => {
-    const rudiment = (window as unknown as { rudiment: { saveSession: (record: unknown) => Promise<void> } })
-      .rudiment;
+    const rudiment = (window as unknown as { rudiment: { saveSession: (record: unknown) => Promise<void> } }).rudiment;
     await rudiment.saveSession({ id: 'after-delete', endedAt: 1, summary: { score: 80 } });
   });
   await expect
     .poll(async () =>
-      ((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map(session => session.id),
+      ((await readStore(page, 'rudiment-profile-a', 'sessions')) as { id: string }[]).map((session) => session.id),
     )
     .toEqual(['after-delete']);
 });
@@ -1012,7 +1132,12 @@ test('the last player cannot be deleted and selecting the player returns to prac
 });
 
 test('player tiles, add tile and management icons stay usable on mobile and desktop', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', { registry: registry([['a', 'Rowan'], ['b', 'Sam']]) });
+  await seedDatabase(page, 'rudiment', {
+    registry: registry([
+      ['a', 'Rowan'],
+      ['b', 'Sam'],
+    ]),
+  });
   await seedDatabase(page, 'rudiment-profile-a', {});
   await seedDatabase(page, 'rudiment-profile-b', {});
   await skipOnboardingForProfiles(page, ['a', 'b']);
@@ -1021,7 +1146,10 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
   const picker = page.locator('#profile-picker');
   await expect(picker).toBeVisible();
 
-  const viewports = [{ width: 390, height: 844 }, { width: 1280, height: 800 }];
+  const viewports = [
+    { width: 390, height: 844 },
+    { width: 1280, height: 800 },
+  ];
   for (const [index, viewport] of viewports.entries()) {
     await page.setViewportSize(viewport);
     const rowan = picker.getByRole('button', { name: /^Rowan/ });
@@ -1077,7 +1205,10 @@ test('player tiles, add tile and management icons stay usable on mobile and desk
   }
 });
 
-test('a stale second tab routes personal writes to the migrated player, not the shared record', async ({ page, context }) => {
+test('a stale second tab routes personal writes to the migrated player, not the shared record', async ({
+  page,
+  context,
+}) => {
   await seedDatabase(page, 'rudiment', { settings: { latencyMs: 6 } });
   await mockReadyMidi(page);
   await page.goto('/');
@@ -1090,60 +1221,71 @@ test('a stale second tab routes personal writes to the migrated player, not the 
   // Let the startup settings autosave settle in both tabs before the migration
   // and the stale write, so only the intentional write decides these values.
   for (const tab of [page, staleB]) {
-    await expect
-      .poll(async () => Object.keys((await readSettings(tab, 'rudiment'))?.value ?? {}))
-      .toContain('bpm');
+    await expect.poll(async () => Object.keys((await readSettings(tab, 'rudiment'))?.value ?? {})).toContain('bpm');
   }
 
   // Tab A enables multi-user and migrates the single-user record.
   const rowanId = await page.evaluate(async () => {
-    const result = await (window as unknown as {
-      rudiment: { enableMultiUser: (name: string) => Promise<{ profiles: { id: string }[] }> };
-    }).rudiment.enableMultiUser('Rowan');
+    const result = await (
+      window as unknown as {
+        rudiment: { enableMultiUser: (name: string) => Promise<{ profiles: { id: string }[] }> };
+      }
+    ).rudiment.enableMultiUser('Rowan');
     return result.profiles[0].id;
   });
   const rowanDb = `rudiment-profile-${rowanId}`;
   await page.evaluate(
-    id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
+    (id) => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
     rowanId,
   );
   // Wait until the stale tab can actually see the migrated registry before it
   // writes, so the test does not race the cross-tab IndexedDB commit.
   await expect
-    .poll(async () => {
-      const store = (await readStore(staleB, 'rudiment', 'settings', 'profileRegistry')) as
-        | { value?: { multiUser?: boolean } }
-        | undefined;
-      return store?.value?.multiUser;
-    }, { timeout: 15_000 })
+    .poll(
+      async () => {
+        const store = (await readStore(staleB, 'rudiment', 'settings', 'profileRegistry')) as
+          { value?: { multiUser?: boolean } } | undefined;
+        return store?.value?.multiUser;
+      },
+      { timeout: 15_000 },
+    )
     .toBe(true);
 
   // Tab B still holds its boot-time view. Its personal writes must reach the
   // migrated player, never the shared settings record.
   await staleB.evaluate(async () => {
-    const rudiment = (window as unknown as {
-      rudiment: {
-        saveFavourites: (value: unknown) => Promise<void>;
-        setPracticeActive: (active: boolean) => void;
-      };
-    }).rudiment;
+    const rudiment = (
+      window as unknown as {
+        rudiment: {
+          saveFavourites: (value: unknown) => Promise<void>;
+          setPracticeActive: (active: boolean) => void;
+        };
+      }
+    ).rudiment;
     // Exercise practice-time tracking first so its autosave cannot overwrite
     // the intentional settings write below.
     rudiment.setPracticeActive(true);
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, 150));
     rudiment.setPracticeActive(false);
   });
   const savedSettings = await staleB.evaluate(async () => {
-    const rudiment = (window as unknown as {
-      rudiment: { saveSettings: (value: Record<string, unknown>) => Promise<void>; loadSettings: () => Promise<Record<string, unknown>> };
-    }).rudiment;
+    const rudiment = (
+      window as unknown as {
+        rudiment: {
+          saveSettings: (value: Record<string, unknown>) => Promise<void>;
+          loadSettings: () => Promise<Record<string, unknown>>;
+        };
+      }
+    ).rudiment;
     await rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
     return rudiment.loadSettings();
   });
   await staleB.evaluate(async () => {
-    const rudiment = (window as unknown as {
-      rudiment: { saveFavourites: (value: unknown) => Promise<void> };
-    }).rudiment;
+    const rudiment = (
+      window as unknown as {
+        rudiment: { saveFavourites: (value: unknown) => Promise<void> };
+      }
+    ).rudiment;
     await rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
   });
   expect(savedSettings).toMatchObject({ bpm: 111, metronome: false });
@@ -1158,23 +1300,29 @@ test('a stale second tab routes personal writes to the migrated player, not the 
 
   // A second player is added. The stale tab keeps writing to the player it
   // already resolved under the lock, and the second player stays untouched.
-  await page.evaluate(() => (window as unknown as {
-    rudiment: { addProfile: (name: string) => Promise<unknown> };
-  }).rudiment.addProfile('Sam'));
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        rudiment: { addProfile: (name: string) => Promise<unknown> };
+      }
+    ).rudiment.addProfile('Sam'),
+  );
   const registryValue = (await readStore(page, 'rudiment', 'settings', 'profileRegistry')) as {
     value?: { profiles: { id: string; name: string }[] };
   };
-  const samId = registryValue.value?.profiles.find(profile => profile.name === 'Sam')?.id;
+  const samId = registryValue.value?.profiles.find((profile) => profile.name === 'Sam')?.id;
   expect(samId).toBeTruthy();
   if (!samId) throw new Error('Sam profile was not created');
   await page.evaluate(
-    id => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
+    (id) => localStorage.setItem(`rudiment-profile-${id}:rudiment-onboarding-skipped`, 'true'),
     samId,
   );
   await staleB.evaluate(() =>
-    (window as unknown as {
-      rudiment: { saveFavourites: (value: unknown) => Promise<void> };
-    }).rudiment.saveFavourites({ builtin: ['rudiment-double-stroke'], personal: [] }),
+    (
+      window as unknown as {
+        rudiment: { saveFavourites: (value: unknown) => Promise<void> };
+      }
+    ).rudiment.saveFavourites({ builtin: ['rudiment-double-stroke'], personal: [] }),
   );
   expect(await readStore(page, rowanDb, 'settings', 'favourites')).toEqual({
     key: 'favourites',
@@ -1191,9 +1339,11 @@ test('a stale second tab routes personal writes to the migrated player, not the 
   await expect(pickerTab.locator('#profile-picker')).toBeVisible();
   const rejected = await pickerTab.evaluate(async () => {
     try {
-      await (window as unknown as {
-        rudiment: { saveFavourites: (value: unknown) => Promise<void> };
-      }).rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
+      await (
+        window as unknown as {
+          rudiment: { saveFavourites: (value: unknown) => Promise<void> };
+        }
+      ).rudiment.saveFavourites({ builtin: ['rudiment-single-stroke'], personal: [] });
       return null;
     } catch (error) {
       return String(error);
@@ -1206,9 +1356,11 @@ test('a stale second tab routes personal writes to the migrated player, not the 
   // Reloading both tabs shows the migrated player's values, not a stale base
   // value shadowing them.
   await page.evaluate(async () => {
-    await (window as unknown as { rudiment: { saveSettings: (value: Record<string, unknown>) => Promise<void> } }).rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
+    await (
+      window as unknown as { rudiment: { saveSettings: (value: Record<string, unknown>) => Promise<void> } }
+    ).rudiment.saveSettings({ bpm: 111, metronome: false, latencyMs: 6 });
   });
-  await new Promise(resolve => setTimeout(resolve, 1000));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   await Promise.all([page.reload(), staleB.reload()]);
   for (const tab of [page, staleB]) {
     const picker = tab.locator('#profile-picker');
