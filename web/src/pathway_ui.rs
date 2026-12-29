@@ -901,7 +901,7 @@ fn stage_map_detail(
     view! {
       <div class="learning-path-detail stage-map-detail">
         <div class="learning-path-detail-head">
-          <button class="learning-path-back" type="button" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+          <button class="learning-path-back" type="button" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
           {if active {
             view! { <button class="learning-path-exit" type="button" aria-label=format!("Exit Pathway \u{b7} {exit_title}") on:click=move |_|{
               active_pathway.set(None);
@@ -1012,7 +1012,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     view!{
                       <div class="learning-path-detail">
                         <div class="learning-path-detail-head">
-                          <button class="learning-path-back" aria-label="Back to all learning paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
+                          <button class="learning-path-back" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
                           {if active_pathway.get().as_deref()==Some(path_id.as_str()){
                             // Issue 180: the unambiguous exit action. It clears the
                             // active pathway context (highlight, direct roadmap

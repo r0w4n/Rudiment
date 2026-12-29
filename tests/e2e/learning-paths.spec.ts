@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn, expectSingleScrollRegion } from './fixtures';
 
 // Issue 166 (stage 2 of #164): the Learning Paths entry point sits beside the
 // library button, opens a modal that lists every committed path with real
@@ -173,24 +173,6 @@ async function scrollState(page: import('@playwright/test').Page) {
   });
 }
 
-// Issue 761: nothing inside the learning-paths dialog may scroll separately;
-// the modal itself is the only scroll region.
-async function expectSingleScrollRegion(page: import('@playwright/test').Page) {
-  const nested = await page.evaluate(() => {
-    const dialog = document.getElementById('learning-paths-dialog');
-    if (!dialog) return null;
-    return Array.from(dialog.querySelectorAll<HTMLElement>('*'))
-      .filter((element) => {
-        const style = getComputedStyle(element);
-        return (['overflowX', 'overflowY'] as const).some(
-          (axis) => style[axis] === 'auto' || style[axis] === 'scroll',
-        );
-      })
-      .map((element) => element.id || element.className || element.tagName);
-  });
-  expect(nested).toEqual([]);
-}
-
 test('the learning paths button opens a responsive dialog with path overview and progress', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -276,7 +258,9 @@ test('opening a path selects, highlights and scrolls the first sub-three-star st
   expect(state).toEqual(expect.objectContaining({ visible: true }));
 });
 
-test('continue loads the recommended exercise without autoplay and replays never move the recommendation', async ({ page }) => {
+test('continue loads the recommended exercise without autoplay and replays never move the recommendation', async ({
+  page,
+}) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -303,7 +287,9 @@ test('continue loads the recommended exercise without autoplay and replays never
   await expect(page.locator('.learning-path-step.recommended')).toContainText('Basic groove - quarters');
 });
 
-test('a fully completed path shows an all-complete state with a replay option and no bogus next step', async ({ page }) => {
+test('a fully completed path shows an all-complete state with a replay option and no bogus next step', async ({
+  page,
+}) => {
   await seedCompletedSteps(page, [
     ...COMPLETED_FOUNDATIONS_STEPS,
     'f14_basic_groove_quarters',
@@ -333,7 +319,9 @@ test('a fully completed path shows an all-complete state with a replay option an
   const modal = await openLearningPaths(page);
   await expect(modal.getByText('30 of 30 completed · 100% complete')).toBeVisible();
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
-  await expect(page.locator('.learning-path-complete')).toContainText('Every step in this path has earned three gold stars');
+  await expect(page.locator('.learning-path-complete')).toContainText(
+    'Every step in this path has earned three gold stars',
+  );
   await expect(page.locator('.learning-path-step.recommended')).toHaveCount(0);
 
   // The replay option still loads the first exercise into the workspace.
@@ -349,7 +337,9 @@ test('a fully completed path shows an all-complete state with a replay option an
 // only, shown prominently with a visible, cancellable automatic-advancement
 // countdown; results below three stars keep the context and the established
 // retry controls without any next-exercise action or automatic advancement.
-test('a path-initiated performance adds path context, and only a three-star result offers progression', async ({ page }) => {
+test('a path-initiated performance adds path context, and only a three-star result offers progression', async ({
+  page,
+}) => {
   test.setTimeout(90_000);
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
@@ -373,10 +363,10 @@ test('a path-initiated performance adds path context, and only a three-star resu
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start performance/ }).click();
   await page.evaluate(async () => {
-    await new Promise(resolve => setTimeout(resolve, 165));
+    await new Promise((resolve) => setTimeout(resolve, 165));
     for (let i = 0; i < 32; i++) {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 125));
+      await new Promise((resolve) => setTimeout(resolve, 125));
     }
   });
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
@@ -425,18 +415,14 @@ test('a path-initiated performance adds path context, and only a three-star resu
     await expect(resultDialog).toBeHidden();
     await expect(page.locator('.exercise-heading')).toContainText(target);
     await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
-    await expect
-      .poll(savedCount)
-      .toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
+    await expect.poll(savedCount).toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
   } else {
     // Below three stars: no progression action and no automatic advancement;
     // the established retry controls remain and nothing advances on its own.
     await expect(context.getByRole('button')).toHaveCount(0);
     await expect(resultDialog.getByRole('button', { name: 'Perform again' })).toBeVisible();
     await expect(context.locator('.learning-path-advance-countdown')).toHaveCount(0);
-    await expect
-      .poll(savedCount, { timeout: 8_000 })
-      .toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
+    await expect.poll(savedCount, { timeout: 8_000 }).toBe(COMPLETED_FOUNDATIONS_STEPS.length + 1);
     await resultDialog.getByRole('button', { name: 'Back to score' }).click();
     await expect(resultDialog).toBeHidden();
     await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
@@ -453,8 +439,9 @@ test('a path-initiated performance adds path context, and only a three-star resu
   await expect(historical.locator('.score-summary-card')).toBeVisible();
 });
 
-
-test('the recommendation advances only after a three-star best and lower scores keep the current step', async ({ page }) => {
+test('the recommendation advances only after a three-star best and lower scores keep the current step', async ({
+  page,
+}) => {
   // A 2-star best on the current step must not advance the recommendation...
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await seedScoredSteps(page, [['f14_basic_groove_quarters', 80]]);
@@ -504,7 +491,9 @@ test('the recommendation advances only after a three-star best and lower scores 
 // the Pathway trigger stays highlighted while practising its exercises, the
 // highlighted trigger reopens that pathway's roadmap directly, and the whole
 // context survives ordinary navigation (a reload) through the settings store.
-test('entering a pathway highlights the trigger, survives practice and reload, and reopens its roadmap', async ({ page }) => {
+test('entering a pathway highlights the trigger, survives practice and reload, and reopens its roadmap', async ({
+  page,
+}) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -557,7 +546,9 @@ test('entering a pathway highlights the trigger, survives practice and reload, a
 // context and returns to standalone practice while the saved pathway progress
 // stays intact, and re-entering the pathway restores it. Issue 561: exiting
 // keeps the Learning Paths modal open on the overview.
-test('the roadmap shows the current exercise, and exiting clears the context but never the saved progress', async ({ page }) => {
+test('the roadmap shows the current exercise, and exiting clears the context but never the saved progress', async ({
+  page,
+}) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -758,7 +749,10 @@ test('roadmap steps display their earned star rating consistently with the compl
   await openFoundationsRoadmap(page);
   await expectStarRating(page, 2, 3);
   await expect(page.locator('#learning-path-step-2')).toContainText('Completed');
-  await expect(page.locator('#learning-path-step-2')).toHaveAttribute('aria-label', /completed, best result 3 of 3 gold stars/);
+  await expect(page.locator('#learning-path-step-2')).toHaveAttribute(
+    'aria-label',
+    /completed, best result 3 of 3 gold stars/,
+  );
 });
 
 // Issue 180: the active pathway context must also work on mobile and iPad:
@@ -823,7 +817,9 @@ test('the active pathway context fits and works on narrow mobile and iPad viewpo
 // remediation state, every bar selected and exactly one loop. Merely opening
 // the picker — or entering a roadmap without loading an exercise — never
 // resets the current practice settings or activates pathway mode.
-test('entering a pathway resets adaptive mode, partial bar selection and looping to a full-sheet single pass', async ({ page }) => {
+test('entering a pathway resets adaptive mode, partial bar selection and looping to a full-sheet single pass', async ({
+  page,
+}) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();

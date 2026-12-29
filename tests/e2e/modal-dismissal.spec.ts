@@ -20,8 +20,7 @@ async function installMidiInput(page: Page) {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[]) =>
-        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
     const access = {
       inputs: new Map([[input.id, input]]),
@@ -120,7 +119,7 @@ test('one MIDI hit backs out of a nested learning-path roadmap only one level', 
   const modal = page.getByRole('dialog', { name: 'Learning paths' });
   await expect(modal).toBeVisible();
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
-  const back = modal.getByRole('button', { name: 'Back to all learning paths' });
+  const back = modal.getByRole('button', { name: 'Back to all paths' });
   await expect(back).toBeVisible();
 
   // The roadmap closes back to the path overview; the modal stays open.

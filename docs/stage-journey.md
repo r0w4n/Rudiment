@@ -8,22 +8,20 @@ paths. The five focused paths in `learning_paths()` are unchanged.
 
 ## Published route
 
-Stages 0–3 resolve from Z01 through Z02:
+Stages 0–5 resolve from Z01 through Z02:
 
-| Stage | Title                     | Primary occurrences | Named outcomes                                                                               |
-| ----: | ------------------------- | ------------------: | -------------------------------------------------------------------------------------------- |
-|     0 | Pulse                     |                   1 | even quarter-note pulse (F01)                                                                |
-|     1 | Subdivisions              |                  13 | eighths, triplets, sixteenths, doubles, transitions                                          |
-|     2 | Rests and feet            |                  14 | counting rests/offbeats, quarter-kick anchor, limb reading                                   |
-|     3 | Backbeat                  |                   9 | quarter/eighth backbeat, kick variation, ghost dynamics                                      |
-|     4 | Displacement and dynamics |                  46 | accent displacement, isolated soft-stroke bridge, kit ghost transfer, rudiment consolidation |
+| Stage | Title                     | Primary occurrences | Named outcomes                                                                                       |
+| ----: | ------------------------- | ------------------: | ---------------------------------------------------------------------------------------------------- |
+|     0 | Pulse                     |                   1 | even quarter-note pulse (F01)                                                                        |
+|     1 | Subdivisions              |                  13 | eighths, triplets, sixteenths, doubles, transitions                                                  |
+|     2 | Rests and feet            |                  14 | counting rests/offbeats, quarter-kick anchor, limb reading                                           |
+|     3 | Backbeat                  |                   9 | quarter/eighth backbeat, kick variation, ghost dynamics                                              |
+|     4 | Displacement and dynamics |                  46 | accent displacement, isolated soft-stroke bridge, kit ghost transfer, rudiment consolidation         |
+|     5 | Phrases and fills         |                   7 | phrase groove/fill recovery, two-bar resolution, single paradiddle pickup inside an eight-bar phrase |
 
-The route has 84 occurrence steps (stages 0–4; Z04a adds the stage 4 soft-stroke bridge): 37 distinct primary IDs plus one explicit
-return, `stage-3-f07-foot-anchor-return` (F07 revisited in stage 3 with the
-documented changed demand of holding the foot anchor while counting the
-backbeat). It uses three prepared stage-1 PAS entries (PAS01, PAS04, PAS06),
+The route has 94 occurrence steps (stages 0–5; Z04a adds the stage 4 soft-stroke bridge and Z04b adds the stage 5 fill-recovery studies): 90 distinct primary IDs plus four explicit returns, `stage-3-f07-foot-anchor-return` (F07 revisited in stage 3), the two G02 phrase revisits and the W09 hand-change phrase revisit in stage 5, each with a documented changed demand. It uses three prepared stage-1 PAS entries (PAS01, PAS04, PAS06),
 not a PAS sweep. No held-out assessment (`s04_eighth_displacement_assessment`),
-optional warm-up, unseen form or future stage 5–10 occurrence enters the
+optional warm-up, unseen form or future stage 6–10 occurrence enters the
 published route.
 
 ## Evidence and flow coverage
@@ -38,19 +36,23 @@ Focused Rust tests cover:
   (shared three-gold completion and next step), first launch, direct-launch
   skip without a fake attempt, pad-only and full-kit histories (documented
   fallback vs full kit), reload through the persisted active-pathway setting,
-  and the end of the available prefix (no next step, stage 4 out of
+  and the end of the available prefix (no next step, stage 5 out of
   navigation).
 
 ```sh
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 11 passed (Z02 tests plus the two Z03a golden/flow tests).
+Expected: 15 passed (Z02 tests plus the Z03a/Z04a/Z04b golden/flow tests).
+
+Stage 4 soft-stroke studies author ghost (45) and tap (80) velocity layers. When live
+velocity evidence or pad calibration is unavailable, dynamics assessment reports
+`Unavailable` and is never penalised; the studies remain timing-only practice.
 
 ## Z03b stage map, per-skill evidence and accessible override (#719)
 
 Opening Zero to Hero now shows the stage map from
-`stage_programme::stage_map_view`: only published stages (0–3 now; later
+`stage_programme::stage_map_view`: only published stages (0–5 now; later
 publication grows the same view without UI changes), the current
 recommendation and its reasons, missing outcome evidence, per-stage named
 outcomes and skill focus, and a separate pool-wide weighted skill-mastery
@@ -116,9 +118,16 @@ The presentation now follows the other pathways' simpler format:
   disclosures, collapsed until asked for. Each step disclosure carries a
   distinct accessible name (`Details for <step title>`). Stage, evidence,
   gate and override logic is untouched.
+- **Controls stay reachable.** Because the modal itself scrolls, the modal
+  header and the roadmap detail head stay sticky: Close, Back and Exit remain
+  visible while the modal is scrolled to a recommendation or stage.
 - **Focus trap.** `trapDialogTab` (`web/js/bridge.js`) now counts `summary`
   toggles among the dialog's focusable elements, so Tab cannot escape past a
-  collapsed disclosure.
+  collapsed disclosure; the spec wraps from the last disclosure to Close and
+  back with Shift+Tab.
+- **Test coverage.** The stage-map spec also covers the short-viewport
+  top-align fallback for tall stages, explicit collapsed-state checks for the
+  stage and pool skill disclosures, and the sticky controls while scrolled.
 
 Focused browser checks (add `tests/e2e/learning-paths.spec.ts` when the
 roadmap scroll behaviour itself changed):
@@ -130,5 +139,6 @@ node --test tests/unit/test-coverage-policy.test.mjs
 
 The stage-map spec covers the ordering, the single-scroll structure (no
 descendant of the dialog carries its own scrollable overflow), the
-collapsed-by-default disclosures with their open affordances, and the
-unchanged direct-start, override and stage-return flows.
+collapsed-by-default disclosures with their open affordances, the sticky
+controls, the tall-stage scroll fallback, and the unchanged direct-start,
+override and stage-return flows.

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect } from './fixtures';
+import { test, expect, expectSingleScrollRegion } from './fixtures';
 
 // Published stage map navigation for the Zero to Hero stages. Seeded
 // history drives state; the UI reads saved history only and never runs inside
@@ -41,22 +41,6 @@ async function openStageMap(page: import('@playwright/test').Page) {
   }
   await expect(stages).toBeVisible();
   return modal;
-}
-
-// Issue 761: the modal is the one scroll region. Nothing inside the dialog
-// may carry its own scrollable overflow — no capped inner lists.
-async function expectSingleScrollRegion(page: import('@playwright/test').Page) {
-  const nested = await page.evaluate(() => {
-    const dialog = document.getElementById('learning-paths-dialog');
-    if (!dialog) return null;
-    return Array.from(dialog.querySelectorAll<HTMLElement>('*'))
-      .filter((element) => {
-        const style = getComputedStyle(element);
-        return (['overflowX', 'overflowY'] as const).some((axis) => style[axis] === 'auto' || style[axis] === 'scroll');
-      })
-      .map((element) => element.id || element.className || element.tagName);
-  });
-  expect(nested).toEqual([]);
 }
 
 async function expectNoStageMapClipping(page: import('@playwright/test').Page) {
@@ -116,7 +100,7 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   await expect(modal.locator('.stage-map-next')).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-  // Available stages only: stages 0-4 are published; future stages and the
+  // Available stages only: stages 0-5 are published; future stages and the
   // held-out assessment/warm-ups are not exposed.
   for (const title of [
     'Stage 0 · Pulse',
@@ -124,10 +108,11 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
     'Stage 2 · Rests and feet',
     'Stage 3 · Backbeat',
     'Stage 4 · Displacement and dynamics',
+    'Stage 5 · Phrases and fills',
   ]) {
     await expect(modal.getByRole('heading', { name: title })).toBeVisible();
   }
-  await expect(modal).not.toContainText('Stage 5 ·');
+  await expect(modal).not.toContainText('Stage 6 ·');
   await expect(modal).not.toContainText('Displacement assessment');
   await expect(modal).not.toContainText('Beginner warm-up');
 
@@ -176,8 +161,16 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   await expect(
     modal.getByRole('heading', { name: /Pool-wide skill mastery \(weighted — not stage completion\)/ }),
   ).toBeVisible();
-  await expect(modal.locator('.stage-map-pool-skills')).toContainText('Rudiments');
-  await expect(modal.locator('.stage-map-pool-skills')).toContainText('0% · 0 of');
+  const stageSkills = modal.locator('.stage-map-skills').first();
+  await expect(stageSkills).not.toHaveAttribute('open');
+  await expect(stageSkills.locator('p')).toBeHidden();
+  const poolSkills = modal.locator('.stage-map-pool-skills');
+  await expect(poolSkills).not.toHaveAttribute('open');
+  await expect(poolSkills.locator('ul')).toBeHidden();
+  await poolSkills.locator('summary').click();
+  await expect(poolSkills).toHaveAttribute('open');
+  await expect(poolSkills).toContainText('Rudiments');
+  await expect(poolSkills).toContainText('0% · 0 of');
   await expect(modal.locator('.stage-map-recommendation')).not.toContainText('Pool-wide skill mastery');
 
   // Optional alternatives are shown without awarding kit evidence.
@@ -193,6 +186,16 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
     return Boolean(dialog && dialog.contains(document.activeElement));
   });
   expect(focusInside).toBe(true);
+
+  // The last focusable control is the final summary disclosure: Tab from it
+  // wraps to Close, and Shift+Tab from Close wraps back to it. Without
+  // `summary` in the trap's selector this wrap-around would fail.
+  const lastSummary = modal.locator('.stage-map-pool-skills > summary');
+  await lastSummary.focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#learning-paths-close')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(lastSummary).toBeFocused();
   await expect
     .poll(async () => {
       const results = await new AxeBuilder({ page }).include('#learning-paths-dialog').withTags(wcagTags).analyze();
@@ -239,7 +242,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning Paths');
 
   const modal = await openStageMap(page);
-  await expect(modal).toContainText('0 of 84 completed · 0% complete');
+  await expect(modal).toContainText('0 of 94 completed · 0% complete');
   await modal
     .getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true })
     .click();
@@ -250,7 +253,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
   await expect(page.locator('#stage-map-stage-list')).toBeVisible();
-  await expect(modal).toContainText('0 of 84 completed · 0% complete');
+  await expect(modal).toContainText('0 of 94 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
   // Closing and reloading resumes the active journey from the persisted
@@ -397,7 +400,7 @@ test('opening Zero to Hero past stage 0 lands on the tall Stage 1 header, not it
   // open-time scroll target stage 1 — a section taller than the modal.
   await expect(page.locator('#stage-map-stage-0')).toContainText('Complete');
   await expect(modal.locator('.stage-map-recommendation')).toContainText('Singles - eighths');
-  await expect(modal).toContainText('1 of 84 completed');
+  await expect(modal).toContainText('1 of 94 completed');
 
   // Issue 761 regression: the modal must land where the learner sees both
   // which stage they are on and what to play next: the Stage 1 header,
@@ -409,6 +412,11 @@ test('opening Zero to Hero past stage 0 lands on the tall Stage 1 header, not it
   await expect(await modalViewportOverlap(page, '#stage-map-stage-1 .stage-map-stage-progress')).toBeGreaterThan(0.9);
   await expect(await modalViewportOverlap(page, '#stage-map-stage-1 .stage-map-step')).toBeGreaterThan(0.9);
   await expect(await modalViewportOverlap(page, '#learning-paths-dialog .stage-map-next')).toBeGreaterThan(0.9);
+  // The sticky modal header and detail head keep Close, Back and Exit
+  // reachable while the modal is scrolled to the recommendation.
+  await expect(await modalViewportOverlap(page, '#learning-paths-close')).toBeGreaterThan(0.9);
+  await expect(await modalViewportOverlap(page, '#learning-paths-dialog .learning-path-back')).toBeGreaterThan(0.9);
+  await expect(await modalViewportOverlap(page, '#learning-paths-dialog .learning-path-exit')).toBeGreaterThan(0.9);
 
   // Returning from a stage 1 result focuses the same tall stage and must
   // land on its header too.
@@ -451,4 +459,23 @@ test('opening Zero to Hero past stage 0 lands on the tall Stage 1 header, not it
     .poll(async () => (await modalViewportOverlap(page, '#stage-map-stage-title-1')) ?? -1)
     .toBeGreaterThan(0.9);
   await expect(await modalViewportOverlap(page, '#learning-paths-dialog .stage-map-next')).toBeGreaterThan(0.9);
+});
+
+// Issue 761 review: when the recommendation, stage header and first step do
+// not fit the modal viewport, the shared fallback top-aligns the tall stage
+// instead of hiding its header behind its own tail.
+test('opening Zero to Hero on a short viewport top-aligns the stage header', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 768, height: 360 });
+  await seedStageZeroComplete(page);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  const modal = await openStageMap(page);
+
+  await expect(modal.locator('.stage-map-recommendation')).toContainText('Singles - eighths');
+  await expect
+    .poll(async () => (await modalViewportOverlap(page, '#stage-map-stage-title-1')) ?? -1)
+    .toBeGreaterThan(0.9);
+  await expect(await modalViewportOverlap(page, '#stage-map-stage-1 .stage-map-stage-progress')).toBeGreaterThan(0.9);
+  await expect(await modalViewportOverlap(page, '#stage-map-stage-1 .stage-map-step')).toBeGreaterThan(0.9);
 });

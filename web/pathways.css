@@ -15,6 +15,12 @@
 .learning-path-back{align-self:flex-start;height:34px;padding:0 12px;margin-bottom:10px;border:1px solid #3a4741;border-radius:9px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800}
 .learning-path-back:hover{border-color:#4c5b54;background:#202722}
 
+/* Issue 761: the modal is the single scroll container, so its Close, Back and
+   Exit controls stay pinned while the learner scrolls to a recommendation or
+   stage. */
+.learning-paths-modal .stats-modal-header{position:sticky;top:0;z-index:3;margin:-24px -24px 18px;padding:24px 24px 8px;background:#151b18;border-radius:18px 18px 0 0}
+.learning-paths-modal .learning-path-detail-head{position:sticky;top:76px;z-index:2;padding:6px 0;background:#151b18}
+
 /* Issue 180: the roadmap header row and the explicit exit action. */
 .learning-path-detail-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .learning-path-exit{height:34px;padding:0 12px;border:1px solid #5a4038;border-radius:9px;background:#241a17;color:#e2a79c;font-size:11px;font-weight:800}
@@ -22,8 +28,8 @@
 .learning-path-exit:focus-visible{outline:2px solid #65b49e;outline-offset:1px}
 .learning-path-detail h3{margin:2px 0 4px;font:700 18px Manrope;color:#e5ece8}
 .learning-path-complete{margin:0;padding:10px 12px;border:1px solid #33513f;border-radius:10px;background:#152519;color:#8fd3ae;font-size:11px;line-height:1.45}
-/* Issue 166 (issue 761): the roadmap list is no longer a capped inner scroll
-   region — the modal is the single scroll container for every pathway view. */
+/* Issue 761: the roadmap list is no longer a capped inner scroll region —
+   the modal is the single scroll container for every pathway view. */
 .learning-path-steps{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 .learning-path-stage h4{margin:14px 0 6px;font-size:11px;letter-spacing:.12em;color:#8c9992;font-weight:800;text-transform:uppercase}
 .learning-path-stage:first-child h4{margin-top:0}
@@ -136,5 +142,6 @@
 .learning-path-result .learning-path-stage-return{width:100%;border-color:#31423a;background:#17221e;color:#8fd3ae;white-space:normal;text-align:left;height:auto;min-height:36px;padding:8px 12px}
 .learning-path-result .learning-path-stage-return:hover{border-color:#4c5b54;background:#1d2a25}
 @media(max-width:900px){.stage-map-modal{width:min(720px,calc(100vw - 24px))}}
+@media(max-width:600px){.learning-paths-modal .stats-modal-header{margin:-18px -18px 18px;padding:18px 18px 8px}.learning-paths-modal .learning-path-detail-head{top:70px}}
 @media(max-width:700px){.stage-map-modal{width:100%}.stage-map-detail .learning-path-detail-head{gap:6px}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
 @media(max-width:420px){.learning-paths-modal{padding:14px}.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}}
