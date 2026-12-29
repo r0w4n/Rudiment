@@ -9,6 +9,7 @@ import {
   parseEslintJson,
   parseTypecheckOutput,
 } from '../../scripts/qa/ratchet.mjs';
+import { eslintLimitRuleSettings, eslintLimitRules } from '../../scripts/qa/ratchet-rules.mjs';
 
 test('countLines handles trailing newlines and empty content', () => {
   assert.equal(countLines(''), 0);
@@ -76,6 +77,22 @@ test('parseClippyJson reports compiler errors and non-pedantic warnings', () => 
   assert.ok(parsed.warnings.some((v) => v.rule === 'clippy::must_use_candidate'));
 });
 
+test('parseClippyJson preserves default Clippy lints as blocking errors under strict flags', () => {
+  const line = JSON.stringify({
+    reason: 'compiler-message',
+    message: {
+      level: 'error',
+      message: 'single character pattern',
+      spans: [{ file_name: 'a.rs', line_start: 4, column_start: 1, is_primary: true }],
+      code: { code: 'clippy::single_char_pattern' },
+    },
+  });
+  const parsed = parseClippyJson(line);
+  assert.equal(parsed.errors.length, 1);
+  assert.match(parsed.errors[0], /clippy::single_char_pattern/);
+  assert.equal(parsed.warnings.length, 0);
+});
+
 test('parseClippyJson deduplicates by primary span location', () => {
   const make = (col) =>
     JSON.stringify({
@@ -111,10 +128,16 @@ test('parseEslintJson separates limit findings from other findings', () => {
   assert.equal(parsed.otherFindings[0].rule, 'no-unused-vars');
 });
 
+test('shared ESLint limit settings define the ratcheted rule names', () => {
+  assert.deepEqual(eslintLimitRules, Object.keys(eslintLimitRuleSettings));
+  assert.deepEqual(eslintLimitRules, ['complexity', 'max-lines', 'max-params']);
+});
+
 test('parseTypecheckOutput flags config errors and strict-file errors', () => {
   const output = [
     'web/js/bridge.js(10,5): error TS2322: Type mismatch.',
     'tsconfig.json(19,5): error TS5023: Unknown compiler option.',
+    `tsconfig.json(2,1): error TS1005: '}' expected.`,
     'web/js/highway-controller.mjs(3,1): error TS2304: Cannot find name.',
     'some unanchored error TS2304: oops',
   ].join('\n');
@@ -123,7 +146,7 @@ test('parseTypecheckOutput flags config errors and strict-file errors', () => {
   });
   assert.equal(parsed.violations.length, 1);
   assert.equal(parsed.violations[0].rule, 'TS2322');
-  assert.equal(parsed.configErrors.length, 2);
+  assert.equal(parsed.configErrors.length, 3);
   assert.equal(parsed.strictViolations.length, 1);
 });
 

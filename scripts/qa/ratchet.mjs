@@ -55,6 +55,18 @@ export function evaluateGate(gate, violations) {
   return { allowed, count, over: count > allowed };
 }
 
+function writeDiagnosticLog(gateName, findings) {
+  const logPath = path.join(root, 'quality-results', 'logs', `ratchet-${gateName}-blocking.log`);
+  try {
+    mkdirSync(path.dirname(logPath), { recursive: true });
+    writeFileSync(logPath, findings.map((finding) => finding.text ?? String(finding)).join('\n') + '\n');
+  } catch (error) {
+    console.error(`Could not persist blocking diagnostics to ${logPath}: ${error.message}`);
+    return null;
+  }
+  return path.relative(root, logPath);
+}
+
 function report(gateName, gate, violations) {
   try {
     assertValidGate(gateName, gate);
@@ -134,23 +146,52 @@ export function parseClippyJson(text) {
 }
 
 function measureClippy() {
-  const result = execute('cargo', [
+  // Keep the former `-D warnings` behavior for rustc/default Clippy lints,
+  // while allowing only the explicitly enabled pedantic group to be ratcheted.
+  const strictResult = execute('cargo', [
     'clippy',
     '--workspace',
     '--all-targets',
     '--all-features',
     '--locked',
     '--message-format=json',
+    '--',
+    '-A',
+    'clippy::pedantic',
+    '-D',
+    'warnings',
   ]);
-  const { warnings, errors, nonPedantic } = parseClippyJson(result.stdout);
-  if (errors.length > 0 || result.status !== 0) {
-    for (const error of errors.slice(0, 20)) console.error(`  ${error}`);
-    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
-    fail('cargo clippy did not complete cleanly; compiler errors are always blocking.');
+  const strictDiagnostics = parseClippyJson(strictResult.stdout);
+  const strictFindings = [...strictDiagnostics.errors, ...strictDiagnostics.nonPedantic].map((text) => ({ text }));
+  if (strictFindings.length > 0 || strictResult.status !== 0) {
+    const log = writeDiagnosticLog('clippy-pedantic', strictFindings);
+    for (const finding of strictFindings.slice(0, 20)) console.error(`  ${finding.text}`);
+    if (strictFindings.length > 20) console.error(`  ... ${strictFindings.length - 20} more; full list: ${log}`);
+    if (strictResult.stderr.trim()) console.error(strictResult.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail(`cargo clippy reported blocking diagnostics${log ? `; full list: ${log}` : ''}.`);
   }
-  if (nonPedantic.length > 0) {
-    for (const finding of nonPedantic.slice(0, 20)) console.error(`  ${finding}`);
-    fail('cargo clippy reported non-pedantic warnings; those are always blocking.');
+
+  const pedanticResult = execute('cargo', [
+    'clippy',
+    '--workspace',
+    '--all-targets',
+    '--all-features',
+    '--locked',
+    '--message-format=json',
+    '--',
+    '-A',
+    'clippy::all',
+    '-W',
+    'clippy::pedantic',
+  ]);
+  const { warnings, errors, nonPedantic } = parseClippyJson(pedanticResult.stdout);
+  const blocking = [...errors, ...nonPedantic].map((text) => ({ text }));
+  if (blocking.length > 0 || pedanticResult.status !== 0) {
+    const log = writeDiagnosticLog('clippy-pedantic', blocking);
+    for (const finding of blocking.slice(0, 20)) console.error(`  ${finding.text}`);
+    if (blocking.length > 20) console.error(`  ... ${blocking.length - 20} more; full list: ${log}`);
+    if (pedanticResult.stderr.trim()) console.error(pedanticResult.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail(`cargo clippy did not complete cleanly${log ? `; full list: ${log}` : ''}.`);
   }
   return warnings;
 }
@@ -192,9 +233,12 @@ function measureEslint() {
   }
   const { violations, otherFindings } = parsed;
   if (otherFindings.length > 0) {
+    const log = writeDiagnosticLog('eslint-limits', otherFindings);
     for (const finding of otherFindings.slice(0, 20)) console.error(`  ${finding.text}`);
-    if (otherFindings.length > 20) console.error(`  ... ${otherFindings.length - 20} more finding(s).`);
-    fail('ESLint reported findings outside the eslint-limits rules; other lint findings are always blocking.');
+    if (otherFindings.length > 20) {
+      console.error(`  ... ${otherFindings.length - 20} more finding(s); full list: ${log}`);
+    }
+    fail(`ESLint reported findings outside the eslint-limits rules${log ? `; full list: ${log}` : ''}.`);
   }
   if (result.status !== 0 && violations.length === 0) fail('ESLint exited with an error but reported no diagnostics.');
   return violations;
@@ -215,7 +259,7 @@ export function parseTypecheckOutput(text, options = {}) {
       const file = anchored[1];
       const code = anchored[4];
       const finding = { rule: code, text: line, file };
-      if (/^TS[56]\d{3}$/.test(code)) {
+      if (/^TS[56]\d{3}$/.test(code) || /(^|[/\\])tsconfig(?:\.[^/\\]+)?$/i.test(file)) {
         configErrors.push(finding);
       } else if (strictFiles.has(file)) {
         strictViolations.push(finding);
@@ -241,8 +285,11 @@ function measureTypecheck(gate) {
     strictFiles: gate.strictFiles || [],
   });
   if (configErrors.length > 0 || strictViolations.length > 0) {
-    for (const finding of [...configErrors, ...strictViolations].slice(0, 20)) console.error(`  ${finding.text}`);
-    fail('TypeScript reported blocking diagnostics (config/global or strict-file errors).');
+    const findings = [...configErrors, ...strictViolations];
+    const log = writeDiagnosticLog('typecheck', findings);
+    for (const finding of findings.slice(0, 20)) console.error(`  ${finding.text}`);
+    if (findings.length > 20) console.error(`  ... ${findings.length - 20} more; full list: ${log}`);
+    fail(`TypeScript reported blocking diagnostics${log ? `; full list: ${log}` : ''}.`);
   }
   if (result.status !== 0 && violations.length === 0) {
     if (output.trim()) console.error(output.trim().split('\n').slice(-20).join('\n'));

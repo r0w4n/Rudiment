@@ -1,14 +1,10 @@
 import js from '@eslint/js';
 import globals from 'globals';
-import { eslintLimitRules } from './scripts/qa/ratchet-rules.mjs';
-
-const limitRuleSet = new Set(eslintLimitRules);
+import { eslintLimitRuleSettings } from './scripts/qa/ratchet-rules.mjs';
 
 const sharedRules = {
   'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
-  complexity: ['warn', 203],
-  'max-lines': ['warn', { max: 1965 }],
-  'max-params': ['warn', 6],
+  ...eslintLimitRuleSettings,
 };
 
 export default [
@@ -39,5 +35,3 @@ export default [
     rules: sharedRules,
   },
 ];
-
-export { limitRuleSet as eslintLimitRuleSet };

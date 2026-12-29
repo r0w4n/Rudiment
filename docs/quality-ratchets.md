@@ -8,15 +8,16 @@ make every finding fail without changing any other setting.
 ## Clippy pedantic
 
 `Cargo.toml` enables `clippy::pedantic` at warn level for every workspace crate.
-The ratchet gate runs `cargo clippy --workspace --all-targets --all-features
---locked --message-format=json`, deduplicates diagnostic locations and compares
-the warning count with the `clippy-pedantic` baseline.
+The gate first runs Clippy with pedantic warnings suppressed and all remaining
+warnings denied, preserving the existing blocking behavior for rustc and default
+Clippy lints. It then disables `clippy::all`, enables `clippy::pedantic`, and
+deduplicates those diagnostic locations against the `clippy-pedantic` baseline.
 
 Existing `#[allow(clippy::too_many_arguments)]` and `#[allow(clippy::type_complexity)]`
 suppressions are accepted for this stage, but they are not yet individually
 justified in code. Do not add a new `allow` without a comment that justifies it.
 Removing the suppressions or lowering the baseline is follow-up work. Non-pedantic
-clippy and rustc warnings are always blocking, so only pedantic findings count
+Clippy and rustc warnings are always blocking, so only pedantic findings count
 against the baseline.
 
 ## ESLint complexity and size limits
@@ -38,10 +39,15 @@ findings in dependency code rather than project code.
 `tsconfig.json` includes every module under `web/js/` with `allowJs` and `checkJs`
 plus strict mode. `npm run typecheck` runs the `typecheck` ratchet over the full
 project, so existing `error TS` diagnostics are reported and counted but only a
-count above the baseline fails. Config-level diagnostics (`TS5xxx`/`TS6xxx`) and any
-diagnostic in the strict files (`highway-controller.mjs`, `presentation-host.mjs`,
+count above the baseline fails. Diagnostics in TypeScript config files,
+config-level diagnostics (`TS5xxx`/`TS6xxx`), and any diagnostic in the strict
+files (`highway-controller.mjs`, `presentation-host.mjs`,
 `highway-svg.mjs`, `presentation-types.d.mts`) are always blocking. Use
 `npx tsc --noEmit --pretty false` to inspect the complete diagnostic list.
+
+Blocking diagnostic details are retained in
+`quality-results/logs/ratchet-<gate>-blocking.log`; ratcheted findings are
+retained in `quality-results/logs/ratchet-<gate>.log`.
 
 ## File-size ceilings
 
