@@ -7668,6 +7668,38 @@ fn App() -> impl IntoView {
               <span class="eyebrow">"PLAYERS"</span>
               <h2 id="profile-dialog-title">{title}</h2>
               <p>{description}</p>
+              <form on:submit=move |event:web_sys::SubmitEvent|{
+                event.prevent_default();let prompt=prompt_for_confirm.clone();let name=profile_name.get_untracked().trim().to_string();
+                if needs_name && name.is_empty() { profile_error.set(Some("Enter a player name.".into())); return; }
+                profile_busy.set(true);let promise=match &prompt {
+                  ProfilePrompt::Enable=>enable_multi_user(&name),
+                  ProfilePrompt::Add=>add_profile(&name),
+                  ProfilePrompt::Rename(profile)=>rename_profile(&profile.id,&name),
+                  ProfilePrompt::Delete(profile)=>delete_profile(&profile.id),
+                };
+                spawn_local(async move {
+                  match JsFuture::from(promise).await {
+                    Ok(value)=>{
+                      profile_busy.set(false);profile_prompt.set(None);
+                      match prompt {
+                        ProfilePrompt::Enable=>{if let Some(window)=web_sys::window(){let _=window.location().reload();}},
+                        ProfilePrompt::Delete(profile)=>{
+                          if profile_registry.get_untracked().active_id.as_deref()==Some(profile.id.as_str()){
+                            if let Some(window)=web_sys::window(){let _=window.location().reload();}
+                          }else if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){
+                            profile_registry.set(registry);
+                          }
+                        }
+                        // Adding or renaming refreshes the open chooser in
+                        // place; it must not close just because an active
+                        // profile still exists.
+                        _=>{if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){profile_registry.set(registry);}}
+                      }
+                    }
+                    Err(error)=>{profile_busy.set(false);profile_error.set(Some(format!("Player update failed: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}
+                  }
+                });
+              }>
               {if needs_name { view!{<label class="profile-name-field">"Name"<input id="profile-name-input" type="text" maxlength="40" prop:value=move || profile_name.get() on:input=move |event|profile_name.set(event_target_value(&event))/></label>}.into_any() } else { ().into_any() }}
               <div class="delete-confirm-actions">
                 {delete_target.map(|profile| {
@@ -7676,42 +7708,10 @@ fn App() -> impl IntoView {
                     <button type="button" class="profile-edit-delete" disabled=move || {profile_registry.get().profiles.len()<=1} title=move || {if profile_registry.get().profiles.len()>1{format!("Delete {delete_name}")}else{"The last player cannot be deleted.".to_string()}} on:click=move |_|{profile_error.set(None);profile_prompt.set(Some(ProfilePrompt::Delete(profile.clone())));}>"Delete"</button>
                   }
                 })}
-                <button on:click=move |_|{profile_prompt.set(None);}>"Cancel"</button>
-                <button class=if danger{"delete-confirm-danger"}else{""} disabled=move || profile_busy.get() on:click=move |_|{
-                  let prompt=prompt_for_confirm.clone();
-                  let name=profile_name.get_untracked().trim().to_string();
-                  if needs_name && name.is_empty() { profile_error.set(Some("Enter a player name.".into())); return; }
-                  profile_busy.set(true);
-                  let promise=match &prompt {
-                    ProfilePrompt::Enable=>enable_multi_user(&name),
-                    ProfilePrompt::Add=>add_profile(&name),
-                    ProfilePrompt::Rename(profile)=>rename_profile(&profile.id,&name),
-                    ProfilePrompt::Delete(profile)=>delete_profile(&profile.id),
-                  };
-                  spawn_local(async move {
-                    match JsFuture::from(promise).await {
-                      Ok(value)=>{
-                        profile_busy.set(false);profile_prompt.set(None);
-                        match prompt {
-                          ProfilePrompt::Enable=>{if let Some(window)=web_sys::window(){let _=window.location().reload();}},
-                          ProfilePrompt::Delete(profile)=>{
-                            if profile_registry.get_untracked().active_id.as_deref()==Some(profile.id.as_str()){
-                              if let Some(window)=web_sys::window(){let _=window.location().reload();}
-                            }else if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){
-                              profile_registry.set(registry);
-                            }
-                          }
-                          // Adding or renaming refreshes the open chooser in
-                          // place; it must not close just because an active
-                          // profile still exists.
-                          _=>{if let Ok(registry)=serde_wasm_bindgen::from_value::<ProfileRegistry>(value){profile_registry.set(registry);}}
-                        }
-                      }
-                      Err(error)=>{profile_busy.set(false);profile_error.set(Some(format!("Player update failed: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}
-                    }
-                  });
-                }>{confirm}</button>
+                <button type="button" on:click=move |_|{profile_prompt.set(None);}>"Cancel"</button>
+                <button type="submit" class=if danger{"delete-confirm-danger"}else{""} disabled=move || profile_busy.get()>{confirm}</button>
               </div>
+              </form>
             </section>
           </div>
         }
