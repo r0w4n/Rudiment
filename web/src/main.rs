@@ -1426,6 +1426,10 @@ fn App() -> impl IntoView {
     // Issue 764: arrival stays blank until the registry is read, so the
     // default workspace and notation cannot flash before the picker.
     let profile_registry = RwSignal::new(ProfileRegistry::default());
+    // Issue 764: downstream effects must only react when a player choice is
+    // actually pending, not every time the asynchronous registry read sets
+    // the signal. A memo keeps the initial render and wake lock stable.
+    let profile_selection_pending = Memo::new(move |_| profile_registry.get().selection_pending());
     let profile_registry_loaded = RwSignal::new(false);
     // The mirrored multi-player registry is synchronous, so a startup with no
     // pending player choice keeps the original immediate first render instead
@@ -1446,7 +1450,7 @@ fn App() -> impl IntoView {
     let profile_drain = drain_slot.clone();
     Effect::new(move |_| {
         let exercise_open = profile_registry_ready.get()
-            && !profile_registry.get().selection_pending()
+            && !profile_selection_pending.get()
             && !onboarding_open.get()
             && !library_open.get()
             && !profile_picker_open.get();
@@ -6076,7 +6080,7 @@ fn App() -> impl IntoView {
         Effect::new(move |_| {
             // Issue 764: do not render notation until player selection has
             // resolved and the workspace can be shown.
-            if !profile_registry_ready.get() || profile_registry.get().selection_pending() {
+            if !profile_registry_ready.get() || profile_selection_pending.get() {
                 return;
             }
             if let Ok(value) = serde_wasm_bindgen::to_value(&exercise.get()) {
@@ -7161,7 +7165,7 @@ fn App() -> impl IntoView {
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
       </section>
-      <main class=move || if profile_registry_ready.get() && !profile_registry.get().selection_pending() {"app"}else{"app hidden"} inert=move || !profile_registry_ready.get() || profile_registry.get().selection_pending() || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
+      <main class=move || if profile_registry_ready.get() && !profile_selection_pending.get() {"app"}else{"app hidden"} inert=move || !profile_registry_ready.get() || profile_selection_pending.get() || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
         let native_activation = matches!(event.key().as_str()," "|"Enter")
           && event.target()
             .and_then(|target|target.dyn_into::<web_sys::Element>().ok())
