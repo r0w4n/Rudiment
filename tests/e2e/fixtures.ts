@@ -18,9 +18,10 @@ export interface ManifestExercise {
 // The built-in catalogue is data, not a test constant: read the same embedded
 // manifest the app serves so adding an exercise cannot leave stale counts
 // behind across the browser specs.
-export const BUILTIN_MANIFEST = JSON.parse(
-  readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8'),
-) as { schema_version: number; exercises: ManifestExercise[] };
+export const BUILTIN_MANIFEST = JSON.parse(readFileSync('web/public/exercises/rudiments/manifest.json', 'utf8')) as {
+  schema_version: number;
+  exercises: ManifestExercise[];
+};
 
 export const BUILTIN_EXERCISES = BUILTIN_MANIFEST.exercises;
 
@@ -180,6 +181,22 @@ export async function setLatencyOffset(page: Page, value: string) {
     (input as HTMLInputElement).value = next;
     input.dispatchEvent(new Event('input', { bubbles: true }));
   }, value);
+}
+
+// Issue 761: nothing inside the learning-paths dialog may scroll separately;
+// the modal itself is the only scroll region.
+export async function expectSingleScrollRegion(page: Page) {
+  const nested = await page.evaluate(() => {
+    const dialog = document.getElementById('learning-paths-dialog');
+    if (!dialog) return null;
+    return Array.from(dialog.querySelectorAll<HTMLElement>('*'))
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        return (['overflowX', 'overflowY'] as const).some((axis) => style[axis] === 'auto' || style[axis] === 'scroll');
+      })
+      .map((element) => element.id || element.className || element.tagName);
+  });
+  baseExpect(nested).toEqual([]);
 }
 
 // Advanced playhead diagnostics are collapsed by default each time Settings
