@@ -21,6 +21,7 @@
     "tests/unit/qa-runner.test.mjs",
     "tests/unit/changed-qa.test.mjs",
     "tests/unit/coach-history.test.mjs",
-    "tests/unit/install-hooks.test.mjs"
+    "tests/unit/install-hooks.test.mjs",
+    "tests/unit/cymbal-compound.test.mjs"
   ]
 }
