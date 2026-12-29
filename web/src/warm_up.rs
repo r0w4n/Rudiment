@@ -3,6 +3,7 @@
 use crate::{
     BuiltinRudiment, Difficulty, Favourites, SessionRecord, WarmUpSessionRecord, builtin_catalogue,
     learning_paths::{best_gold_stars, eligible_for_best, record_matches_builtin},
+    parse_difficulty_label,
 };
 
 const FOUNDATIONS: [&str; 3] = [
@@ -33,20 +34,19 @@ fn suitable(entry: &BuiltinRudiment) -> bool {
 }
 
 fn warm_up_level(difficulty: &str) -> u8 {
-    match difficulty {
-        "Advanced" => 2,
-        "Intermediate" => 1,
-        _ => 0,
-    }
+    parse_difficulty_label(difficulty).map(level).unwrap_or(0)
 }
 
 /// Only a scored attempt with at least two stars establishes ability above
-/// beginner level. Warm-up results count when they reach the same 75-point
-/// two-star boundary. Favourites affect preference, never the ability ceiling.
+/// beginner level. A warm-up result at or above the same 75-point two-star
+/// boundary shows readiness for one level above the warm-up's own difficulty
+/// ceiling. Favourites affect preference, never the ability ceiling.
 ///
 /// The most recent completed ordinary exercise is always included in the next
 /// plan when it fits the ability ceiling, so a new result visibly changes the
 /// warm-up even when older familiar exercises have more lifetime plays.
+/// Completed warm-ups contribute tempo and played material; they do not add
+/// new material that has never been played or favourited.
 pub fn plan(
     history: &[SessionRecord],
     warm_ups: &[WarmUpSessionRecord],
@@ -69,7 +69,7 @@ pub fn plan(
     let warm_up_ability = warm_ups
         .iter()
         .filter(|session| session.score >= 75.0)
-        .map(|session| warm_up_level(&session.difficulty))
+        .map(|session| (warm_up_level(&session.difficulty) + 1).min(2))
         .max()
         .unwrap_or(0);
     let ability = history_ability.max(warm_up_ability);
@@ -107,8 +107,7 @@ pub fn plan(
                 .count()
                 + warm_ups
                     .iter()
-                    .flat_map(|session| session.exercise_ids.iter())
-                    .filter(|id| *id == &entry.id)
+                    .filter(|session| session.exercise_ids.iter().any(|id| id == &entry.id))
                     .count();
             let favourite = favourites.builtin.contains(&entry.id);
             (played > 0 || favourite).then_some((
@@ -167,10 +166,11 @@ pub fn plan(
         .max()
         .unwrap_or(0)
     {
-        0 => "Beginner",
-        1 => "Intermediate",
-        _ => "Advanced",
+        0 => Difficulty::Beginner,
+        1 => Difficulty::Intermediate,
+        _ => Difficulty::Advanced,
     }
+    .label()
     .to_string();
     let mut exercise_ids = chosen
         .iter()
@@ -205,11 +205,8 @@ pub fn personalized_plan(
     warm_ups: &[WarmUpSessionRecord],
     favourites: &Favourites,
 ) -> Option<WarmUpPlan> {
-    let has_player_data = !history.is_empty()
-        || !warm_ups.is_empty()
-        || !favourites.builtin.is_empty()
-        || !favourites.personal.is_empty();
-    has_player_data.then(|| plan(history, warm_ups, favourites))
+    let personalized = plan(history, warm_ups, favourites);
+    (personalized != plan(&[], &[], &Favourites::default())).then_some(personalized)
 }
 
 #[cfg(test)]
@@ -415,17 +412,45 @@ mod tests {
     }
 
     #[test]
+    fn history_that_cannot_change_the_plan_does_not_make_a_personalized_plan() {
+        let history = [
+            record("import-not-built-in", 60.0),
+            record_at(
+                "low-foundations",
+                "f01_singles_quarters",
+                60.0,
+                "2026-12-13T12:00:00Z",
+            ),
+        ];
+        assert_eq!(
+            personalized_plan(&history, &[], &Favourites::default()),
+            None
+        );
+    }
+
+    #[test]
     fn completed_warm_up_results_feed_the_next_warm_up() {
+        // A below-threshold Intermediate attempt cannot enter the warm-up yet.
+        let history = [record("f06_doubles_sixteenths", 60.0)];
+        let before = plan(&history, &[], &Favourites::default());
+        assert!(
+            !before
+                .exercise_ids
+                .contains(&"f06_doubles_sixteenths".into())
+        );
+
+        // A reachable Beginner warm-up at 82 credits the next level, so the
+        // Intermediate attempt now fits the ceiling and the new tempo is used.
         let warm_ups = [warm_up_record(
             "warm-up-1",
             "2026-12-28T00:00:00Z",
             82.0,
             84.0,
-            "Intermediate",
-            &["f06_doubles_sixteenths"],
+            "Beginner",
+            &["f01_singles_quarters", "f02_singles_eighths"],
         )];
-        let personalized = personalized_plan(&[], &warm_ups, &Favourites::default())
-            .expect("warm-up history makes the next warm-up personal");
+        let personalized = personalized_plan(&history, &warm_ups, &Favourites::default())
+            .expect("warm-up history changes the next plan");
         assert!(
             personalized
                 .exercise_ids
@@ -433,5 +458,36 @@ mod tests {
         );
         assert_eq!(personalized.bpm, 84);
         assert_eq!(personalized.difficulty, "Intermediate");
+    }
+
+    #[test]
+    fn warm_up_only_history_adapts_tempo_without_claiming_new_material() {
+        let warm_ups = [warm_up_record(
+            "warm-up-1",
+            "2026-12-28T00:00:00Z",
+            82.0,
+            84.0,
+            "Beginner",
+            &[
+                "f01_singles_quarters",
+                "f02_singles_eighths",
+                "f04_singles_sixteenths",
+                "f02_singles_eighths",
+                "f01_singles_quarters",
+            ],
+        )];
+        let personalized = personalized_plan(&[], &warm_ups, &Favourites::default())
+            .expect("warm-up history makes the next warm-up personal");
+        assert_eq!(personalized.bpm, 84);
+        assert_eq!(
+            personalized.exercise_ids,
+            vec![
+                "f01_singles_quarters",
+                "f02_singles_eighths",
+                "f04_singles_sixteenths",
+                "f02_singles_eighths",
+                "f01_singles_quarters"
+            ]
+        );
     }
 }

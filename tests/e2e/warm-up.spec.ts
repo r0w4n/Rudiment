@@ -210,6 +210,44 @@ test('a restored import does not override a personalized warm-up', async ({ page
   await expect(page.locator('.exercise-heading')).toContainText('Personal warm-up');
 });
 
+test('a restored import survives history that cannot personalize a warm-up', async ({ page }) => {
+  await page.goto('/');
+  await seedPriorImport(page);
+  await page.evaluate(async () => {
+    await (window as any).rudiment.saveSession({
+      id: 'startup-low-score-import',
+      endedAt: '2026-01-01T00:00:00Z',
+      exerciseId: 'import-not-a-builtin',
+      exerciseTitle: 'Prior import',
+      exerciseHash: '',
+      bpm: 72,
+      inputMode: 'demo',
+      scoringVersion: 'v4',
+      toleranceMs: 35,
+      latencyMs: 0,
+      summary: {
+        score: 60,
+        matched: 16,
+        expected: 16,
+        missed: 2,
+        extras: 0,
+        wrong_instrument: 0,
+        mean_abs_error_ms: null,
+        signed_mean_error_ms: null,
+        timing_consistency_ms: null,
+        scoring_version: 'v4',
+        results: [],
+      },
+      observed: [],
+      schemaVersion: 1,
+      mode: 'performance',
+    });
+  });
+  await page.reload();
+  await expect(page.locator('.exercise-heading')).toContainText('Prior import');
+  await expect(page.locator('.exercise-heading')).not.toContainText('Personal warm-up');
+});
+
 test('a current exercise choice supersedes a delayed restored import', async ({ page }) => {
   await page.goto('/');
   await seedPriorImport(page);
@@ -512,7 +550,7 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
     {
       id: 'warm-up-history-a',
       endedAt: '2026-01-01T00:00:00Z',
-      score: 55,
+      score: 82,
       bpm: 240,
       difficulty: 'Beginner',
       exerciseIds: ['f01_singles_quarters'],
@@ -520,7 +558,7 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
     {
       id: 'warm-up-history-b',
       endedAt: '2026-01-02T00:00:00Z',
-      score: 68,
+      score: 88,
       bpm: 240,
       difficulty: 'Beginner',
       exerciseIds: ['f01_singles_quarters'],
@@ -537,7 +575,7 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
     await page.evaluate(async () =>
       (await (window as any).rudiment.loadWarmUpSessions()).map((record: any) => record.score),
     ),
-  ).toEqual([55, 68]);
+  ).toEqual([82, 88]);
   expect(await page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length)).toBe(0);
 
   await page.locator('#visual-metronome').click();
@@ -554,7 +592,7 @@ test('warm-up history persists across reloads and charts earlier sessions', asyn
     await chart
       .locator('.progress-point')
       .evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-score')))),
-  ).toEqual([55, 68, expect.any(Number)]);
+  ).toEqual([82, 88, expect.any(Number)]);
   await expect(chart.locator('.progress-point.latest')).toHaveCount(1);
   // The seeded mix and tempo differ from the generated plan, so the dialog
   // says so instead of presenting the raw score change as improvement.

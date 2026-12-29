@@ -11,11 +11,14 @@ Selection uses the active player's saved performance history, completed warm-up
 results, the canonical catalogue and built-in favourites. A new player receives
 a short foundational sequence. Previously played, completed and favourite
 exercises can contribute only if they fit the player's demonstrated difficulty.
-The most recently completed exercise that fits that ceiling is always included
-in the next warm-up, so a new result changes the selection even when older
-familiar exercises have more lifetime plays. Warm-up results at 75 points or
-more also contribute their difficulty and tempo to the next selection. The sequence climbs in
-difficulty and returns to familiar easy material. Each source contributes whole
+The most recently completed ordinary exercise that fits that ceiling is always
+included in the next warm-up, so a new result changes the selection even when
+older familiar exercises have more lifetime plays. Warm-up results at 75 points
+or more contribute their tempo and played material, and credit one difficulty
+level above the warm-up's ceiling. Warm-up-only players therefore adapt tempo
+and level, but they do not receive material they have never played or
+favourited. The sequence climbs in difficulty and returns to familiar easy
+material. Each source contributes whole
 bars in a common meter and PPQ, so bar boundaries stay coherent. The session
 uses one fixed tempo within the player's demonstrated range.
 
