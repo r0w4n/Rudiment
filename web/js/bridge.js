@@ -998,12 +998,9 @@ const audio = {
   state: 'locked',
   activeRun: null,
   lastBeat: 0,
-  // Continuous adaptive attempts (issue 127): the transport click repeat's
-  // event id (cleared when a successor adopts the still-running clock), how
-  // many successor attempts adopted the running transport, and a bounded log
-  // of the run grid's scheduled clicks for the boundary-continuity
-  // diagnostics channel.
-  clickRepeatId: null,
+  // Continuous adaptive attempts (issue 127): how many successor attempts
+  // adopted the running transport, and a bounded log of the run grid's
+  // scheduled clicks for the boundary-continuity diagnostics channel.
   continuationAdoptions: 0,
   clickLog: [],
   referenceLog: [],
@@ -1420,7 +1417,6 @@ const audio = {
     transport.stop(this.raw?.currentTime ?? Tone.immediate());
     transport.cancel(0);
     transport.seconds = 0;
-    this.clickRepeatId = null;
     for (const source of this.scheduledVoices) {
       try {
         source.stop();
@@ -1702,19 +1698,21 @@ const audio = {
     const scheduleClick = (time, countIn = false) => {
       if (generation !== this.generation) return;
       const transportBeat = transport.getTicksAtTime(time) / transport.PPQ;
-      const beatStep = Math.round(
-        (countIn ? transportBeat - countBeats : offset + transportBeat - countBeats) * subdivision,
-      );
-      // Keep the logged/classified beat on the selected grid: callers and
-      // diagnostics identify downbeats by an exact integer beat.
-      const beat = beatStep / subdivision;
-      if (!countIn && (beat < offset - 0.000001 || beat >= clickLimit - 0.000001)) return;
+      // Micro-round tick and float noise only. Snapping to the click grid would
+      // move a 3/8 downbeat at 1.5 to 2 and misread its bar position.
+      const preciseBeat =
+        Math.round((countIn ? transportBeat - countBeats : offset + transportBeat - countBeats) * 1e6) / 1e6;
+      if (!countIn && (preciseBeat < offset - 0.000001 || preciseBeat >= clickLimit - 0.000001)) return;
       const clickPerformance = this.perfAt(time);
       // Bar-local slot arithmetic (issue 781): a bar need not be a whole
       // number of quarter notes, so a global step modulo the bar length
-      // mislabels a mid-bar click. Localise the step from the exact bar start.
-      let barAccent, position, beatIndex;
+      // mislabels a mid-bar click. Localise the step from the exact bar start
+      // and log the reconstructed grid beat, so fractions stay exact
+      // (a triplet is 1/3, not 0.333333) without rounding 1.5 up.
+      let beat, barAccent, position, beatIndex;
       if (countIn) {
+        const beatStep = Math.round((transportBeat - countBeats) * subdivision);
+        beat = beatStep / subdivision;
         const barSteps = options.meter * subdivision;
         const stepInBar = ((beatStep % barSteps) + barSteps) % barSteps;
         barAccent = stepInBar === 0;
@@ -1724,8 +1722,9 @@ const audio = {
         position = ((beatStep % subdivision) + subdivision) % subdivision;
         beatIndex = Math.floor(stepInBar / subdivision);
       } else {
-        const barStart = Math.floor(beat / options.meter + 0.000000001) * options.meter;
-        const localStep = Math.round((beat - barStart) * subdivision);
+        const barStart = Math.floor(preciseBeat / options.meter + 0.000001) * options.meter;
+        const localStep = Math.round((preciseBeat - barStart) * subdivision);
+        beat = barStart + localStep / subdivision;
         barAccent = localStep === 0;
         beatIndex = Math.floor(localStep / subdivision);
         position = ((localStep % subdivision) + subdivision) % subdivision;
@@ -1794,22 +1793,12 @@ const audio = {
       );
     }
     const practiceStep = Math.ceil(offset * subdivision);
-    const firstPracticeBeat = adopt
-      ? // Start strictly beyond the adopted clock's look-ahead so no grid step
-        // is ever clicked twice: steps the previous attempt's repeat already
-        // scheduled into the audio output stay, and this repeat continues the
-        // grid from the first step after that horizon.
-        Math.ceil(
-          (transport.getTicksAtTime(this.outputTime(performance.now())) / transport.PPQ +
-            (Tone.getContext().lookAhead * initialBpm) / 60) *
-            subdivision -
-            0.000001,
-        ) / subdivision
-      : countBeats + practiceStep / subdivision - offset;
-    if (this.clickRepeatId != null) {
-      transport.clear(this.clickRepeatId);
-      this.clickRepeatId = null;
-    }
+    // The adopted successor starts its grid at this attempt's first beat.
+    // The outgoing attempt's grid ends exactly at the boundary, so nothing is
+    // scheduled twice and no seam step is skipped. Starting beyond the
+    // look-ahead window used to be necessary when a repeating cue scheduled
+    // past the boundary; the per-step grid does not.
+    const firstPracticeBeat = countBeats + practiceStep / subdivision - offset;
     // The repeat's first occurrence is dispatched by Tone's main-thread tick
     // walk. A busy frame (slow runner, GC pause) can let that walk begin only
     // after the step's scheduled time has passed, and Tone then advances the
@@ -1900,7 +1889,6 @@ const audio = {
         if (generation === this.generation) scheduleClick(time);
       }, position);
     }
-    this.clickRepeatId = null;
     // Establish the scoring origin from the actual scheduled start (the
     // transportStart computation above, before content scheduling). An
     // adopted run keeps the continuous transport running: transportStart

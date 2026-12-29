@@ -574,13 +574,17 @@ impl IncrementalScorer {
             .expected_by_instrument
             .iter()
             .find(|slot| slot.instrument == instrument)?;
-        slot.indices[slot.cursor..]
+        let indices = &slot.indices[slot.cursor..];
+        let first = indices.partition_point(|index| {
+            self.expected[*index].target_ms < calibrated_ms - match_ms - 0.000_001
+        });
+        indices[first..]
             .iter()
-            .filter(|index| !self.expected[**index].confirmed)
-            .filter_map(|index| {
-                let distance = (self.expected[*index].target_ms - calibrated_ms).abs();
-                (distance <= match_ms + 0.000_001).then_some(distance)
+            .take_while(|index| {
+                self.expected[**index].target_ms <= calibrated_ms + match_ms + 0.000_001
             })
+            .filter(|index| !self.expected[**index].confirmed)
+            .map(|index| (self.expected[*index].target_ms - calibrated_ms).abs())
             .min_by(f64::total_cmp)
     }
 

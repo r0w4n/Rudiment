@@ -34,14 +34,6 @@ pub(super) struct FollowupHint {
     pub(super) subdivision: u8,
 }
 
-fn format_bpm(bpm: f64) -> String {
-    if (bpm - bpm.round()).abs() < 1e-9 {
-        format!("{}", bpm.round() as i64)
-    } else {
-        format!("{bpm}")
-    }
-}
-
 /// Parse the compact record returned by the storage contract. Unknown or
 /// malformed values yield `None` rather than an invented claim.
 pub(super) fn parse_lesson(json: &str) -> Option<FollowupLesson> {
