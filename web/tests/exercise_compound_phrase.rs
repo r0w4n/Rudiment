@@ -450,7 +450,7 @@ fn stage8_compound_studies_keep_six_eighths_pulses_rests_and_phrase_boundaries()
     }
 
     // Stage map: compound-meter outcomes are primary and equipment cases are
-    // attached; no held-out probe and no stage 8 publication yet.
+    // attached; Z05b (#726) added the swing-ride family and published stage 8.
     let map = stage_map();
     let stage8 = map["stages"]
         .as_array()
@@ -458,13 +458,24 @@ fn stage8_compound_studies_keep_six_eighths_pulses_rests_and_phrase_boundaries()
         .iter()
         .find(|s| s["stage"] == 8)
         .unwrap();
-    assert_eq!(stage8["first_teaching_ids"], serde_json::json!([PULSE]));
-    assert_eq!(
-        stage8["consolidation_application_ids"],
-        serde_json::json!([RESTS, KIT])
+    assert!(
+        stage8["first_teaching_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == PULSE)
     );
-    assert_eq!(stage8["unseen_evidence"], true);
-    assert!(stage8["missing_outcomes"].to_string().contains("swing"));
+    for id in [RESTS, KIT] {
+        assert!(
+            stage8["consolidation_application_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == id)
+        );
+    }
+    assert_eq!(stage8["unseen_evidence"], false);
+    assert_eq!(stage8["missing_outcomes"], serde_json::json!([]));
     for id in [PULSE, RESTS, KIT] {
         let assignment = map["assignments"]
             .as_array()

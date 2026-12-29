@@ -546,7 +546,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// The published Zero to Hero stage journey view (stages 0–7). This is a
+/// The published Zero to Hero stage journey view (stages 0–10). This is a
 /// path-like handle over the canonical catalogue for the existing library,
 /// launch, results and Continue flow; it is not one of the five focused paths.
 pub fn stage_journey_definition() -> &'static LearningPathDefinition {
@@ -554,7 +554,7 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
     JOURNEY.get_or_init(|| LearningPathDefinition {
         id: STAGE_JOURNEY_ID,
         title: "Zero to Hero",
-        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills, independent systems, and contrasting feels and orchestration.",
+        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills, independent systems, contrasting feels and orchestration, compound time and swing, and comping and coordination.",
         view: crate::stage_programme::stage_programme_pool_view(),
         stages: vec![
             LearningStageDefinition {
@@ -611,6 +611,27 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
                 title: "Contrasting feels and orchestration",
                 selector: StageSelector::Take(None),
                 focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "compound-time-and-swing",
+                title: "Compound time and swing",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "comping-and-coordination",
+                title: "Comping and coordination",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "integrated-performances",
+                title: "Integrated performances",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Fills),
                 focus_exception: None,
             },
         ],
@@ -670,13 +691,17 @@ fn view_entries_in(
 ) -> Vec<&'static BuiltinRudiment> {
     let mut entries: Vec<&'static BuiltinRudiment> = catalogue
         .iter()
-        .filter(|entry| view.selection.matches(entry, &view.curated_order))
+        .filter(|entry| {
+            !crate::catalogue::is_assessment_only(entry)
+                && view.selection.matches(entry, &view.curated_order)
+        })
         .collect();
 
     // Pins are explicit inclusions: they may add an entry the rule did not
     // select, but a later exclusion still removes it.
     for pin in &view.pins {
         if let Some(entry) = catalogue_entry_in(catalogue, pin.exercise_id)
+            && !crate::catalogue::is_assessment_only(entry)
             && !entries.iter().any(|candidate| candidate.id == entry.id)
         {
             entries.push(entry);
@@ -2212,8 +2237,16 @@ mod tests {
         // the three Z04a soft-stroke/kit-transfer studies (#720), the four
         // Z04b fill-recovery studies (#721), the four Z04d independent-foot
         // studies (#723), the four Z04e feel/orchestration studies (#724)
-        // and the three Z05a compound-meter studies (#725).
-        assert_eq!(entries.len(), 73);
+        // the three Z05a compound-meter studies (#725), the four Z05b swing
+        // ride studies (#726), the four Z05c comping studies (#727) and the
+        // three Z05d integrated performances (#728). Assessment-only probes
+        // are excluded from the teaching pool.
+        assert_eq!(entries.len(), 83);
+        assert!(
+            entries
+                .iter()
+                .all(|entry| !entry.id.ends_with("_assessment"))
+        );
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2490,6 +2523,7 @@ mod tests {
             builtin_catalogue()
                 .iter()
                 .filter(|entry| entry.pas_number.is_none())
+                .filter(|entry| !crate::catalogue::is_assessment_only(entry))
                 .count()
         );
     }

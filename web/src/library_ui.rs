@@ -16,11 +16,12 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use crate::{
     BuiltinRudiment, Difficulty, Exercise, Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES,
     LIBRARY_TECHNIQUES, LIBRARY_TYPES, LibraryFilters, MAX_MIDI_FILE_BYTES, MidiFileCallback,
-    SavedLibraryFilters, SavedMidiImport, builtin_catalogue, builtin_instruments, builtin_type,
-    choose_midi, delete_import, keyboard_targets_control, keyboard_targets_form_field,
-    library_display_order, load_bundled_from_library, load_saved_import, parse_difficulty_label,
-    parse_midi, persist_favourites, sanitise_library_facet, save_last_import, save_library_filters,
-    saved_library_filters, trap_dialog_tab,
+    SavedLibraryFilters, SavedMidiImport, browsable_builtin_catalogue, browsable_builtin_count,
+    builtin_instruments, builtin_type, choose_midi, delete_import, keyboard_targets_control,
+    keyboard_targets_form_field, library_display_order, load_bundled_from_library,
+    load_saved_import, parse_difficulty_label, parse_midi, persist_favourites,
+    sanitise_library_facet, save_last_import, save_library_filters, saved_library_filters,
+    trap_dialog_tab,
 };
 
 /// Handles created by [`init_library_filters`]. Fields read outside the
@@ -98,8 +99,8 @@ pub(super) fn init_library_filters(
             return Vec::new();
         }
         let filters = library_filters.get();
-        let mut results = builtin_catalogue()
-            .iter()
+        let mut results = browsable_builtin_catalogue()
+            .into_iter()
             .filter(|item| filters.matches_builtin(item))
             .collect::<Vec<&'static BuiltinRudiment>>();
         // Stable ordering retains relative order under filtering/search/
@@ -259,11 +260,11 @@ pub(super) fn library_trigger(inputs: LibraryTriggerInputs) -> impl IntoView {
         pending_import_delete,
     } = inputs;
     view! {
-                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+builtin_catalogue().len()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
+                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+browsable_builtin_count()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+browsable_builtin_count()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_open.set(true);
                     focus_library_close();
-                  }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+builtin_catalogue().len()}</span></button>
+                  }><FolderOpen size=19/><span class="library-count" aria-hidden="true">{move || saved_imports.get().len()+browsable_builtin_count()}</span></button>
     }
 }
 
@@ -324,7 +325,7 @@ pub(super) fn library_dialog(
                 }
               }>
                 <div class="stats-modal-header library-modal-header">
-                  <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",builtin_catalogue().len(),saved_imports.get().len())}</p></div>
+                  <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",browsable_builtin_count(),saved_imports.get().len())}</p></div>
                   <div class="library-header-actions">
                     <button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
                       stop();
@@ -367,9 +368,9 @@ pub(super) fn library_dialog(
                 <p class="library-result-count" role="status">{move || {
                   let source=library_source.get();
                   let (matching,total)=(library_builtin_results.get().len()+library_import_results.get().len(),match source.as_str(){
-                    "Built-in"=>builtin_catalogue().len(),
+                    "Built-in"=>browsable_builtin_count(),
                     "Your imports"=>saved_imports.get().len(),
-                    _=>builtin_catalogue().len()+saved_imports.get().len(),
+                    _=>browsable_builtin_count()+saved_imports.get().len(),
                   });
                   format!("{} of {} exercises",matching,total)
                 }}</p>
