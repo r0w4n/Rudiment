@@ -630,6 +630,9 @@ struct AdaptiveDecision {
     bpm: f64,
     bars: Vec<usize>,
     explanation: String,
+    /// Typed policy explanation code (#771). `Some(Complete)` marks a
+    /// successful conclusion such as a held speed check, which earns its tempo.
+    explanation_code: Option<ExplanationCode>,
     /// Structured facts and the single next action from the learning policy.
     guidance: Option<DecisionGuidance>,
     /// Accuracy of the just-completed whole-selection attempt, if any.
@@ -4743,7 +4746,10 @@ fn App() -> impl IntoView {
                     *speed_prior.borrow_mut() = Some(SpeedPriorContext {
                         bpm: offer.prior_bpm,
                         selected_bars: selected_bars.get_untracked(),
-                        loops: loops.get_untracked(),
+                        // #772: the Coach run forces one loop, so the current
+                        // value is not the player's own setup. Restore what
+                        // they chose before Coach took ownership.
+                        loops: adaptive_original_loops.get_untracked(),
                         tolerance: precision_tolerance.get_untracked(),
                         metronome: metronome.get_untracked(),
                         subdivision: subdivision.get_untracked(),
@@ -5034,6 +5040,7 @@ fn App() -> impl IntoView {
         bar_sequence,
         count_in,
         lesson_save: coach_lesson_save,
+        original_bpm_for_advance: adaptive_original_bpm,
     });
     *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 

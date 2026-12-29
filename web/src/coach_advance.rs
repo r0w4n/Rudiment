@@ -5,7 +5,9 @@
 //! playback/transport decisions.
 
 use leptos::prelude::*;
-use rudiment_core::learning::{CanonicalWindows, MetronomeRequest, PracticeConditions};
+use rudiment_core::learning::{
+    CanonicalWindows, ExplanationCode, MetronomeRequest, PracticeConditions,
+};
 use rudiment_core::practice::{BarSequence, CountIn, ExecutionStart, Tempo};
 use rudiment_core::precision::context_cap_ms;
 use rudiment_core::{DEFAULT_MATCH_MS, Exercise, SCORING_VERSION};
@@ -53,6 +55,9 @@ pub(super) struct AdaptiveAdvanceInputs {
     pub(super) bar_sequence: Memo<Arc<BarSequence>>,
     pub(super) count_in: RwSignal<u8>,
     pub(super) lesson_save: RwSignal<Option<crate::coach_lesson::CoachLessonSave>>,
+    /// The tempo the session restores when it ends (#771). A successful speed
+    /// check overwrites it with the earned tempo before finishing.
+    pub(super) original_bpm_for_advance: RwSignal<f64>,
 }
 
 /// The browser completion path can deliver the same settled boundary twice
@@ -112,6 +117,7 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
         bar_sequence,
         count_in,
         lesson_save,
+        original_bpm_for_advance,
     } = inputs;
     let completed_boundary_claim = Rc::new(CompletedBoundaryClaim::default());
     let completed_boundary_claim_for_advance = completed_boundary_claim.clone();
@@ -218,6 +224,13 @@ pub(super) fn build_adaptive_advance(inputs: AdaptiveAdvanceInputs) -> AdaptiveA
                 run_generation.update(|generation| *generation += 1);
                 set_practice_active(false);
                 stop_audio();
+                // #771: a successful check (policy `Complete`, such as a speed
+                // check held twice at the earned tempo) keeps that tempo when
+                // Finish ends the session. A failed check or a cancellation
+                // still restores the tempo the player started from.
+                if decision.explanation_code == Some(ExplanationCode::Complete) {
+                    original_bpm_for_advance.set(lesson_target_bpm);
+                }
                 if let Some(target) = decision
                     .guidance
                     .as_ref()
