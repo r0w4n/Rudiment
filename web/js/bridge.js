@@ -1705,7 +1705,9 @@ const audio = {
       const beatStep = Math.round(
         (countIn ? transportBeat - countBeats : offset + transportBeat - countBeats) * subdivision,
       );
-      const beat = countIn ? beatStep / subdivision : offset + transportBeat - countBeats;
+      // Keep the logged/classified beat on the selected grid: callers and
+      // diagnostics identify downbeats by an exact integer beat.
+      const beat = beatStep / subdivision;
       if (!countIn && (beat < offset - 0.000001 || beat >= clickLimit - 0.000001)) return;
       const clickPerformance = this.perfAt(time);
       // Bar-local slot arithmetic (issue 781): a bar need not be a whole

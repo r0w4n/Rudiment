@@ -1224,9 +1224,12 @@ for (const scenario of [
       await page.getByRole('button', { name: `Back to ${scenario.start} BPM` }).click();
       await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
     }
+    // Issue 771: a successful speed check keeps the earned tempo through
+    // Finish. Cancellation and the failed revisit still restore the start.
+    const finishedBpm = scenario.speed === 'held' ? scenario.next : scenario.start;
     await expect(
       page.getByRole('button', {
-        name: new RegExp(`Metronome settings, ${scenario.start} BPM`),
+        name: new RegExp(`Metronome settings, ${finishedBpm} BPM`),
       }),
     ).toBeVisible();
   });
