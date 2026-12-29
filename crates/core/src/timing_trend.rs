@@ -433,7 +433,11 @@ impl TimingTrendEstimator {
         let mut early_voice = false;
         let mut late_voice = false;
         let mut voice_slope_ms_per_beat = [0.0f32; 4];
-        for family in 0..self.voice_samples.len() {
+        for (family, slope_ms_per_beat) in voice_slope_ms_per_beat
+            .iter_mut()
+            .enumerate()
+            .take(self.voice_samples.len())
+        {
             if usize::from(self.voice_samples[family]) < TIMING_TREND_MIN_VOICE_SAMPLES {
                 continue;
             }
@@ -443,7 +447,7 @@ impl TimingTrendEstimator {
             let weight = f64::from(self.voice_weight[family]);
             let variance = f64::from(self.voice_m2_beat[family]) / weight;
             if weight > 0.0 && variance > MIN_POSITION_VARIANCE {
-                voice_slope_ms_per_beat[family] =
+                *slope_ms_per_beat =
                     ((f64::from(self.voice_co_error[family]) / weight) / variance) as f32;
             }
         }
