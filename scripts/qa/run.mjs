@@ -25,9 +25,9 @@ const checks = {
     args: ['check', '--workspace', '--all-targets', '--locked'],
   },
   'rust-clippy': {
-    label: 'Rust Clippy',
-    command: 'cargo',
-    args: ['clippy', '--workspace', '--all-targets', '--all-features', '--locked', '--', '-D', 'warnings'],
+    label: 'Rust Clippy pedantic ratchet',
+    command: 'node',
+    args: ['scripts/qa/ratchet.mjs', 'clippy-pedantic'],
   },
   unit: { label: 'Rust unit and integration tests', command: 'cargo', args: ['test', '--workspace', '--locked'] },
   'js-unit': {

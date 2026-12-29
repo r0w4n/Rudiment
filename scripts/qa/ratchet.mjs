@@ -1,0 +1,123 @@
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const configPath = path.join(root, 'scripts', 'qa', 'ratchets.json');
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+function execute(command, args) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 << 20,
+  });
+  if (result.error) fail(`Could not run ${command}: ${result.error.message}`);
+  return result;
+}
+
+function report(gateName, gate, violations) {
+  if (!['ratchet', 'blocking'].includes(gate.mode)) {
+    fail(`Quality ratchet ${gateName} has invalid mode ${JSON.stringify(gate.mode)}; expected ratchet or blocking.`);
+  }
+  if (!Number.isInteger(gate.baseline) || gate.baseline < 0) {
+    fail(`Quality ratchet ${gateName} has invalid baseline ${JSON.stringify(gate.baseline)}.`);
+  }
+  const allowed = gate.mode === 'blocking' ? 0 : gate.baseline;
+  const count = violations.length;
+  const over = count > allowed;
+  const detail = `${count} violation(s); baseline ${gate.baseline}; mode ${gate.mode}`;
+  if (over) {
+    console.log(`::error title=Quality ratchet (${gateName})::${detail}; allowed ${allowed}.`);
+  } else if (count > 0) {
+    console.log(`::warning title=Quality ratchet (${gateName})::${detail}; existing findings pass in ratchet mode.`);
+  }
+  console.log(`Quality ratchet [${gateName}]: ${detail} — ${over ? 'FAIL' : 'PASS'}`);
+  if (count > 0) {
+    const byRule = new Map();
+    for (const violation of violations) {
+      byRule.set(violation.rule, (byRule.get(violation.rule) ?? 0) + 1);
+    }
+    const top = [...byRule.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    console.log(
+      `  Top rules: ${top
+        .slice(0, 8)
+        .map(([rule, total]) => `${rule} (${total})`)
+        .join(', ')}`,
+    );
+    for (const violation of violations.slice(0, 20)) console.log(`  ${violation.text}`);
+    if (count > 20) console.log(`  ... ${count - 20} more violation(s); see the full command output.`);
+  }
+  if (over) process.exitCode = 1;
+}
+
+function measureClippy() {
+  const result = execute('cargo', [
+    'clippy',
+    '--workspace',
+    '--all-targets',
+    '--all-features',
+    '--locked',
+    '--message-format=json',
+  ]);
+  const diagnostics = new Map();
+  const errors = [];
+  for (const line of result.stdout.split('\n')) {
+    if (!line.trim()) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.reason !== 'compiler-message' || !record.message) continue;
+    const diagnostic = record.message;
+    const span = diagnostic.spans?.[0];
+    const location = span ? `${span.file_name}:${span.line_start}` : '<unknown>';
+    const code = diagnostic.code?.code ?? 'warning';
+    const text = `${location}: ${code}: ${diagnostic.message}`;
+    if (diagnostic.level === 'error') {
+      errors.push(text);
+      continue;
+    }
+    if (diagnostic.level !== 'warning') continue;
+    const key = `${code}|${diagnostic.message}|${span ? `${span.file_name}:${span.line_start}:${span.column_start}` : ''}`;
+    if (!diagnostics.has(key)) diagnostics.set(key, { rule: code, text });
+  }
+  if (errors.length > 0 || result.status !== 0) {
+    for (const error of errors.slice(0, 20)) console.error(`  ${error}`);
+    if (result.stderr.trim()) console.error(result.stderr.trim().split('\n').slice(-20).join('\n'));
+    fail('cargo clippy did not complete cleanly; compiler errors are always blocking.');
+  }
+  return [...diagnostics.values()];
+}
+
+function loadGate(name) {
+  let config;
+  try {
+    config = JSON.parse(readFileSync(configPath, 'utf8'));
+  } catch (error) {
+    fail(`Could not read quality ratchet configuration: ${error.message}`);
+  }
+  if (config.schemaVersion !== 1 || !config.gates?.[name]) {
+    fail(`Unknown or missing quality ratchet gate: ${name}`);
+  }
+  return config.gates[name];
+}
+
+const gateName = process.argv[2];
+if (!gateName) fail('Usage: node scripts/qa/ratchet.mjs <gate-name>');
+const gate = loadGate(gateName);
+
+switch (gateName) {
+  case 'clippy-pedantic':
+    report(gateName, gate, measureClippy());
+    break;
+  default:
+    fail(`Unsupported quality ratchet gate: ${gateName}`);
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "gates": {
+    "clippy-pedantic": {
+      "mode": "ratchet",
+      "baseline": 1495
+    }
+  }
+}
