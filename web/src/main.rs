@@ -659,6 +659,43 @@ fn performance_now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Issue 764: synchronous startup hint from the boot mirror that storage.mjs
+/// keeps in localStorage. With no pending multi-player choice the ordinary
+/// single-user startup keeps its immediate first render instead of waiting
+/// for the asynchronous registry read.
+fn mirrored_profile_selection_pending() -> bool {
+    let Some(raw) = browser_storage_get("localStorage", "rudiment-profiles") else {
+        return false;
+    };
+    let Some(mirror) = js_sys::JSON::parse(&raw)
+        .ok()
+        .and_then(|value| serde_wasm_bindgen::from_value::<ProfileRegistry>(value).ok())
+    else {
+        return false;
+    };
+    if !mirror.multi_user || mirror.profiles.len() <= 1 {
+        return false;
+    }
+    let active = browser_storage_get("sessionStorage", "rudiment-active-profile");
+    !active.is_some_and(|id| mirror.profiles.iter().any(|profile| profile.id == id))
+}
+
+fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
+    let window = web_sys::window()?;
+    let storage = js_sys::Reflect::get(&window, &JsValue::from_str(storage_name)).ok()?;
+    if !storage.is_object() {
+        return None;
+    }
+    let get_item = js_sys::Reflect::get(&storage, &JsValue::from_str("getItem"))
+        .ok()?
+        .dyn_into::<Function>()
+        .ok()?;
+    get_item
+        .call1(&storage, &JsValue::from_str(key))
+        .ok()?
+        .as_string()
+}
+
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
@@ -1390,7 +1427,10 @@ fn App() -> impl IntoView {
     // default workspace and notation cannot flash before the picker.
     let profile_registry = RwSignal::new(ProfileRegistry::default());
     let profile_registry_loaded = RwSignal::new(false);
-    let profile_registry_ready = RwSignal::new(false);
+    // The mirrored multi-player registry is synchronous, so a startup with no
+    // pending player choice keeps the original immediate first render instead
+    // of waiting for the asynchronous registry read.
+    let profile_registry_ready = RwSignal::new(!mirrored_profile_selection_pending());
     let profile_picker_open = RwSignal::new(false);
     let profile_error = RwSignal::new(None::<String>);
     let profile_prompt = RwSignal::new(None::<ProfilePrompt>);

@@ -39,6 +39,12 @@ async function seedDatabase(page: Page, name: string, seed: { registry?: Record<
           if (seed.registry) tx.objectStore('settings').put({ key: 'profileRegistry', value: seed.registry });
           tx.oncomplete = () => {
             db.close();
+            if (seed.registry?.multiUser) {
+              localStorage.setItem(
+                'rudiment-profiles',
+                JSON.stringify({ multiUser: true, profiles: seed.registry.profiles }),
+              );
+            }
             resolve();
           };
           tx.onerror = () => reject(tx.error);
