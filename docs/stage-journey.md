@@ -1,4 +1,4 @@
-# Zero to Hero published stages 0–3 (Z03a, #718)
+# Zero to Hero published stages (Z03a, #718; stages 4+ published incrementally)
 
 The existing Learning Paths overview now shows a **Zero to Hero** card first,
 ahead of the five focused paths (#761). Its Continue button opens the published
@@ -10,19 +10,20 @@ paths. The five focused paths in `learning_paths()` are unchanged.
 
 Stages 0–3 resolve from Z01 through Z02:
 
-| Stage | Title | Primary occurrences | Named outcomes |
-| ---: | --- | ---: | --- |
-| 0 | Pulse | 1 | even quarter-note pulse (F01) |
-| 1 | Subdivisions | 13 | eighths, triplets, sixteenths, doubles, transitions |
-| 2 | Rests and feet | 14 | counting rests/offbeats, quarter-kick anchor, limb reading |
-| 3 | Backbeat | 9 | quarter/eighth backbeat, kick variation, ghost dynamics |
+| Stage | Title                     | Primary occurrences | Named outcomes                                                                               |
+| ----: | ------------------------- | ------------------: | -------------------------------------------------------------------------------------------- |
+|     0 | Pulse                     |                   1 | even quarter-note pulse (F01)                                                                |
+|     1 | Subdivisions              |                  13 | eighths, triplets, sixteenths, doubles, transitions                                          |
+|     2 | Rests and feet            |                  14 | counting rests/offbeats, quarter-kick anchor, limb reading                                   |
+|     3 | Backbeat                  |                   9 | quarter/eighth backbeat, kick variation, ghost dynamics                                      |
+|     4 | Displacement and dynamics |                  46 | accent displacement, isolated soft-stroke bridge, kit ghost transfer, rudiment consolidation |
 
-The route has 38 occurrence steps: 37 distinct primary IDs plus one explicit
+The route has 84 occurrence steps (stages 0–4; Z04a adds the stage 4 soft-stroke bridge): 37 distinct primary IDs plus one explicit
 return, `stage-3-f07-foot-anchor-return` (F07 revisited in stage 3 with the
 documented changed demand of holding the foot anchor while counting the
 backbeat). It uses three prepared stage-1 PAS entries (PAS01, PAS04, PAS06),
 not a PAS sweep. No held-out assessment (`s04_eighth_displacement_assessment`),
-optional warm-up, unseen form or future stage 4–10 occurrence enters the
+optional warm-up, unseen form or future stage 5–10 occurrence enters the
 published route.
 
 ## Evidence and flow coverage
@@ -100,7 +101,10 @@ The presentation now follows the other pathways' simpler format:
   `.stage-map-stage-list` container, and `.learning-path-steps` (the focused
   paths' roadmap) lost its own `max-height`/`overflow` cap. The
   scroll-into-view effects (`scroll_modal_element_into_view`) move the modal
-  itself, never the page behind it.
+  itself, never the page behind it. A stage section taller than the modal
+  top-aligns instead of bottom-aligning, and a stage that fits beside the
+  recommendation aligns to the recommendation so both where you are and what
+  to play next stay visible (review regression for tall stages).
 - **Simple stage sections.** Each stage reads like the other pathways'
   sections: header (number, title, status), primary progress, then its steps.
   Step cards stay scannable — title, status, role and the **Start anyway**
@@ -109,8 +113,9 @@ The presentation now follows the other pathways' simpler format:
 - **Detail on demand.** The why list, the missing-evidence register, named
   stage outcomes, per-stage skill focus, pool-wide weighted mastery and each
   step's equipment/advisory notes render behind native `<details>`
-  disclosures, collapsed until asked for. Stage, evidence, gate and override
-  logic is untouched.
+  disclosures, collapsed until asked for. Each step disclosure carries a
+  distinct accessible name (`Details for <step title>`). Stage, evidence,
+  gate and override logic is untouched.
 - **Focus trap.** `trapDialogTab` (`web/js/bridge.js`) now counts `summary`
   toggles among the dialog's focusable elements, so Tab cannot escape past a
   collapsed disclosure.

@@ -546,7 +546,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// The published Zero to Hero stage journey view (stages 0–3). This is a
+/// The published Zero to Hero stage journey view (stages 0–4). This is a
 /// path-like handle over the canonical catalogue for the existing library,
 /// launch, results and Continue flow; it is not one of the five focused paths.
 pub fn stage_journey_definition() -> &'static LearningPathDefinition {
@@ -554,7 +554,7 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
     JOURNEY.get_or_init(|| LearningPathDefinition {
         id: STAGE_JOURNEY_ID,
         title: "Zero to Hero",
-        description: "Start from a quarter-note pulse and play through stages 0–3: subdivisions, rests and feet, then a steady backbeat.",
+        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, then displacement and dynamics.",
         view: crate::stage_programme::stage_programme_pool_view(),
         stages: vec![
             LearningStageDefinition {
@@ -583,6 +583,13 @@ pub fn stage_journey_definition() -> &'static LearningPathDefinition {
                 title: "Backbeat",
                 selector: StageSelector::Take(None),
                 focus_skill: Some(SkillTag::Groove),
+                focus_exception: None,
+            },
+            LearningStageDefinition {
+                id: "displacement-and-dynamics",
+                title: "Displacement and dynamics",
+                selector: StageSelector::Take(None),
+                focus_skill: Some(SkillTag::Syncopation),
                 focus_exception: None,
             },
         ],
@@ -2179,10 +2186,10 @@ mod tests {
         let entries = view_entries(&view);
         // 43 two-limb entries, the two L03 three-limb systems (#575), the
         // two G01 kick-variation bridge entries, the two G02 kick-phrase
-        // studies (#576, #577), the two G03 ghost-note groove studies (#578)
-        // and the four G04/G05 fill, phrase and contrasting-feel grooves
-        // (#480).
-        assert_eq!(entries.len(), 55);
+        // studies (#576, #577), the two G03 ghost-note groove studies (#578),
+        // the four G04/G05 fill, phrase and contrasting-feel grooves (#480)
+        // and the three Z04a soft-stroke/kit-transfer studies (#720).
+        assert_eq!(entries.len(), 58);
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)

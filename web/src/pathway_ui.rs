@@ -78,7 +78,10 @@ pub(super) fn load_bundled_path_step(
 /// the learning-paths modal after the modal has rendered, without scrolling
 /// the page behind the modal. The modal itself is the single scroll region
 /// (issue 761): no inner list scrolls separately, so only the modal's own
-/// scroll position moves, mirroring `scrollIntoView(nearest)`.
+/// scroll position moves, mirroring `scrollIntoView(nearest)` — except that
+/// a section taller than the modal top-aligns, because bottom-aligning a
+/// full stage would hide its header, status and first steps behind the
+/// section's own tail.
 fn scroll_modal_element_into_view(element_id: &str) {
     let element_id = element_id.to_string();
     let callback = Closure::once_into_js(move || {
@@ -99,12 +102,19 @@ fn scroll_modal_element_into_view(element_id: &str) {
         };
         let modal_rect = modal.get_bounding_client_rect();
         let element_rect = element.get_bounding_client_rect();
-        let top = element_rect.top() - modal_rect.top() + modal.scroll_top() as f64;
+        let scroll_top = modal.scroll_top() as f64;
+        let viewport_height = modal.client_height() as f64;
+        let top = element_rect.top() - modal_rect.top() + scroll_top;
         let bottom = top + element_rect.height();
-        if top < modal.scroll_top() as f64 {
+        // A section taller than the modal (a whole stage) can never fit
+        // inside the viewport: bottom-aligning it would scroll past its
+        // header, status and first steps to its tail. Top-align such
+        // sections instead (issue 761); small elements keep nearest-style
+        // alignment.
+        if element_rect.height() > viewport_height || top < scroll_top {
             modal.set_scroll_top((top - 8.0).max(0.0).round() as i32);
-        } else if bottom > modal.scroll_top() as f64 + modal.client_height() as f64 {
-            modal.set_scroll_top((bottom - modal.client_height() as f64).round() as i32);
+        } else if bottom > scroll_top + viewport_height {
+            modal.set_scroll_top((bottom - viewport_height).round() as i32);
         }
     });
     if let Some(window) = web_sys::window() {
@@ -117,10 +127,78 @@ fn scroll_learning_path_step_into_view(position: usize) {
     scroll_modal_element_into_view(&format!("learning-path-step-{position}"));
 }
 
-/// Brings a focused stage section into view inside the modal after it has
-/// rendered, without scrolling the page behind.
+/// Brings a stage section into view inside the modal after it has rendered,
+/// without scrolling the page behind. The modal is the single scroll region
+/// (issue 761), so the section itself never scrolls separately. When the
+/// recommendation block, the section's header and its first steps fit in one
+/// viewport, the modal aligns to the recommendation so the learner sees both
+/// what to play next and where they are at a glance; a section too tall to
+/// share the viewport with the recommendation falls back to the shared
+/// helper, which top-aligns it rather than hiding its header behind its own
+/// tail.
 fn scroll_stage_map_stage_into_view(stage: u8) {
-    scroll_modal_element_into_view(&format!("stage-map-stage-{stage}"));
+    let element_id = format!("stage-map-stage-{stage}");
+    let callback = Closure::once_into_js(move || {
+        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+            return;
+        };
+        let Some(modal) = document
+            .get_element_by_id("learning-paths-dialog")
+            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let Some(element) = document
+            .get_element_by_id(&element_id)
+            .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
+        else {
+            return;
+        };
+        let context = modal
+            .query_selector(".stage-map-recommendation")
+            .ok()
+            .flatten()
+            .zip(element.query_selector(".stage-map-step").ok().flatten());
+        let Some((recommendation, first_step)) = context else {
+            // No recommendation or steps to line up: plain element scroll.
+            scroll_modal_element_into_view(&element_id);
+            return;
+        };
+        let modal_rect = modal.get_bounding_client_rect();
+        let scroll_top = modal.scroll_top() as f64;
+        let client_height = modal.client_height() as f64;
+        let to_content_top = |rect: &web_sys::DomRect| rect.top() - modal_rect.top() + scroll_top;
+        let recommendation_rect = recommendation.get_bounding_client_rect();
+        let recommendation_top = to_content_top(&recommendation_rect);
+        let recommendation_bottom = recommendation_top + recommendation_rect.height();
+        let stage_top = to_content_top(&element.get_bounding_client_rect());
+        let first_step_rect = first_step.get_bounding_client_rect();
+        let first_step_bottom = to_content_top(&first_step_rect) + first_step_rect.height();
+        // The recommendation, the stage header and the first steps are
+        // already on screen together: leave the modal where it is.
+        if recommendation_top >= scroll_top
+            && recommendation_bottom <= scroll_top + client_height
+            && stage_top >= scroll_top
+            && first_step_bottom <= scroll_top + client_height
+        {
+            return;
+        }
+        // Aligning the recommendation to the top of the viewport keeps the
+        // stage's header and first steps visible below it: scroll there so
+        // "what to play next" and "where you are" stay on screen together.
+        let recommendation_scroll = (recommendation_top - 8.0).max(0.0).round() as i32;
+        if first_step_bottom <= recommendation_scroll as f64 + client_height {
+            modal.set_scroll_top(recommendation_scroll);
+            return;
+        }
+        // The section is too tall to share the viewport with the
+        // recommendation: use the shared element scroll, which top-aligns
+        // taller-than-viewport sections.
+        scroll_modal_element_into_view(&element_id);
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = window.request_animation_frame(callback.unchecked_ref());
+    }
 }
 
 /// Installs the roadmap's two watchers: bring the next recommended step (or
@@ -764,7 +842,7 @@ fn stage_map_detail(
                           // status, role, launch); the supporting detail is
                           // an explicit on-demand disclosure.
                           <details class="stage-map-step-details">
-                            <summary>"Details"</summary>
+                            <summary aria-label=format!("Details for {title}")>"Details"</summary>
                             {outcome_text.map(|text| view! { <p class="stage-map-step-outcome">{text}</p> })}
                             {objective.map(|text| view! { <p class="stage-map-step-note">{text}</p> })}
                             {changed.map(|text| view! { <p class="stage-map-step-note">{text}</p> })}

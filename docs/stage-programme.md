@@ -17,7 +17,7 @@ progress ledger or scoring engine.
   never inferred from limb identity or sight-reading.
 - Prerequisites: ordered canonical learner prerequisites from metadata and the
   authoring profile learner prerequisite.
-- Published prefix: stages 0–3 are playable; stages 4–10 remain in the
+- Published prefix: stages 0–4 are playable; stages 5–10 remain in the
   definition as fixture-only future stages and stay out of navigation.
 
 Validation rejects wrong versions, duplicate stage/occurrence keys, non-contiguous
@@ -50,7 +50,7 @@ reaches them.
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 15 passed. Five focused-path golden fingerprints and history
+Expected: 15 passed (includes Z04a stage 4 golden order and flow coverage). Five focused-path golden fingerprints and history
 compatibility, all seven skill tags, equipment filtering, validation failures,
 malformed mapping rows, placement fallback and direct-launch override are
 covered.
