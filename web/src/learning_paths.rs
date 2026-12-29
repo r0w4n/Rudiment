@@ -691,13 +691,17 @@ fn view_entries_in(
 ) -> Vec<&'static BuiltinRudiment> {
     let mut entries: Vec<&'static BuiltinRudiment> = catalogue
         .iter()
-        .filter(|entry| view.selection.matches(entry, &view.curated_order))
+        .filter(|entry| {
+            !crate::catalogue::is_assessment_only(entry)
+                && view.selection.matches(entry, &view.curated_order)
+        })
         .collect();
 
     // Pins are explicit inclusions: they may add an entry the rule did not
     // select, but a later exclusion still removes it.
     for pin in &view.pins {
         if let Some(entry) = catalogue_entry_in(catalogue, pin.exercise_id)
+            && !crate::catalogue::is_assessment_only(entry)
             && !entries.iter().any(|candidate| candidate.id == entry.id)
         {
             entries.push(entry);
@@ -2235,8 +2239,14 @@ mod tests {
         // studies (#723), the four Z04e feel/orchestration studies (#724)
         // the three Z05a compound-meter studies (#725), the four Z05b swing
         // ride studies (#726), the four Z05c comping studies (#727) and the
-        // three Z05d integrated performances (#728).
-        assert_eq!(entries.len(), 84);
+        // three Z05d integrated performances (#728). Assessment-only probes
+        // are excluded from the teaching pool.
+        assert_eq!(entries.len(), 83);
+        assert!(
+            entries
+                .iter()
+                .all(|entry| !entry.id.ends_with("_assessment"))
+        );
         let scores: Vec<u8> = entries
             .iter()
             .map(|entry| composite_key(entry, SkillTag::LimbIndependence).1)
@@ -2513,6 +2523,7 @@ mod tests {
             builtin_catalogue()
                 .iter()
                 .filter(|entry| entry.pas_number.is_none())
+                .filter(|entry| !crate::catalogue::is_assessment_only(entry))
                 .count()
         );
     }

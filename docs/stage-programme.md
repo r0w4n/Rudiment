@@ -50,6 +50,9 @@ reaches them.
   launch/override never fabricates an attempt or completion.
 - Read-only assessment/Coach evidence can be supplied for later placement; its
   absence falls back to saved history and its presence never writes progress.
+- Four matched assessment probes (#729) are held out from ordinary routes,
+  primary denominators, focused paths and normal browsing; prior probe results
+  are preserved as exposure only (`Unseen`, `Known` or `Uncertain`).
 - Remount/resume recomputes deterministically from shared history, including
   records originally earned through the five focused paths.
 
@@ -59,7 +62,7 @@ reaches them.
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 18 passed (includes Z04a stage 4, Z04b stage 5, Z04d stage 6, Z04e stage 7, Z05b stage 8 golden order and outcome gate, Z05c stage 9 comping returns, equipment alternative, missing-outcome reason, bypass and shared history, and Z05d stage 10 full-route, interrupted-history, focused-path, incomplete-gear, bypass and honest end-state cover). Five focused-path golden fingerprints and history
+Expected: 19 passed (includes Z04a stage 4, Z04b stage 5, Z04d stage 6, Z04e stage 7, Z05b stage 8 golden order and outcome gate, Z05c stage 9 comping returns, equipment alternative, missing-outcome reason, bypass and shared history, and Z05d stage 10 full-route, interrupted-history, focused-path, incomplete-gear, bypass and honest end-state cover). Five focused-path golden fingerprints and history
 compatibility, all seven skill tags, equipment filtering, validation failures,
 malformed mapping rows, placement fallback and direct-launch override are
 covered.

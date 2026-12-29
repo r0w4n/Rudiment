@@ -4024,6 +4024,81 @@ mod tests {
     }
 
     #[test]
+    fn matched_assessment_probes_are_held_out_and_never_earn_stage_progress() {
+        // Z06a (#729): the assessment-only form bank is reserved for optional
+        // placement/Coach evidence. It never enters ordinary routes, primary
+        // outcome evidence or earned stage completion; saved history stays
+        // preserved as exposure only.
+        let definition = stage_programme();
+        let probes = [
+            "s01_pulse_omission_assessment",
+            "g03_backbeat_ghost_control_assessment",
+            "l04_independent_foot_transfer_assessment",
+            "s04_eighth_displacement_assessment",
+        ];
+        let route = path_steps(crate::learning_paths::STAGE_JOURNEY_ID).unwrap();
+        assert_eq!(route.len(), 128);
+        for probe in probes {
+            assert!(definition.held_out_ids.contains(probe), "{probe} held out");
+            assert!(
+                !route.iter().any(|step| step.exercise_id == probe),
+                "{probe} not on route"
+            );
+            assert!(
+                !published_primary_ids().iter().any(|id| id == probe),
+                "{probe} not primary"
+            );
+            let probe_history = complete_ids(&[probe]);
+            let view = stage_map_view(definition, &probe_history, &ALL_EQUIPMENT);
+            assert!(
+                view.stages
+                    .iter()
+                    .all(|stage| !stage.complete && stage.completed_primary_ids == 0)
+            );
+            assert_eq!(
+                path_progress(crate::learning_paths::STAGE_JOURNEY_ID, &probe_history)
+                    .unwrap()
+                    .completed_steps,
+                0
+            );
+        }
+        // Completed teaching evidence plus probe attempts keeps the same earned
+        // progress and endpoint; exposure does not add or erase learning.
+        let published = published_primary_ids();
+        let mut with_probes: Vec<String> = published.clone();
+        with_probes.extend(probes.iter().map(|probe| probe.to_string()));
+        let base_history = complete_ids(&published.iter().map(String::as_str).collect::<Vec<_>>());
+        let probe_history =
+            complete_ids(&with_probes.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(
+            path_progress(crate::learning_paths::STAGE_JOURNEY_ID, &base_history)
+                .unwrap()
+                .completed_steps,
+            128
+        );
+        assert_eq!(
+            path_progress(crate::learning_paths::STAGE_JOURNEY_ID, &probe_history)
+                .unwrap()
+                .completed_steps,
+            128
+        );
+        let base = recommend_stage(&base_history, &ALL_EQUIPMENT);
+        let with = recommend_stage(&probe_history, &ALL_EQUIPMENT);
+        assert_eq!(with.status, base.status);
+        assert_eq!(with.status, RecommendationStatus::Complete);
+        assert_eq!(
+            with.stages
+                .iter()
+                .map(|stage| stage.completed_primary_ids)
+                .collect::<Vec<_>>(),
+            base.stages
+                .iter()
+                .map(|stage| stage.completed_primary_ids)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
     fn stage10_publishes_full_route_residual_limits_interrupted_history_bypass_incomplete_gear_and_honest_end_text()
      {
         let definition = stage_programme();

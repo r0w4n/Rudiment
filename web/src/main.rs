@@ -106,8 +106,8 @@ use calibration::{
 #[cfg(test)]
 use catalogue::builtin_count;
 use catalogue::{
-    BuiltinRudiment, Difficulty, builtin_catalogue, canonical_library_exercise,
-    library_display_order, parse_difficulty_label,
+    BuiltinRudiment, Difficulty, browsable_builtin_catalogue, browsable_builtin_count,
+    builtin_catalogue, canonical_library_exercise, library_display_order, parse_difficulty_label,
 };
 use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
 #[cfg(test)]

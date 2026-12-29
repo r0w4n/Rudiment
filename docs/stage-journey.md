@@ -48,7 +48,7 @@ Focused Rust tests cover:
 cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
 ```
 
-Expected: 18 passed (Z02 tests plus the Z03a/Z04a/Z04b/Z04d/Z04e/Z05b/Z05c/Z05d golden/flow tests).
+Expected: 19 passed (Z02 tests plus the Z03a/Z04a/Z04b/Z04d/Z04e/Z05b/Z05c/Z05d golden/flow tests).
 
 Stage 4 soft-stroke studies author ghost (45) and tap (80) velocity layers. When live
 velocity evidence or pad calibration is unavailable, dynamics assessment reports
@@ -82,7 +82,7 @@ node --test tests/unit/test-coverage-policy.test.mjs
 
 Expected results in this checkout:
 
-- `stage_programme`: 18 passed (including shared exercise/revisit counting,
+- `stage_programme`: 19 passed (including shared exercise/revisit counting,
   weaker later score, unavailable equipment and optional alternatives,
   direct override with no completion, resume/stale saved pathway recovery,
   malformed mapping rows, and the growing 4-to-11-stage fixture).
