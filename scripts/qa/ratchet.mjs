@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -97,6 +97,8 @@ function measureClippy() {
   return [...diagnostics.values()];
 }
 
+const eslintLimitRules = new Set(['complexity', 'max-lines', 'max-params']);
+
 function measureEslint() {
   const result = execute('npx', ['eslint', '.', '--format', 'json']);
   if (result.status !== 0 && result.status !== 1) {
@@ -111,15 +113,23 @@ function measureEslint() {
     fail('ESLint did not return JSON diagnostics.');
   }
   const violations = [];
+  const otherFindings = [];
   for (const fileResult of results) {
     const file = path.relative(root, fileResult.filePath);
     for (const message of fileResult.messages) {
       const rule = message.ruleId ?? 'fatal';
-      violations.push({
+      const finding = {
         rule,
         text: `${file}:${message.line ?? 0}:${message.column ?? 0}: ${rule}: ${message.message}`,
-      });
+      };
+      if (eslintLimitRules.has(rule)) violations.push(finding);
+      else otherFindings.push(finding);
     }
+  }
+  if (otherFindings.length > 0) {
+    for (const finding of otherFindings.slice(0, 20)) console.error(`  ${finding.text}`);
+    if (otherFindings.length > 20) console.error(`  ... ${otherFindings.length - 20} more finding(s).`);
+    fail('ESLint reported findings outside the eslint-limits rules; other lint findings are always blocking.');
   }
   if (result.status !== 0 && violations.length === 0) fail('ESLint exited with an error but reported no diagnostics.');
   return violations;
@@ -145,16 +155,14 @@ const sourceRoots = ['crates/core/src', 'web/src', 'web/js'];
 const sourcePattern = /\.(rs|js|mjs|mts|ts)$/;
 
 function discoverSourceFiles() {
-  const found = [];
-  const visit = (relative) => {
-    for (const entry of readdirSync(path.join(root, relative), { withFileTypes: true })) {
-      const next = `${relative}/${entry.name}`;
-      if (entry.isDirectory()) visit(next);
-      else if (entry.isFile() && sourcePattern.test(entry.name)) found.push(next);
-    }
-  };
-  for (const sourceRoot of sourceRoots) visit(sourceRoot);
-  return found.sort();
+  const result = execute('git', ['ls-files', '-z', '--', ...sourceRoots]);
+  if (result.status !== 0) {
+    fail(`Could not list tracked source files: ${result.stderr.trim() || 'git ls-files failed'}`);
+  }
+  return result.stdout
+    .split('\0')
+    .filter((file) => file && sourcePattern.test(file))
+    .sort();
 }
 
 function countLines(content) {
@@ -172,10 +180,17 @@ function measureFileSize(gate) {
       fail(`Quality ratchet file-size has invalid ceiling ${JSON.stringify(ceiling)} for ${file}.`);
     }
   }
-  const discovered = new Set(discoverSourceFiles());
+  const tracked = discoverSourceFiles();
+  const trackedSet = new Set(tracked);
+  const existing = new Set(tracked.filter((file) => existsSync(path.join(root, file))));
   const violations = [];
-  for (const file of [...discovered].sort()) {
-    if (!Object.hasOwn(ceilings, file)) {
+  for (const file of tracked) {
+    if (!existing.has(file)) {
+      violations.push({
+        rule: 'missing',
+        text: `${file}: tracked source file not found in the working tree`,
+      });
+    } else if (!Object.hasOwn(ceilings, file)) {
       violations.push({
         rule: 'unlisted',
         text: `${file}: missing from file-size ceilings; add its current line count`,
@@ -183,11 +198,13 @@ function measureFileSize(gate) {
     }
   }
   for (const file of Object.keys(ceilings).sort()) {
-    if (!discovered.has(file)) {
-      violations.push({
-        rule: 'missing',
-        text: `${file}: listed in file-size ceilings but not found; remove the stale entry`,
-      });
+    if (!existing.has(file)) {
+      if (!trackedSet.has(file)) {
+        violations.push({
+          rule: 'missing',
+          text: `${file}: listed in file-size ceilings but not tracked; remove the stale entry`,
+        });
+      }
       continue;
     }
     const content = readFileSync(path.join(root, file), 'utf8');

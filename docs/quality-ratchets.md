@@ -20,15 +20,16 @@ suppressions or lowering the baseline is follow-up work.
 ## ESLint complexity and size limits
 
 `eslint.config.mjs` sets `complexity`, `max-lines` and `max-params` at ceilings the
-current source passes. They are warnings so the legacy lint command can report
-them, and the `eslint-limits` ratchet compares the full ESLint finding count with
-its baseline. New limit findings fail; lowering a ceiling is allowed only once the
-affected file passes at the lower value.
+current source passes. They are warnings, and the `eslint-limits` ratchet counts
+findings for the `complexity`, `max-lines` and `max-params` rules against its
+baseline. New limit findings fail; lowering a ceiling is allowed only once the
+affected file passes at the lower value. Any other ESLint finding, such as a
+`no-unused-vars` error, is always blocking.
 
-The source `web/js/bridge.js` is linted. The generated `web/public/bridge.js`
-bundle is excluded with the rest of `web/public/**`: `npm run bundle` builds it
-from the linted source and bundles pinned third-party libraries, so linting it
-reports findings in dependency code rather than project code.
+The source `web/js/bridge.js` is linted. Only the generated
+`web/public/bridge.js` bundle is excluded: `npm run bundle` builds it from the
+linted source and bundles pinned third-party libraries, so linting it reports
+findings in dependency code rather than project code.
 
 ## TypeScript
 
@@ -41,15 +42,20 @@ complete diagnostic list.
 ## File-size ceilings
 
 `scripts/qa/ratchets.json` records an exact line ceiling for every tracked source
-file under `crates/core/src`, `web/src` and `web/js`. The `file-size` ratchet runs
-in `qa:quick`, `qa:pre-push` and `qa:full`, so CI blocks any line added above a
-ceiling. Existing files start at their current size, so the baseline is zero
-violations.
+file under `crates/core/src`, `web/src` and `web/js`, using the file list from
+`git ls-files`. The `file-size` ratchet runs in `qa:quick`, `qa:pre-push` and
+`qa:full`, so CI blocks any line added above a ceiling. Existing files start at
+their current size, so the baseline is zero violations.
 
 Process for changing a ceiling:
 
 - When splitting or refactoring a module, lower its ceiling in the same change to
-  the new line count. Never raise a ceiling.
+  the new line count.
+- Do not raise a ceiling for your own new lines.
+- When a change integrated from main grows a file or adds a source file, update
+  the ceiling or add the entry in the same integration change, so the baseline
+  matches main.
 - When deleting a file, remove its ceiling entry.
 - When adding a source file, add its current line count to the ceilings map; the
-  ratchet reports unlisted source files.
+  ratchet reports unlisted tracked source files and stale entries for files that
+  are no longer tracked.
