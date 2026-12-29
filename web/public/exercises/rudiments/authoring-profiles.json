@@ -73958,6 +73958,7 @@
             "denominator": 2
           },
           "line": "system",
+          "note": 42,
           "reason": "Hat rests on beat 3 of bar 12 while the tom fill and snare fill replace the straight hat groove."
         },
         {
@@ -73967,6 +73968,7 @@
             "denominator": 2
           },
           "line": "system",
+          "note": 42,
           "reason": "Hat rests on beat 3 of bar 12 while the tom fill and snare fill replace the straight hat groove."
         },
         {
@@ -73976,6 +73978,7 @@
             "denominator": 2
           },
           "line": "system",
+          "note": 42,
           "reason": "Hat rests on beat 4 of bar 12 while the tom fill and snare fill replace the straight hat groove."
         },
         {
@@ -73985,6 +73988,7 @@
             "denominator": 2
           },
           "line": "system",
+          "note": 42,
           "reason": "Hat rests on beat 4 of bar 12 while the tom fill and snare fill replace the straight hat groove."
         }
       ],

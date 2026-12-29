@@ -195,6 +195,22 @@ export async function setLatencyOffset(page: Page, value: string) {
   }, value);
 }
 
+// Issue 761: nothing inside the learning-paths dialog may scroll separately;
+// the modal itself is the only scroll region.
+export async function expectSingleScrollRegion(page: Page) {
+  const nested = await page.evaluate(() => {
+    const dialog = document.getElementById('learning-paths-dialog');
+    if (!dialog) return null;
+    return Array.from(dialog.querySelectorAll<HTMLElement>('*'))
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        return (['overflowX', 'overflowY'] as const).some((axis) => style[axis] === 'auto' || style[axis] === 'scroll');
+      })
+      .map((element) => element.id || element.className || element.tagName);
+  });
+  baseExpect(nested).toEqual([]);
+}
+
 // Advanced playhead diagnostics are collapsed by default each time Settings
 // opens (issue 297), so tests that toggle them must expand the disclosure.
 export async function expandDiagnostics(page: Page) {

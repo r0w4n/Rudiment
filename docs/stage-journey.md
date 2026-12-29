@@ -1,10 +1,10 @@
 # Zero to Hero published stages (Z03a, #718; stages 4+ published incrementally)
 
-The existing Learning Paths overview now shows a **Zero to Hero** card after
-the five focused paths. Its Continue button opens the published route through
-the same roadmap dialog, library loader, result context, automatic advancement
-and persisted active-pathway settings as the focused paths. The five focused
-paths in `learning_paths()` are unchanged.
+The existing Learning Paths overview now shows a **Zero to Hero** card first,
+ahead of the five focused paths (#761). Its Continue button opens the published
+route through the same roadmap dialog, library loader, result context,
+automatic advancement and persisted active-pathway settings as the focused
+paths. The five focused paths in `learning_paths()` are unchanged.
 
 ## Published route
 
@@ -93,3 +93,57 @@ Expected results in this checkout:
   direct start without completion, stale saved position recovery, and return
   from results to the intended stage).
 - Coverage policy test: 4 passed.
+
+## First in the list, one scroll region, on-demand detail (#761)
+
+Owner play-test feedback: the stage-map page tried to do too much at once.
+The presentation now follows the other pathways' simpler format:
+
+- **Ordering.** The Zero to Hero card is the first learning path in the
+  overview, ahead of the five focused paths. The five `learning_paths()`
+  definitions stay in their stable order; only the overview rendering
+  (`web/src/pathway_ui.rs`) leads with the journey.
+- **One scroll region.** The modal (`.stats-modal`) is the only scroller.
+  The capped inner regions are gone: `.stage-map-scroll` became the plain
+  `.stage-map-stage-list` container, and `.learning-path-steps` (the focused
+  paths' roadmap) lost its own `max-height`/`overflow` cap. The
+  scroll-into-view effects (`scroll_modal_element_into_view`) move the modal
+  itself, never the page behind it. A stage section taller than the modal
+  top-aligns instead of bottom-aligning, and a stage that fits beside the
+  recommendation aligns to the recommendation so both where you are and what
+  to play next stay visible (review regression for tall stages).
+- **Simple stage sections.** Each stage reads like the other pathways'
+  sections: header (number, title, status), primary progress, then its steps.
+  Step cards stay scannable — title, status, role and the **Start anyway**
+  launch — and the recommendation keeps the next step and its override in
+  plain sight.
+- **Detail on demand.** The why list, the missing-evidence register, named
+  stage outcomes, per-stage skill focus, pool-wide weighted mastery and each
+  step's equipment/advisory notes render behind native `<details>`
+  disclosures, collapsed until asked for. Each step disclosure carries a
+  distinct accessible name (`Details for <step title>`). Stage, evidence,
+  gate and override logic is untouched.
+- **Controls stay reachable.** Because the modal itself scrolls, the modal
+  header and the roadmap detail head stay sticky: Close, Back and Exit remain
+  visible while the modal is scrolled to a recommendation or stage.
+- **Focus trap.** `trapDialogTab` (`web/js/bridge.js`) now counts `summary`
+  toggles among the dialog's focusable elements, so Tab cannot escape past a
+  collapsed disclosure; the spec wraps from the last disclosure to Close and
+  back with Shift+Tab.
+- **Test coverage.** The stage-map spec also covers the short-viewport
+  top-align fallback for tall stages, explicit collapsed-state checks for the
+  stage and pool skill disclosures, and the sticky controls while scrolled.
+
+Focused browser checks (add `tests/e2e/learning-paths.spec.ts` when the
+roadmap scroll behaviour itself changed):
+
+```sh
+npx playwright test tests/e2e/stage-map.spec.ts tests/e2e/learning-paths.spec.ts --project=desktop-chrome
+node --test tests/unit/test-coverage-policy.test.mjs
+```
+
+The stage-map spec covers the ordering, the single-scroll structure (no
+descendant of the dialog carries its own scrollable overflow), the
+collapsed-by-default disclosures with their open affordances, the sticky
+controls, the tall-stage scroll fallback, and the unchanged direct-start,
+override and stage-return flows.
