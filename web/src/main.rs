@@ -1921,6 +1921,11 @@ fn App() -> impl IntoView {
         diagnosis_dismissed: diagnosis_dismissed_key.get(),
     });
 
+    // Issue 784: the startup settings read can settle after the player has
+    // already changed a control. This pre-hydration snapshot lets the restore
+    // merge saved values into untouched fields only.
+    let hydration_baseline = snapshot_settings();
+
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
         Rc::new(move || {
@@ -6455,6 +6460,10 @@ fn App() -> impl IntoView {
         profile_registry_ready.set(true);
     });
     let drain_for_saved_settings = drain_slot.clone();
+    // Issue 784: after the merge, persist the settled workspace once, so an
+    // explicit edit that the late restore correctly kept is not left only
+    // in memory (its own early save was gated until hydration finished).
+    let save_after_settings_load = save_current_settings.clone();
     spawn_local(async move {
         match JsFuture::from(load_settings()).await {
             Ok(value) => {
@@ -6481,6 +6490,17 @@ fn App() -> impl IntoView {
                     return;
                 }
                 let saved = recovered.settings;
+                let baseline = hydration_baseline;
+                // A saved field may only be applied while its workspace value
+                // still equals the pre-hydration value (issue 784).
+                macro_rules! untouched {
+                    ($signal:expr, $field:ident) => {
+                        baseline
+                            .$field
+                            .as_ref()
+                            .is_none_or(|previous| previous == &$signal)
+                    };
+                }
                 let has_explicit_learning_path = saved.has_explicit_learning_path();
                 if !recovered.rejected.is_empty() {
                     settings_error.set(Some(format!(
@@ -6488,71 +6508,125 @@ fn App() -> impl IntoView {
                         recovered.rejected.join(", ")
                     )));
                 }
-                if let Some(v) = saved.mode {
+                if let Some(v) = saved
+                    .mode
+                    .filter(|_| untouched!(app_mode.get_untracked(), mode))
+                {
                     app_mode.set(v);
                 }
-                if let Some(v) = saved.bpm.filter(|v| v.is_finite()) {
+                if let Some(v) = saved
+                    .bpm
+                    .filter(|_| untouched!(bpm.get_untracked(), bpm))
+                    .filter(|v| v.is_finite())
+                {
                     bpm.set(Tempo::clamped(v).bpm().round());
                 }
-                if let Some(v) = saved.count_in_bars {
+                if let Some(v) = saved
+                    .count_in_bars
+                    .filter(|_| untouched!(count_in.get_untracked(), count_in_bars))
+                {
                     count_in.set(CountIn::from_stored(v).stored());
                 }
-                if let Some(v) = saved.subdivision {
+                if let Some(v) = saved
+                    .subdivision
+                    .filter(|_| untouched!(subdivision.get_untracked(), subdivision))
+                {
                     subdivision.set(Subdivision::from_stored(v).steps());
                 }
-                if let Some(v) = saved.timbre {
+                if let Some(v) = saved
+                    .timbre
+                    .filter(|_| untouched!(timbre.get_untracked(), timbre))
+                {
                     timbre.set(v);
                 }
-                if let Some(v) = saved.metronome {
+                if let Some(v) = saved
+                    .metronome
+                    .filter(|_| untouched!(metronome.get_untracked(), metronome))
+                {
                     metronome.set(v);
                 }
-                if let Some(v) = saved.auto_show_statistics {
+                if let Some(v) = saved.auto_show_statistics.filter(|_| {
+                    untouched!(auto_show_statistics.get_untracked(), auto_show_statistics)
+                }) {
                     auto_show_statistics.set(v);
                 }
-                if let Some(v) = saved.auto_reset_on_miss {
+                if let Some(v) = saved
+                    .auto_reset_on_miss
+                    .filter(|_| untouched!(auto_reset_on_miss.get_untracked(), auto_reset_on_miss))
+                {
                     auto_reset_on_miss.set(v);
                 }
-                if let Some(v) = saved.click_volume {
+                if let Some(v) = saved
+                    .click_volume
+                    .filter(|_| untouched!(click_volume.get_untracked(), click_volume))
+                {
                     click_volume.set(v);
                 }
-                if let Some(v) = saved.click_mix {
+                if let Some(v) = saved
+                    .click_mix
+                    .filter(|_| untouched!(click_mix.get_untracked(), click_mix))
+                {
                     let mix = v.clamped();
                     click_mix.set(mix);
                     apply_click_mix(mix);
                 }
-                if let Some(v) = saved.beat_pattern {
+                if let Some(v) = saved
+                    .beat_pattern
+                    .filter(|_| untouched!(beat_pattern.get_untracked(), beat_pattern))
+                {
                     beat_pattern.set(v.clone());
                     set_beat_pattern(&v.codes());
                 }
-                if let Some(v) = saved.gap {
+                if let Some(v) = saved
+                    .gap
+                    .filter(|_| untouched!(gap_cycle.get_untracked(), gap))
+                {
                     // The cycle is launch-frozen, so restoring the signal is
                     // enough; the next start picks it up like the count-in.
                     gap_cycle.set(v.clamped());
                 }
-                if let Some(v) = saved.snare_volume {
+                if let Some(v) = saved
+                    .snare_volume
+                    .filter(|_| untouched!(snare_volume.get_untracked(), snare_volume))
+                {
                     snare_volume.set(v);
                 }
-                if let Some(v) = saved.snare_muted {
+                if let Some(v) = saved
+                    .snare_muted
+                    .filter(|_| untouched!(snare_muted.get_untracked(), snare_muted))
+                {
                     snare_muted.set(v);
                 }
                 if matches!(
                     saved.snare_reference_mode.as_deref(),
                     Some("hits" | "notes")
-                ) {
+                ) && untouched!(snare_reference_mode.get_untracked(), snare_reference_mode)
+                {
                     snare_reference_mode.set(saved.snare_reference_mode.unwrap());
                 }
-                if let Some(v) = saved.loops {
+                if let Some(v) = saved
+                    .loops
+                    .filter(|_| untouched!(loops.get_untracked(), loops))
+                {
                     loops.set(v);
                 }
-                if let Some(v) = saved.repeat_bar_until_good {
+                if let Some(v) = saved.repeat_bar_until_good.filter(|_| {
+                    untouched!(repeat_bar_until_good.get_untracked(), repeat_bar_until_good)
+                }) {
                     repeat_bar_until_good.set(v);
                 }
-                if let Some(v) = saved.repeat_tolerance {
+                if let Some(v) = saved
+                    .repeat_tolerance
+                    .filter(|_| untouched!(repeat_tolerance.get_untracked(), repeat_tolerance))
+                {
                     repeat_tolerance.set(v);
                 }
                 // A legacy saved "adaptiveEnabled" toggle is intentionally
                 // ignored: session mode is chosen at start, not restored.
-                if let Some(v) = saved.adaptive {
+                if let Some(v) = saved
+                    .adaptive
+                    .filter(|_| untouched!(adaptive_settings.get_untracked(), adaptive))
+                {
                     adaptive_settings.set(v);
                 }
                 if has_explicit_learning_path
@@ -6566,7 +6640,10 @@ fn App() -> impl IntoView {
                 if let Some(v) = learning_paths::restore_active_pathway(saved.active_pathway) {
                     active_pathway.set(Some(v));
                 }
-                if let Some(mut bars) = saved.selected_bars {
+                if let Some(mut bars) = saved
+                    .selected_bars
+                    .filter(|_| untouched!(selected_bars.get_untracked(), selected_bars))
+                {
                     bars.sort_unstable();
                     bars.dedup();
                     selected_bars.set(bars);
@@ -6586,13 +6663,22 @@ fn App() -> impl IntoView {
                         ));
                     }
                 }
-                if let Some(v) = saved.latency_ms {
+                if let Some(v) = saved
+                    .latency_ms
+                    .filter(|_| untouched!(latency_ms.get_untracked(), latency_ms))
+                {
                     latency_ms.set(v);
                 }
-                if let Some(v) = saved.on_time_ms {
+                if let Some(v) = saved
+                    .on_time_ms
+                    .filter(|_| untouched!(on_time_ms.get_untracked(), on_time_ms))
+                {
                     on_time_ms.set(v);
                 }
-                if let Some(v) = saved.excellent_ms {
+                if let Some(v) = saved
+                    .excellent_ms
+                    .filter(|_| untouched!(excellent_ms.get_untracked(), excellent_ms))
+                {
                     excellent_ms.set(v);
                 }
                 // Adaptive precision (issue 209): restore the persisted
@@ -6616,13 +6702,21 @@ fn App() -> impl IntoView {
                 if let Some(key) = saved.diagnosis_dismissed {
                     diagnosis_dismissed_key.set(Some(key));
                 }
-                if let Some(v) = saved.snare_note {
+                if let Some(v) = saved
+                    .snare_note
+                    .filter(|_| untouched!(snare_note.get_untracked(), snare_note))
+                {
                     snare_note.set(v);
                 }
-                if let Some(v) = saved.snare_channel {
+                if let Some(v) = saved
+                    .snare_channel
+                    .filter(|_| untouched!(snare_channel.get_untracked(), snare_channel))
+                {
                     snare_channel.set(v);
                 }
-                if let Some(bindings) = saved.midi_bindings.filter(|items| !items.is_empty()) {
+                if let Some(bindings) = saved.midi_bindings.filter(|items| {
+                    !items.is_empty() && untouched!(midi_bindings.get_untracked(), midi_bindings)
+                }) {
                     if midi_bindings.get_untracked() != bindings
                         && coach_run::input_setup_change_invalidates_attempt(&phase.get_untracked())
                     {
@@ -6655,6 +6749,7 @@ fn App() -> impl IntoView {
                 );
                 settings_loaded.set(true);
                 settings_persist.set(true);
+                save_after_settings_load();
             }
             Err(error) => {
                 settings_loaded.set(true);
