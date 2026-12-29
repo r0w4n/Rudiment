@@ -1,8 +1,8 @@
 # Stage 8 compound meter studies (Z05a, #725)
 
-Stage 8 stays unpublished. These three original 6/8 studies are registered in
-the stage map and catalogue so the compound-meter outcome is ready, but the
-swing-repertoire outcome is still missing and the published prefix remains 7.
+These three original 6/8 studies were authored in Z05a (#725) while stage 8
+was unpublished. Z05b (#726) added the swing-ride family and published stage 8
+with both outcomes; see `docs/stage-8-swing-ride.md` for the published state.
 
 | ID                             | Role                      | 6/8 purpose                                                                     |
 | ------------------------------ | ------------------------- | ------------------------------------------------------------------------------- |
@@ -42,10 +42,9 @@ pattern.
 - Skill tags stay below the focused Groove/Limb-independence threshold (20):
   groove 16, reading 15, limb-independence 10, foot-technique 10; no
   syncopation tag.
-- Stage 8 remains `unseen_evidence: true` with missing outcome
-  `swing-repertoire`; the G05 stage-7 shuffle revisit does not supply it.
-- No stage 8 step enters the published route (still 111 steps across stages
-  0-7). No assessment probe was added.
+- In this Z05a slice stage 8 remained `unseen_evidence: true` with missing
+  outcome `swing-repertoire`; Z05b (#726) supplies that outcome and publishes
+  stage 8. No assessment probe was added.
 
 ## Focused check
 
@@ -55,8 +54,10 @@ cargo test -p rudiment-web --locked --test stage_map
 cargo test -p rudiment-web --locked --bin rudiment-web
 ```
 
-Expected: `exercise_compound_phrase` 1 passed; `stage_map` 4 passed; binary
-tests 288 passed, 1 ignored. The focused test reconstructs every 6/8 attack
+Expected at the Z05a slice: `exercise_compound_phrase` 1 passed; `stage_map`
+4 passed; binary tests 288 passed, 1 ignored. After Z05b the binary count is
+289 passed, 1 ignored, after Z05c (#727) it is 290 passed, 1 ignored, and
+after Z05d (#728) it is 291 passed, 1 ignored. The focused test reconstructs every 6/8 attack
 and rest from the brief, checks exact ticks, velocities, limbs, phrase
 boundaries and returns to beat 1, and includes a 4/4 rebar mutation that passes
 under a mistaken 4/4 interpretation but is rejected against the real 6/8

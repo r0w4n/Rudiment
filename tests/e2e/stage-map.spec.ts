@@ -100,7 +100,7 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   await expect(modal.locator('.stage-map-next')).toBeInViewport();
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-  // Available stages only: stages 0-7 are published; future stages and the
+  // Available stages only: stages 0-10 are published; future stages and the
   // held-out assessment/warm-ups are not exposed.
   for (const title of [
     'Stage 0 · Pulse',
@@ -111,10 +111,12 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
     'Stage 5 · Phrases and fills',
     'Stage 6 · Independent systems',
     'Stage 7 · Contrasting feels and orchestration',
+    'Stage 8 · Compound time and swing',
+    'Stage 9 · Comping and coordination',
+    'Stage 10 · Integrated performances',
   ]) {
     await expect(modal.getByRole('heading', { name: title })).toBeVisible();
   }
-  await expect(modal).not.toContainText('Stage 8 ·');
   await expect(modal).not.toContainText('Displacement assessment');
   await expect(modal).not.toContainText('Beginner warm-up');
 
@@ -244,7 +246,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning Paths');
 
   const modal = await openStageMap(page);
-  await expect(modal).toContainText('0 of 111 completed · 0% complete');
+  await expect(modal).toContainText('0 of 128 completed · 0% complete');
   await modal
     .getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true })
     .click();
@@ -255,7 +257,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
   await expect(page.locator('#stage-map-stage-list')).toBeVisible();
-  await expect(modal).toContainText('0 of 111 completed · 0% complete');
+  await expect(modal).toContainText('0 of 128 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
   // Closing and reloading resumes the active journey from the persisted
@@ -402,7 +404,7 @@ test('opening Zero to Hero past stage 0 lands on the tall Stage 1 header, not it
   // open-time scroll target stage 1 — a section taller than the modal.
   await expect(page.locator('#stage-map-stage-0')).toContainText('Complete');
   await expect(modal.locator('.stage-map-recommendation')).toContainText('Singles - eighths');
-  await expect(modal).toContainText('1 of 111 completed');
+  await expect(modal).toContainText('1 of 128 completed');
 
   // Issue 761 regression: the modal must land where the learner sees both
   // which stage they are on and what to play next: the Stage 1 header,

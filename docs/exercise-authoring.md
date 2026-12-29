@@ -331,9 +331,28 @@ Four relationships are kept distinct:
 Assessment-only material is excluded from teaching sequences, prerequisite
 chains and normal next-step recommendations even when it carries qualifying
 tags. `validate_sequence` enforces this for the teaching, prerequisite and
-recommendation sequence kinds. A fixed assessment file is not claimed to stay
-unseen after a learner has been exposed to it; memorisation is not sight-reading
-evidence. This ticket adds no assessment UI and no player tracking.
+recommendation sequence kinds. Assessment-only probes are also excluded from
+focused-path pools and pins, stage primary/outcome denominators and normal
+library browsing; they remain in the versioned manifest for placement, Coach
+evidence and inspection. A fixed assessment file is not claimed to stay unseen
+after a learner has been exposed to it; memorisation is not sight-reading
+evidence. Prior exposure is classified from saved history as `Unseen`
+(untouched), `Known` (matching ID or content hash with a current scoring
+version and score) or `Uncertain` (matching stale/incomplete record, or an
+unidentifiable blank-ID/hash record). Exposure never deletes or replaces saved
+results and never awards earned stage progress.
+
+`crates/core/src/matched_assessment.rs` supplies the reproducible reviewer
+oracle. Equal demand requires exact bar count, meter, grid, tempo, total and
+reading attack counts, offbeat-reading count, declared reading-rest count,
+simultaneous attack-event count, maximum simultaneous limbs, fixed system and
+fixed dimensions, plus the same distinct/minimum/maximum velocity profile and
+the same total difficulty within 10.0. Local clustering (peak attacks per beat,
+peak attacks per bar, bar-density range) may differ by at most 1. The reading
+fingerprint must be novel. S04 uses `compare_bar_regions`: assessment bars 2
+and 4 must match reference bars 1 and 3 relative to the shared parent
+`s03_isolated_offbeat_placement`. See `docs/matched-assessment-probes.md` for
+the current bank and its regression oracle.
 
 ## Deterministic validation
 

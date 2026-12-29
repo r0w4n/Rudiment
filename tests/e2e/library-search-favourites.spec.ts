@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import {
+  ASSESSMENT_EXERCISE_IDS,
   BUILTIN_EXERCISE_COUNT,
   builtinExerciseCount,
   expandLibraryFilters,
@@ -40,7 +41,11 @@ async function seedFavourites(page: import('@playwright/test').Page) {
   // Playwright does not await async init scripts before starting the app.
   // Commit the fixture on a same-origin page with no app scripts first.
   const fixturePath = '/__rudiment-test-storage__';
-  await page.route(`**${fixturePath}`, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }), { times: 1 });
+  await page.route(
+    `**${fixturePath}`,
+    (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+    { times: 1 },
+  );
   await page.goto(fixturePath);
   await page.evaluate(async (favourites) => {
     const response = await fetch('/public/exercises/quarter-note-reference.mid');
@@ -81,9 +86,7 @@ async function openLibrary(page: import('@playwright/test').Page) {
 
 async function selectStartupParadiddle(page: import('@playwright/test').Page) {
   const library = await openLibrary(page);
-  await library.locator('.bundled-entry .library-load')
-    .filter({ hasText: 'Single Paradiddle - startup' })
-    .click();
+  await library.locator('.bundled-entry .library-load').filter({ hasText: 'Single Paradiddle - startup' }).click();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Single Paradiddle - startup');
 }
 
@@ -165,7 +168,9 @@ test('search accepts r/R while focused and Enter dismisses the keyboard without 
   await page.keyboard.type('Roll');
   await expect(search).toHaveValue('Roll');
   await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(15));
-  expect(await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys)).toEqual([]);
+  expect(
+    await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys),
+  ).toEqual([]);
 
   // Enter (or the keyboard's Search/Go action) retains the query and the
   // filtered results, releases input focus so the on-screen keyboard closes,
@@ -175,7 +180,9 @@ test('search accepts r/R while focused and Enter dismisses the keyboard without 
   await expect(search).toHaveValue('Roll');
   await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(15));
   await expect(library).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys)).toEqual([]);
+  expect(
+    await page.evaluate(() => (window as unknown as { __consumedSearchKeys: string[] }).__consumedSearchKeys),
+  ).toEqual([]);
 });
 
 test('built-in entries display PAS rudiments in the manifest learning order', async ({ page }) => {
@@ -185,7 +192,8 @@ test('built-in entries display PAS rudiments in the manifest learning order', as
   const manifest = JSON.parse(await readFile('web/public/exercises/rudiments/manifest.json', 'utf8')) as {
     exercises: Array<{ id: string; title: string; pas_number?: number; pas_learning_order?: number }>;
   };
-  const byTitle = new Map(manifest.exercises.map((entry) => [entry.title, entry]));
+  const browsable = manifest.exercises.filter((entry) => !ASSESSMENT_EXERCISE_IDS.has(entry.id));
+  const byTitle = new Map(browsable.map((entry) => [entry.title, entry]));
   const displayedTitles = await library.locator('.bundled-entry strong').allTextContents();
   expect(displayedTitles).toHaveLength(BUILTIN_EXERCISE_COUNT);
   const displayedIds = displayedTitles.map((title) => byTitle.get(title.trim())?.id);
@@ -194,17 +202,14 @@ test('built-in entries display PAS rudiments in the manifest learning order', as
   // then the PAS block follows the Vic Firth/John Wooton learning sequence
   // recorded in the manifest, then the startup paradiddle and the routines.
   const expected = [
-    ...manifest.exercises.filter(
-      (entry) =>
-        entry.pas_number === undefined &&
-        entry.id !== 'single-paradiddle' &&
-        !entry.id.startsWith('w'),
+    ...browsable.filter(
+      (entry) => entry.pas_number === undefined && entry.id !== 'single-paradiddle' && !entry.id.startsWith('w'),
     ),
-    ...manifest.exercises
+    ...browsable
       .filter((entry) => entry.pas_number !== undefined)
       .sort((left, right) => (left.pas_learning_order ?? 0) - (right.pas_learning_order ?? 0)),
-    ...manifest.exercises.filter((entry) => entry.id === 'single-paradiddle'),
-    ...manifest.exercises.filter((entry) => entry.id.startsWith('w')),
+    ...browsable.filter((entry) => entry.id === 'single-paradiddle'),
+    ...browsable.filter((entry) => entry.id.startsWith('w')),
   ].map((entry) => entry.id);
   expect(displayedIds).toEqual(expected);
 
@@ -213,7 +218,7 @@ test('built-in entries display PAS rudiments in the manifest learning order', as
   await library.getByLabel('Search exercises').fill('roll');
   const filteredTitles = await library.locator('.bundled-entry strong').allTextContents();
   const filteredIds = filteredTitles.map((title) => byTitle.get(title.trim())?.id);
-  const expectedOrder = manifest.exercises
+  const expectedOrder = browsable
     .filter((entry) => (entry.pas_learning_order ?? 0) > 0)
     .sort((left, right) => (left.pas_learning_order ?? 0) - (right.pas_learning_order ?? 0))
     .map((entry) => entry.id)
@@ -262,7 +267,9 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   const library = await openLibrary(page);
   // The unified list holds every built-in plus the seeded import.
   await expect(library.locator('.personal-library-card')).toHaveCount(1);
-  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(BUILTIN_EXERCISE_COUNT + 1, BUILTIN_EXERCISE_COUNT + 1));
+  await expect(library.locator('.library-result-count')).toHaveText(
+    libraryResultCount(BUILTIN_EXERCISE_COUNT + 1, BUILTIN_EXERCISE_COUNT + 1),
+  );
 
   // Seeded built-in favourites render pre-starred.
   const paradiddle = library.locator('.bundled-entry').filter({ hasText: 'Single Paradiddle - startup' }).first();
@@ -290,21 +297,32 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(4, BUILTIN_EXERCISE_COUNT + 1));
 
   // Unstarring inside the favourites view shrinks the list immediately.
-  await library.locator('.bundled-entry').filter({ hasText: 'Singles - quarters' }).locator('.library-favourite').click();
+  await library
+    .locator('.bundled-entry')
+    .filter({ hasText: 'Singles - quarters' })
+    .locator('.library-favourite')
+    .click();
   await expect(library.locator('.bundled-entry')).toHaveCount(2);
   await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(3, BUILTIN_EXERCISE_COUNT + 1));
 
   // Favourites persist across reloads through IndexedDB. The save is an
   // async write per toggle, so wait for it to land before reloading.
-  await expect.poll(() => page.evaluate(() => new Promise<string[]>((resolve, reject) => {
-    const request = indexedDB.open('rudiment');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const get = request.result.transaction('settings').objectStore('settings').get('favourites');
-      get.onerror = () => reject(get.error);
-      get.onsuccess = () => resolve((get.result?.value?.builtin ?? []) as string[]);
-    };
-  }))).toEqual(['single-paradiddle', 'f02_singles_eighths']);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<string[]>((resolve, reject) => {
+            const request = indexedDB.open('rudiment');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const get = request.result.transaction('settings').objectStore('settings').get('favourites');
+              get.onerror = () => reject(get.error);
+              get.onsuccess = () => resolve((get.result?.value?.builtin ?? []) as string[]);
+            };
+          }),
+      ),
+    )
+    .toEqual(['single-paradiddle', 'f02_singles_eighths']);
   await page.reload();
   const reloaded = await openLibrary(page);
   // The favourites-only filter selection persisted in local storage, so the
@@ -314,9 +332,7 @@ test('favourites toggle with aria-pressed, persist after reload and span both ca
   await expect(reloaded.locator('#library-filter-panel')).toBeHidden();
   await expect(reloaded.locator('.bundled-entry')).toHaveCount(2);
   await expect(
-    reloaded
-      .locator('.bundled-entry')
-      .filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) }),
+    reloaded.locator('.bundled-entry').filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) }),
   ).toHaveCount(1);
   await expect(reloaded.locator('.personal-library-card')).toHaveCount(1);
 });
@@ -333,15 +349,22 @@ test('deleting a starred import removes its favourite reference', async ({ page 
   await library.getByLabel('Favourites only').check();
   await expect(library.locator('.personal-library-card')).toHaveCount(0);
   await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(2));
-  await expect.poll(() => page.evaluate(() => new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
-    const request = indexedDB.open('rudiment');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const get = request.result.transaction('settings').objectStore('settings').get('favourites');
-      get.onerror = () => reject(get.error);
-      get.onsuccess = () => resolve(get.result?.value);
-    };
-  }))).toMatchObject({ personal: [] });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
+            const request = indexedDB.open('rudiment');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const get = request.result.transaction('settings').objectStore('settings').get('favourites');
+              get.onerror = () => reject(get.error);
+              get.onsuccess = () => resolve(get.result?.value);
+            };
+          }),
+      ),
+    )
+    .toMatchObject({ personal: [] });
 });
 
 test('cancelling an import deletion keeps the favourite, saved bytes and selection', async ({ page }) => {
@@ -365,15 +388,18 @@ test('cancelling an import deletion keeps the favourite, saved bytes and selecti
   await expect(page.getByRole('alertdialog', { name: 'Delete MIDI file?' })).toHaveCount(0);
   // The favourite is unchanged and the saved import's bytes are still stored.
   await expect(library.locator('.personal-library-card .library-favourite')).toHaveAttribute('aria-pressed', 'true');
-  const savedBytes = await page.evaluate(() => new Promise<number[]>((resolve, reject) => {
-    const request = indexedDB.open('rudiment');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const get = request.result.transaction('imports').objectStore('imports').get('fav-import-1');
-      get.onerror = () => reject(get.error);
-      get.onsuccess = () => resolve(Array.from(get.result?.bytes as number[]));
-    };
-  }));
+  const savedBytes = await page.evaluate(
+    () =>
+      new Promise<number[]>((resolve, reject) => {
+        const request = indexedDB.open('rudiment');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const get = request.result.transaction('imports').objectStore('imports').get('fav-import-1');
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => resolve(Array.from(get.result?.bytes as number[]));
+        };
+      }),
+  );
   const fixtureBytes = Array.from(await readFile('web/public/exercises/quarter-note-reference.mid'));
   expect(savedBytes).toEqual(fixtureBytes);
   // The selected exercise is unchanged by the cancelled deletion.
@@ -385,25 +411,33 @@ test('the library shows no horizontal overflow in iPad portrait and landscape', 
   await page.goto('/');
   let library = await openLibrary(page);
   await expect(library.locator('.bundled-entry').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => ({
-    page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    modal: (() => {
-      const modal = document.querySelector('#midi-library-dialog');
-      return modal ? modal.scrollWidth <= modal.clientWidth + 1 : false;
-    })(),
-  }))).toMatchObject({ page: true, modal: true });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        modal: (() => {
+          const modal = document.querySelector('#midi-library-dialog');
+          return modal ? modal.scrollWidth <= modal.clientWidth + 1 : false;
+        })(),
+      })),
+    )
+    .toMatchObject({ page: true, modal: true });
 
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/');
   library = await openLibrary(page);
   await expect(library.locator('.bundled-entry').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => ({
-    page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-    modal: (() => {
-      const modal = document.querySelector('#midi-library-dialog');
-      return modal ? modal.scrollWidth <= modal.clientWidth + 1 : false;
-    })(),
-  }))).toMatchObject({ page: true, modal: true });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        modal: (() => {
+          const modal = document.querySelector('#midi-library-dialog');
+          return modal ? modal.scrollWidth <= modal.clientWidth + 1 : false;
+        })(),
+      })),
+    )
+    .toMatchObject({ page: true, modal: true });
 });
 
 test('filters start collapsed, expose an active count, persist and clear', async ({ page }) => {
@@ -445,7 +479,9 @@ test('filters start collapsed, expose an active count, persist and clear', async
   // The selection persisted in local storage; after a reload the reopened
   // library is collapsed, still shows the active count and is already
   // filtered.
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters'))).toContain('Technical Exercise');
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters')))
+    .toContain('Technical Exercise');
   await page.reload();
   const reloaded = await openLibrary(page);
   const reloadedToggle = reloaded.getByRole('button', { name: FILTERS_TOGGLE_NAME });
@@ -466,7 +502,9 @@ test('filters start collapsed, expose an active count, persist and clear', async
   await expect.poll(() => page.evaluate(() => localStorage.getItem('rudiment-library-filters'))).toBeNull();
 });
 
-test('filtering keeps working while collapsed and the collapsed layout frees list space on iPad landscape', async ({ page }) => {
+test('filtering keeps working while collapsed and the collapsed layout frees list space on iPad landscape', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/');
   const library = await openLibrary(page);
@@ -498,5 +536,7 @@ test('filtering keeps working while collapsed and the collapsed layout frees lis
   await toggle.click();
   await expect(panel).toBeHidden();
   await expect(toggle).toHaveText('Filters (2)');
-  await expect(library.locator('.library-result-count')).toHaveText(libraryResultCount(builtinExerciseCount({ difficulty: 'Intermediate' })));
+  await expect(library.locator('.library-result-count')).toHaveText(
+    libraryResultCount(builtinExerciseCount({ difficulty: 'Intermediate' })),
+  );
 });
