@@ -29,9 +29,9 @@ use std::sync::OnceLock;
 pub const STAGE_PROGRAMME_KEY: &str = "zero-to-hero-stages";
 /// Version of the stage programme definition.
 pub const STAGE_PROGRAMME_VERSION: u16 = 1;
-/// Contiguous published prefix: stages 0 through 6 are playable now; stages
-/// 7 through 10 remain fixture-only in this release slice.
-pub const STAGE_PROGRAMME_PUBLISHED_PREFIX: u8 = 6;
+/// Contiguous published prefix: stages 0 through 7 are playable now; stages
+/// 8 through 10 remain fixture-only in this release slice.
+pub const STAGE_PROGRAMME_PUBLISHED_PREFIX: u8 = 7;
 /// Stable synthetic path ID for resolved programme steps.
 pub const STAGE_PROGRAMME_PATH_ID: &str = "zero-to-hero-stages";
 
@@ -1918,7 +1918,7 @@ mod tests {
         let definition = stage_programme();
         assert_eq!(definition.version, STAGE_PROGRAMME_VERSION);
         assert_eq!(definition.mapping_schema_version, 1);
-        assert_eq!(definition.published_prefix, 6);
+        assert_eq!(definition.published_prefix, 7);
         let errors = validate_stage_programme(definition, builtin_catalogue());
         assert!(errors.is_empty(), "definition errors: {errors:#?}");
         let view = stage_programme_pool_view();
@@ -2039,8 +2039,8 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].stage_index <= pair[1].stage_index)
         );
-        assert!(first.iter().all(|step| step.stage_index <= 6));
-        assert!(!first.iter().any(|step| step.stage_index > 6));
+        assert!(first.iter().all(|step| step.stage_index <= 7));
+        assert!(!first.iter().any(|step| step.stage_index > 7));
         assert_eq!(first[0].exercise_id, "f01_singles_quarters");
         assert_eq!(
             first[0].occurrence_key.as_deref(),
@@ -2060,7 +2060,7 @@ mod tests {
         assert!(
             !first
                 .iter()
-                .any(|step| step.occurrence_key.as_deref() == Some("stage-7-l03-nested-cycles"))
+                .any(|step| step.occurrence_key.as_deref() == Some("stage-8-g05-swing-transfer"))
         );
         assert!(
             !first
@@ -2072,7 +2072,7 @@ mod tests {
             assert!(step.stage_key.is_some());
             assert_eq!(step.intended_skill, Some(intended_skill_for(entry)));
         }
-        // Future stages 7..10 are present in the definition but not published.
+        // Future stages 8..10 are present in the definition but not published.
         let future: Vec<&OccurrenceDefinition> = definition
             .occurrences
             .iter()
@@ -2279,7 +2279,7 @@ mod tests {
             resolve_stage_programme(&fixture, catalogue)
                 .expect("future fixture stays out of navigation")
                 .iter()
-                .all(|step| step.stage_index <= 6)
+                .all(|step| step.stage_index <= 7)
         );
     }
 
@@ -2648,7 +2648,7 @@ mod tests {
         assert!(
             direct_launch_stage_occurrence(
                 definition,
-                "stage-7-g05_sixteenth_funk_groove",
+                "stage-8-g05-swing-transfer",
                 &history,
                 &ALL_EQUIPMENT,
             )
@@ -2677,7 +2677,7 @@ mod tests {
             .iter()
             .map(|stage| stage.stage)
             .collect::<Vec<_>>();
-        assert_eq!(stages, vec![0, 1, 2, 3, 4, 5, 6]);
+        assert_eq!(stages, vec![0, 1, 2, 3, 4, 5, 6, 7]);
         assert!(
             remount
                 .stages
@@ -2748,7 +2748,8 @@ mod tests {
                 "backbeat",
                 "displacement-and-dynamics",
                 "phrases-and-fills",
-                "independent-systems"
+                "independent-systems",
+                "contrasting-feels"
             ]
         );
         let steps = path_steps(STAGE_JOURNEY_ID).expect("journey resolves");
@@ -2857,6 +2858,13 @@ mod tests {
             "stage-6-w08_advanced_coordination_pyramid",
             "stage-6-l03_three_limb_system_offbeat",
             "stage-6-g04-groove-recovery",
+            "stage-7-g05_sixteenth_funk_groove",
+            "stage-7-g07_closed_to_open_hat",
+            "stage-7-g07_ride_pulse_transfer",
+            "stage-7-g07_displaced_hat_opening",
+            "stage-7-g07_fill_crash_recovery",
+            "stage-7-g05_shuffle_groove_jazz",
+            "stage-7-l03-nested-cycles",
         ];
         assert_eq!(
             steps
@@ -2865,8 +2873,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             expected_keys.to_vec()
         );
-        assert_eq!(steps.len(), 104);
-        assert!(steps.iter().all(|step| step.stage_index <= 6));
+        assert_eq!(steps.len(), 111);
+        assert!(steps.iter().all(|step| step.stage_index <= 7));
         assert!(steps.iter().all(|step| {
             step.stage_key.is_some()
                 && step.occurrence_key.is_some()
@@ -2904,7 +2912,7 @@ mod tests {
             .collect();
         // Objectives and evidence are committed for every published stage and
         // every primary occurrence names an outcome with a statement.
-        for number in 0..=6 {
+        for number in 0..=7 {
             let stage = stage_by_number(definition, number).unwrap();
             assert!(!stage.evidence.is_empty());
             assert!(!stage.observable_outcomes.is_empty());
@@ -3059,7 +3067,7 @@ mod tests {
             .collect();
         assert_eq!(primary_set.len(), published_primary.len());
         let recommendation = recommend_stage(&[], &ALL_EQUIPMENT);
-        assert_eq!(recommendation.stages.len(), 7);
+        assert_eq!(recommendation.stages.len(), 8);
         for stage in &recommendation.stages {
             assert!(!stage.outcomes.is_empty());
             assert!(
@@ -3090,7 +3098,7 @@ mod tests {
                     && occurrence.role == StageOccurrenceRole::Revisit
             })
             .collect();
-        assert_eq!(published_revisits.len(), 5);
+        assert_eq!(published_revisits.len(), 6);
         for revisit in &published_revisits {
             assert!(revisit.outcome_key.is_none());
             assert!(
@@ -3137,11 +3145,11 @@ mod tests {
                 == 37
         );
         // Future stages stay out of navigation.
-        assert!(!steps.iter().any(|step| step.stage_index >= 7));
+        assert!(!steps.iter().any(|step| step.stage_index >= 8));
         assert!(!steps.iter().any(|step| {
             step.occurrence_key
                 .as_deref()
-                .is_some_and(|key| key.starts_with("stage-7-"))
+                .is_some_and(|key| key.starts_with("stage-8-"))
         }));
     }
 
@@ -3340,22 +3348,22 @@ mod tests {
             "f03_singles_triplets"
         );
 
-        // End of the available prefix: all stages 0-6 complete, no next step,
-        // and future stage 7 stays out of navigation.
+        // End of the available prefix: all stages 0-7 complete, no next step,
+        // and future stage 8 stays out of navigation.
         let end = recommend_stage(&all_history, &ALL_EQUIPMENT);
         assert_eq!(end.status, RecommendationStatus::Complete);
         assert!(end.recommendation.is_none());
         assert!(end.stages.iter().all(|stage| stage.complete));
         let end_progress = path_progress(STAGE_JOURNEY_ID, &all_history).unwrap();
         assert_eq!(end_progress.completed_steps, end_progress.total_steps);
-        assert_eq!(end_progress.total_steps, 104);
+        assert_eq!(end_progress.total_steps, 111);
         assert!(path_complete(STAGE_JOURNEY_ID, &all_history));
         assert!(next_recommended_step(STAGE_JOURNEY_ID, &all_history).is_none());
         assert_eq!(
             path_steps(STAGE_JOURNEY_ID)
                 .unwrap()
                 .iter()
-                .filter(|step| step.stage_index > 6)
+                .filter(|step| step.stage_index > 7)
                 .count(),
             0
         );
@@ -3365,14 +3373,14 @@ mod tests {
     fn stage_map_separates_outcomes_from_pool_skills_and_counts_shared_revisits_once() {
         let definition = stage_programme();
         let fresh = stage_map_view(definition, &[], &ALL_EQUIPMENT);
-        assert_eq!(fresh.published_prefix, 6);
+        assert_eq!(fresh.published_prefix, 7);
         assert_eq!(
             fresh
                 .stages
                 .iter()
                 .map(|stage| stage.stage)
                 .collect::<Vec<_>>(),
-            vec![0, 1, 2, 3, 4, 5, 6]
+            vec![0, 1, 2, 3, 4, 5, 6, 7]
         );
         assert_eq!(fresh.stages[0].total_primary_ids, 1);
         assert_eq!(fresh.stages[0].completed_primary_ids, 0);
@@ -3396,7 +3404,7 @@ mod tests {
         // future stage launch leaks into the view.
         for stage in &fresh.stages {
             for step in &stage.steps {
-                assert!(step.step.stage_index <= 6);
+                assert!(step.step.stage_index <= 7);
                 assert!(!step.title.contains("Displacement assessment"));
                 assert_ne!(step.step.exercise_id, "w10_beginner_warmup");
             }
@@ -3452,8 +3460,8 @@ mod tests {
             .map(|stage| stage.total_primary_ids)
             .sum();
         let total_steps: usize = view.stages.iter().map(|stage| stage.steps.len()).sum();
-        assert_eq!(total_primary, 99);
-        assert_eq!(total_steps, 104);
+        assert_eq!(total_primary, 105);
+        assert_eq!(total_steps, 111);
 
         // A weaker later score cannot erase an earlier three-gold completion.
         let mut weaker = complete_ids(&["f01_singles_quarters"]);
@@ -3532,9 +3540,7 @@ mod tests {
         let future_key = definition
             .occurrences
             .iter()
-            .find(|occurrence| {
-                occurrence.stage == 7 && occurrence.role != StageOccurrenceRole::Revisit
-            })
+            .find(|occurrence| occurrence.stage == 8)
             .unwrap()
             .key
             .clone();
@@ -3568,7 +3574,7 @@ mod tests {
             crate::learning_paths::STAGE_JOURNEY_ID.into(),
         ))
         .unwrap();
-        assert_eq!(path_steps(&resumed).unwrap().len(), 104);
+        assert_eq!(path_steps(&resumed).unwrap().len(), 111);
     }
 
     fn growing_stage_fixture(stage_count: u8, published_prefix: u8) -> StageProgrammeDefinition {

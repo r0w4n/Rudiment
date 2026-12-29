@@ -838,7 +838,7 @@ pub enum MusicalProfileError {
         event: String,
         limb: Limb,
     },
-    SilenceContainsReadingOnset {
+    SilenceContainsLineOnset {
         bar: u32,
         offset: QuarterPosition,
     },
@@ -893,9 +893,9 @@ impl fmt::Display for MusicalProfileError {
                 formatter,
                 "{event}: hand instrument assigned foot limb {limb}"
             ),
-            Self::SilenceContainsReadingOnset { bar, offset } => write!(
+            Self::SilenceContainsLineOnset { bar, offset } => write!(
                 formatter,
-                "required silence at bar {bar} offset {offset} contains a reading onset"
+                "required silence at bar {bar} offset {offset} contains an onset on its declared line"
             ),
             Self::CycleDoesNotRepeat {
                 limb,
@@ -1024,24 +1024,20 @@ pub fn reconcile_with_midi(
         }
     }
 
-    let reading_positions: BTreeSet<(u32, QuarterPosition)> = profile
-        .expected_attacks
-        .iter()
-        .filter(|attack| attack.line == LineRole::Reading)
-        .map(|attack| {
-            (
-                attack.event.bar,
-                QuarterPosition::from_beat_offset(attack.event.offset, profile.meter),
-            )
-        })
-        .collect();
     for silence in &profile.expected_silences {
         let position = (
             silence.bar,
             QuarterPosition::from_beat_offset(silence.offset, profile.meter),
         );
-        if silence.line == LineRole::Reading && reading_positions.contains(&position) {
-            errors.push(MusicalProfileError::SilenceContainsReadingOnset {
+        let overlaps = profile.expected_attacks.iter().any(|attack| {
+            attack.line == silence.line
+                && attack.event.bar == silence.bar
+                && QuarterPosition::from_beat_offset(attack.event.offset, profile.meter)
+                    == position.1
+                && silence.note.is_none_or(|note| attack.event.note == note)
+        });
+        if overlaps {
+            errors.push(MusicalProfileError::SilenceContainsLineOnset {
                 bar: silence.bar,
                 offset: position.1,
             });
@@ -1760,6 +1756,7 @@ mod tests {
                 bar: 3,
                 offset: BeatOffset::new(1, 1),
                 line: LineRole::Reading,
+                note: None,
                 reason: "rest".into(),
             }],
             reading_event_selector: EventSelector {
@@ -2142,15 +2139,13 @@ mod tests {
             bar: 1,
             offset: BeatOffset::new(0, 1),
             line: LineRole::Reading,
+            note: None,
             reason: "rest".into(),
         });
         assert!(
             reconcile_with_midi(&profile, &evidence)
                 .iter()
-                .any(|error| matches!(
-                    error,
-                    MusicalProfileError::SilenceContainsReadingOnset { .. }
-                ))
+                .any(|error| matches!(error, MusicalProfileError::SilenceContainsLineOnset { .. }))
         );
     }
 
