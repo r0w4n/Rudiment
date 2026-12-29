@@ -87,7 +87,7 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   await page.keyboard.press('Enter');
   await expect(page.locator('#stage-map-scroll')).toBeVisible();
 
-  // Available stages only: stages 0-5 are published; future stages and the
+  // Available stages only: stages 0-6 are published; future stages and the
   // held-out assessment/warm-ups are not exposed.
   for (const title of [
     'Stage 0 · Pulse',
@@ -95,10 +95,12 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
     'Stage 2 · Rests and feet',
     'Stage 3 · Backbeat',
     'Stage 4 · Displacement and dynamics',
+    'Stage 5 · Phrases and fills',
+    'Stage 6 · Independent systems',
   ]) {
     await expect(modal.getByRole('heading', { name: title })).toBeVisible();
   }
-  await expect(modal).not.toContainText('Stage 6 ·');
+  await expect(modal).not.toContainText('Stage 7 ·');
   await expect(modal).not.toContainText('Displacement assessment');
   await expect(modal).not.toContainText('Beginner warm-up');
 
@@ -184,7 +186,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning Paths');
 
   const modal = await openStageMap(page);
-  await expect(modal).toContainText('0 of 94 completed · 0% complete');
+  await expect(modal).toContainText('0 of 104 completed · 0% complete');
   await modal
     .getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true })
     .click();
@@ -195,7 +197,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
   await expect(page.locator('#stage-map-scroll')).toBeVisible();
-  await expect(modal).toContainText('0 of 94 completed · 0% complete');
+  await expect(modal).toContainText('0 of 104 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
   // Closing and reloading resumes the active journey from the persisted

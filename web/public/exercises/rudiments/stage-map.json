@@ -310,8 +310,15 @@
         }
       ],
       "focus_skill_tags": ["limb-independence", "reading", "foot-technique"],
-      "first_teaching_ids": ["w06_beginner_coordination_pyramid", "l03_three_limb_system"],
+      "first_teaching_ids": [
+        "w06_beginner_coordination_pyramid",
+        "l03_three_limb_system",
+        "l04_reading_foot_transfer",
+        "l04_pedal_foot_independence"
+      ],
       "consolidation_application_ids": [
+        "l04_changed_cycle_reading",
+        "l04_phrase_pedal_consolidation",
         "w07_full_coordination_pyramid",
         "w08_advanced_coordination_pyramid",
         "l03_three_limb_system_offbeat"
@@ -1048,33 +1055,6 @@
       "reason": "Primary consolidation application for stage 1 outcome subdivision-transition."
     },
     {
-      "id": "w06_beginner_coordination_pyramid",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "first_teaching",
-      "outcome_key": "system-coordination-pyramid",
-      "family": "routines",
-      "reason": "Primary first teaching for stage 6 outcome system-coordination-pyramid."
-    },
-    {
-      "id": "w07_full_coordination_pyramid",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "consolidation_application",
-      "outcome_key": "system-coordination-pyramid",
-      "family": "routines",
-      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
-    },
-    {
-      "id": "w08_advanced_coordination_pyramid",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "consolidation_application",
-      "outcome_key": "system-coordination-pyramid",
-      "family": "routines",
-      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
-    },
-    {
       "id": "w09_singles_to_doubles",
       "disposition": "primary",
       "stage": 1,
@@ -1255,24 +1235,6 @@
       "reason": "Primary consolidation application for stage 2 outcome limb-reading-system."
     },
     {
-      "id": "l03_three_limb_system",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "first_teaching",
-      "outcome_key": "system-three-limb-nested-cycles",
-      "family": "three-limb-system",
-      "reason": "Primary first teaching for stage 6 outcome system-three-limb-nested-cycles."
-    },
-    {
-      "id": "l03_three_limb_system_offbeat",
-      "disposition": "primary",
-      "stage": 6,
-      "role": "consolidation_application",
-      "outcome_key": "system-three-limb-nested-cycles",
-      "family": "three-limb-system",
-      "reason": "Primary consolidation application for stage 6 outcome system-three-limb-nested-cycles."
-    },
-    {
       "id": "g03_ghost_groove_1and",
       "disposition": "primary",
       "stage": 3,
@@ -1345,6 +1307,87 @@
       "reason": "Primary consolidation application for stage 5 outcome phrase-two-bar-resolution."
     },
     {
+      "id": "w06_beginner_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary first teaching for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "l03_three_limb_system",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "three-limb-system",
+      "reason": "Primary first teaching for stage 6 outcome system-three-limb-nested-cycles."
+    },
+    {
+      "id": "l04_reading_foot_transfer",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "independent-foot-systems",
+      "reason": "Transfers the known L03 reading line to the right foot under a stable hand system as preparation for independent foot decisions."
+    },
+    {
+      "id": "l04_pedal_foot_independence",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "first_teaching",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "independent-foot-systems",
+      "reason": "Introduces left-foot pedal-only events and simultaneous foot attacks while both hands stay fixed."
+    },
+    {
+      "id": "l04_changed_cycle_reading",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "independent-foot-systems",
+      "reason": "Applies the L03 reading line over a changed kick and offbeat hat cycle with attacks away from the kick."
+    },
+    {
+      "id": "l04_phrase_pedal_consolidation",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "independent-foot-systems",
+      "reason": "Consolidates independent RF/LF decisions over an eight-bar changed phrase with new omissions and pedal placement."
+    },
+    {
+      "id": "w07_full_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "w08_advanced_coordination_pyramid",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-coordination-pyramid",
+      "family": "routines",
+      "reason": "Primary consolidation application for stage 6 outcome system-coordination-pyramid."
+    },
+    {
+      "id": "l03_three_limb_system_offbeat",
+      "disposition": "primary",
+      "stage": 6,
+      "role": "consolidation_application",
+      "outcome_key": "system-three-limb-nested-cycles",
+      "family": "three-limb-system",
+      "reason": "Primary consolidation application for stage 6 outcome system-three-limb-nested-cycles."
+    },
+    {
       "id": "g05_sixteenth_funk_groove",
       "disposition": "primary",
       "stage": 7,
@@ -1398,11 +1441,11 @@
     },
     {
       "id": "l03_three_limb_system",
-      "stage": 6,
-      "occurrence_key": "stage-6-l03-nested-cycles",
+      "stage": 7,
+      "occurrence_key": "stage-7-l03-nested-cycles",
       "primary_stage": 6,
       "objective": "Read the nested two-bar cycles while the three-limb system stays fixed.",
-      "changed_demand": "Nested reading cycles transfer onto the L01/L02 limb system before the stage 6 coordination pyramids."
+      "changed_demand": "Spaced return after stage 6 independent foot reading: transfer the nested reading cycles into stage 7 contrasting feels and orchestration."
     },
     {
       "id": "g04_fill_transition_1bar",
