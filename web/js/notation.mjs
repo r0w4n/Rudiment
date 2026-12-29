@@ -1863,9 +1863,14 @@ export function createNotation({
     pendingScoreFeedback = null;
   }
   function flushScoreFeedback() {
-    cancelQueuedScoreFeedback();
+    // Take the pending projection before cancelling its scheduled task
+    // (issue 768): cancelling used to clear it first, so a pause that landed
+    // between a hit and its paint discarded the settled judgement and the
+    // note stayed unmarked for the whole pause. Applying it here keeps the
+    // "exactly once" contract because the task is cancelled in the same turn.
     const pending = pendingScoreFeedback;
     pendingScoreFeedback = null;
+    cancelQueuedScoreFeedback();
     if (pending && scoreData.svg && scoreData.notes.length) applyJudgements(pending);
   }
   function applyPendingScoreFeedback() {

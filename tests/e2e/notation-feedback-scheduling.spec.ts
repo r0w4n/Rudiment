@@ -47,3 +47,21 @@ test('a queued hit is painted without an animation-frame opportunity', async ({ 
   }, result);
   expect(painted, 'queued feedback is applied in its coalesced task').toBeGreaterThan(0);
 });
+
+// Issue 768: a pause flushes queued feedback before it cancels the scheduled
+// task. The flush must apply the pending hit exactly once instead of clearing
+// it while cancelling, which left an accepted hit unmarked for the pause.
+test('a flush applies the pending hit instead of discarding it', async ({ page }) => {
+  await openApp(page);
+  await page.evaluate((value) => (window as unknown as { rudiment: Rudiment }).rudiment.renderScore(value), exercise);
+  await page.locator('#notation svg .score-note').first().waitFor();
+  const painted = await page.evaluate((judgement) => {
+    const rudiment = (window as unknown as { rudiment: Rudiment }).rudiment;
+    rudiment.queueScoreFeedback([judgement]);
+    rudiment.flushScoreFeedback();
+    const count = document.querySelectorAll('#notation svg .score-note[data-judgement]').length;
+    rudiment.clearScoreFeedback();
+    return count;
+  }, result);
+  expect(painted, 'a paused hit is marked exactly once').toBe(1);
+});
