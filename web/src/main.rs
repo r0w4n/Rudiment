@@ -1386,6 +1386,8 @@ fn App() -> impl IntoView {
     // Issue 391: local player selection. The registry is loaded from the
     // bridge after first paint; the blocking picker opens only when several
     // players are active and none has been chosen for this launch.
+    // Issue 764: arrival stays blank until the registry is read, so the
+    // default workspace and notation cannot flash before the picker.
     let profile_registry = RwSignal::new(ProfileRegistry::default());
     let profile_registry_ready = RwSignal::new(false);
     let profile_picker_open = RwSignal::new(false);
@@ -1402,8 +1404,11 @@ fn App() -> impl IntoView {
     let profile_input_setup_evidence = input_setup_evidence;
     let profile_drain = drain_slot.clone();
     Effect::new(move |_| {
-        let exercise_open =
-            !onboarding_open.get() && !library_open.get() && !profile_picker_open.get();
+        let exercise_open = profile_registry_ready.get()
+            && !profile_registry.get().needs_selection
+            && !onboarding_open.get()
+            && !library_open.get()
+            && !profile_picker_open.get();
         set_wake_lock_active(exercise_open);
     });
     let import_error = RwSignal::new(None::<String>);
@@ -5996,6 +6001,11 @@ fn App() -> impl IntoView {
     {
         let file_callback = file_callback.clone();
         Effect::new(move |_| {
+            // Issue 764: the workspace stays hidden until player selection
+            // has resolved, so wait for it before binding notation and drop.
+            if !profile_registry_ready.get() || profile_registry.get().needs_selection {
+                return;
+            }
             if let Ok(value) = serde_wasm_bindgen::to_value(&exercise.get()) {
                 render_score(value);
             }
@@ -6234,6 +6244,19 @@ fn App() -> impl IntoView {
         match JsFuture::from(load_profile_registry()).await {
             Ok(value) => match serde_wasm_bindgen::from_value::<ProfileRegistry>(value) {
                 Ok(registry) => {
+                    // Issue 764: settle the first blocking page before publishing
+                    // the loaded registry, so a pending selection goes straight
+                    // from the blank arrival to the picker (or shared MIDI
+                    // setup) without rendering any workspace content first.
+                    if registry.needs_selection {
+                        let selected = selected_midi.get_untracked();
+                        let midi_ready = selected.is_some()
+                            && configured_midi_input_id().is_none_or(|configured| {
+                                selected.as_deref() == Some(configured.as_str())
+                            });
+                        onboarding_open
+                            .set(!(midi_ready || startup_setup_dismissed.get_untracked()));
+                    }
                     // Only notify the picker signal when the value actually
                     // changes: an unconditional set re-runs the wake-lock
                     // effect and issues a duplicate wake-lock request.
@@ -6973,7 +6996,7 @@ fn App() -> impl IntoView {
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
     view! {
-      <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
+      <section id="onboarding" class=move || if profile_registry_ready.get() && onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
           <span class="eyebrow">"WELCOME TO RUDIMENT"</span>
           <h1 id="onboarding-title" tabindex="-1">"Let's get you set up."</h1>
@@ -7020,7 +7043,7 @@ fn App() -> impl IntoView {
       // Issue 391/454: the full-screen player chooser is both the blocking
       // startup page and the place where players are managed. Settings only
       // reopens it, so adding, renaming or deleting never requires Settings.
-      <section id="profile-picker" class=move || if profile_picker_open.get() && !onboarding_open.get() {"player-picker"}else{"player-picker hidden"} role="dialog" aria-modal="true" aria-labelledby="profile-picker-title">
+      <section id="profile-picker" class=move || if profile_registry_ready.get() && profile_picker_open.get() && !onboarding_open.get() {"player-picker"}else{"player-picker hidden"} role="dialog" aria-modal="true" aria-labelledby="profile-picker-title">
         <div class="player-picker-card">
           <span class="eyebrow">"LOCAL PLAYERS"</span>
           <h1 id="profile-picker-title">"Who's playing?"</h1>
@@ -7059,7 +7082,7 @@ fn App() -> impl IntoView {
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
       </section>
-      <main class="app" inert=move || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
+      <main class=move || if profile_registry_ready.get() && !profile_registry.get().needs_selection {"app"}else{"app hidden"} inert=move || !profile_registry_ready.get() || profile_registry.get().needs_selection || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
         let native_activation = matches!(event.key().as_str()," "|"Enter")
           && event.target()
             .and_then(|target|target.dyn_into::<web_sys::Element>().ok())

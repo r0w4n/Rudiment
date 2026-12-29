@@ -68,6 +68,7 @@
     "tests/e2e/modal-dismissal.spec.ts",
     "tests/e2e/coach-history-storage.spec.ts",
     "tests/e2e/technique-drill.spec.ts",
-    "tests/e2e/coach-cue-overlay.spec.ts"
+    "tests/e2e/coach-cue-overlay.spec.ts",
+    "tests/e2e/player-arrival.spec.ts"
   ]
 }
