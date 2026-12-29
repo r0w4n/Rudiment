@@ -198,7 +198,7 @@
         // Issue 497: one canonical metadata record per exercise, keyed by the
         // existing stable ID so learner progress identity is unchanged.
         let catalogue = builtin_catalogue();
-        assert_eq!(catalogue.len(), 110);
+        assert_eq!(catalogue.len(), 113);
         let mut ids = HashSet::new();
         for item in catalogue {
             assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
@@ -228,10 +228,10 @@
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
         // Catalogue counts from the versioned issue 116 manifest.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 59);
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 62);
         assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 26);
         assert_eq!(builtin_count(Some(Difficulty::Advanced)), 25);
-        assert_eq!(builtin_count(None), 110);
+        assert_eq!(builtin_count(None), 113);
         for item in builtin_catalogue() {
             // The manifest's asset path must resolve inside the deployed
             // rudiments directory with a matching stable id.
@@ -248,8 +248,7 @@
             let data = std::fs::read(path).expect("built-in MIDI is present");
             let exercise = parse_midi(&data, &item.title, None).expect("built-in MIDI parses");
             assert!(!exercise.hits.is_empty(), "{}", item.title);
-            // The whole catalogue is a fixed-tempo 4/4 arrangement set; the
-            // manifest must agree with the parsed audio data.
+            // The manifest meter must agree with the parsed audio data.
             assert!(
                 (exercise.tempo_bpm - item.starting_bpm).abs() < 0.01,
                 "{}",
@@ -257,13 +256,22 @@
             );
             assert_eq!(exercise.hits.len(), item.note_count, "{}", item.title);
             assert_eq!(exercise.content_hash, item.sha256, "{}", item.title);
+            let (meter_num, meter_den) = item
+                .meter
+                .split_once('/')
+                .expect("manifest meter is n/d");
             assert_eq!(
                 (exercise.meter_numerator, exercise.meter_denominator),
-                (4, 4),
+                (
+                    meter_num.parse::<u8>().expect("meter numerator"),
+                    meter_den.parse::<u8>().expect("meter denominator")
+                ),
                 "{}",
                 item.title
             );
-            let last_bar = (exercise.hits.last().unwrap().beat / 4.0).floor() + 1.0;
+            let bar_beats = f64::from(exercise.meter_numerator) * 4.0
+                / f64::from(exercise.meter_denominator);
+            let last_bar = (exercise.hits.last().unwrap().beat / bar_beats).floor() + 1.0;
             assert!(last_bar <= item.bars as f64, "{}", item.title);
             if item.difficulty == Difficulty::Beginner {
                 assert!(
@@ -280,7 +288,9 @@
                     "{}",
                     item.title
                 );
-                assert!(exercise.hits.last().unwrap().beat < item.bars as f64 * 4.0);
+                assert!(
+                    exercise.hits.last().unwrap().beat < item.bars as f64 * bar_beats
+                );
                 // Snare-only beginner stroke exercises keep one uniform
                 // subdivision; pyramids, warm-ups and grooves mix meters,
                 // subdivisions or instruments by design.

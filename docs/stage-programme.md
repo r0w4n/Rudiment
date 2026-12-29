@@ -18,7 +18,9 @@ progress ledger or scoring engine.
 - Prerequisites: ordered canonical learner prerequisites from metadata and the
   authoring profile learner prerequisite.
 - Published prefix: stages 0–7 are playable; stages 8–10 remain in the
-  definition as fixture-only future stages and stay out of navigation.
+  definition as future stages and stay out of navigation. Z05a (#725) registers
+  the stage 8 6/8 compound-meter studies, but stage 8 stays unpublished and
+  gapped until swing repertoire exists.
 
 Validation rejects wrong versions, duplicate stage/occurrence keys, non-contiguous
 stages or publication, unknown exercise IDs, unreasoned duplicate IDs, revisits
