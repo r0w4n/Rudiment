@@ -659,6 +659,43 @@ fn performance_now_ms() -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Issue 764: synchronous startup hint from the boot mirror that storage.mjs
+/// keeps in localStorage. With no pending multi-player choice the ordinary
+/// single-user startup keeps its immediate first render instead of waiting
+/// for the asynchronous registry read.
+fn mirrored_profile_selection_pending() -> bool {
+    let Some(raw) = browser_storage_get("localStorage", "rudiment-profiles") else {
+        return false;
+    };
+    let Some(mirror) = js_sys::JSON::parse(&raw)
+        .ok()
+        .and_then(|value| serde_wasm_bindgen::from_value::<ProfileRegistry>(value).ok())
+    else {
+        return false;
+    };
+    if !mirror.multi_user || mirror.profiles.len() <= 1 {
+        return false;
+    }
+    let active = browser_storage_get("sessionStorage", "rudiment-active-profile");
+    !active.is_some_and(|id| mirror.profiles.iter().any(|profile| profile.id == id))
+}
+
+fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
+    let window = web_sys::window()?;
+    let storage = js_sys::Reflect::get(&window, &JsValue::from_str(storage_name)).ok()?;
+    if !storage.is_object() {
+        return None;
+    }
+    let get_item = js_sys::Reflect::get(&storage, &JsValue::from_str("getItem"))
+        .ok()?
+        .dyn_into::<Function>()
+        .ok()?;
+    get_item
+        .call1(&storage, &JsValue::from_str(key))
+        .ok()?
+        .as_string()
+}
+
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
@@ -1386,8 +1423,18 @@ fn App() -> impl IntoView {
     // Issue 391: local player selection. The registry is loaded from the
     // bridge after first paint; the blocking picker opens only when several
     // players are active and none has been chosen for this launch.
+    // Issue 764: arrival stays blank until the registry is read, so the
+    // default workspace and notation cannot flash before the picker.
     let profile_registry = RwSignal::new(ProfileRegistry::default());
-    let profile_registry_ready = RwSignal::new(false);
+    // Issue 764: downstream effects must only react when a player choice is
+    // actually pending, not every time the asynchronous registry read sets
+    // the signal. A memo keeps the initial render and wake lock stable.
+    let profile_selection_pending = Memo::new(move |_| profile_registry.get().selection_pending());
+    let profile_registry_loaded = RwSignal::new(false);
+    // The mirrored multi-player registry is synchronous, so a startup with no
+    // pending player choice keeps the original immediate first render instead
+    // of waiting for the asynchronous registry read.
+    let profile_registry_ready = RwSignal::new(!mirrored_profile_selection_pending());
     let profile_picker_open = RwSignal::new(false);
     let profile_error = RwSignal::new(None::<String>);
     let profile_prompt = RwSignal::new(None::<ProfilePrompt>);
@@ -1402,8 +1449,11 @@ fn App() -> impl IntoView {
     let profile_input_setup_evidence = input_setup_evidence;
     let profile_drain = drain_slot.clone();
     Effect::new(move |_| {
-        let exercise_open =
-            !onboarding_open.get() && !library_open.get() && !profile_picker_open.get();
+        let exercise_open = profile_registry_ready.get()
+            && !profile_selection_pending.get()
+            && !onboarding_open.get()
+            && !library_open.get()
+            && !profile_picker_open.get();
         set_wake_lock_active(exercise_open);
     });
     let import_error = RwSignal::new(None::<String>);
@@ -1412,6 +1462,21 @@ fn App() -> impl IntoView {
     let midi_status = RwSignal::new("Checking for MIDI drums…".to_string());
     let midi_ports = RwSignal::new(Vec::<MidiPort>::new());
     let selected_midi = RwSignal::new(None::<String>);
+    // Issue 764: the initial MIDI state must be known before startup settles a
+    // blocking page, so a configured kit cannot flash the shared setup page.
+    // If MIDI discovery stalls (for example an unanswered permission prompt),
+    // settle as not-ready after a short grace period instead of staying blank.
+    let midi_state_ready = RwSignal::new(false);
+    let midi_state_timed_out = RwSignal::new(false);
+    if let Some(window) = web_sys::window() {
+        let callback = Closure::once_into_js(move || {
+            if !midi_state_ready.get_untracked() {
+                midi_state_timed_out.set(true);
+            }
+        });
+        let _ = window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 1000);
+    }
     // Issue 391: the startup order is MIDI setup (only when needed), then the
     // player picker, then the selected player's own onboarding/workspace. While
     // selection is pending the shared MIDI state decides whether setup is
@@ -5896,6 +5961,7 @@ fn App() -> impl IntoView {
                         midi_status.set("No MIDI drums detected".into());
                     }
                 }
+                midi_state_ready.set(true);
                 return;
             }
             // Diagnostics stay dormant while every diagnostics view is hidden:
@@ -6004,12 +6070,22 @@ fn App() -> impl IntoView {
 
     {
         let file_callback = file_callback.clone();
+        // Issue 764: bind the file/drop callback immediately, as before. The
+        // workspace is hidden, so this cannot show content, and early callers
+        // such as loadBundledFromLibrary need the callback to be ready.
         Effect::new(move |_| {
+            let callback = file_callback.as_ref().as_ref().unchecked_ref::<Function>();
+            bind_drop(callback, MAX_MIDI_FILE_BYTES);
+        });
+        Effect::new(move |_| {
+            // Issue 764: do not render notation until player selection has
+            // resolved and the workspace can be shown.
+            if !profile_registry_ready.get() || profile_selection_pending.get() {
+                return;
+            }
             if let Ok(value) = serde_wasm_bindgen::to_value(&exercise.get()) {
                 render_score(value);
             }
-            let callback = file_callback.as_ref().as_ref().unchecked_ref::<Function>();
-            bind_drop(callback, MAX_MIDI_FILE_BYTES);
         });
     }
     Effect::new(move |_| {
@@ -6261,6 +6337,27 @@ fn App() -> impl IntoView {
                 "Player profiles could not be read: {}",
                 error.as_string().unwrap_or_else(|| format!("{error:?}"))
             ))),
+        }
+        profile_registry_loaded.set(true);
+    });
+    // Issue 764: publish readiness only once both the player registry and the
+    // initial MIDI state are known. Settle the first blocking page before
+    // publishing, so arrival stays blank and goes straight to the picker or
+    // shared MIDI setup without rendering any workspace content first.
+    Effect::new(move |_| {
+        if !profile_registry_loaded.get() || profile_registry_ready.get_untracked() {
+            return;
+        }
+        let registry = profile_registry.get_untracked();
+        if registry.needs_selection && !(midi_state_ready.get() || midi_state_timed_out.get()) {
+            return;
+        }
+        if registry.needs_selection {
+            let selected = selected_midi.get_untracked();
+            let midi_ready = selected.is_some()
+                && configured_midi_input_id()
+                    .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
+            onboarding_open.set(!(midi_ready || startup_setup_dismissed.get_untracked()));
         }
         profile_registry_ready.set(true);
     });
@@ -6982,7 +7079,7 @@ fn App() -> impl IntoView {
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
     view! {
-      <section id="onboarding" class=move || if onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
+      <section id="onboarding" class=move || if profile_registry_ready.get() && onboarding_open.get(){"onboarding"}else{"onboarding hidden"} aria-labelledby="onboarding-title">
         <div class="onboarding-card">
           <span class="eyebrow">"WELCOME TO RUDIMENT"</span>
           <h1 id="onboarding-title" tabindex="-1">"Let's get you set up."</h1>
@@ -7029,7 +7126,7 @@ fn App() -> impl IntoView {
       // Issue 391/454: the full-screen player chooser is both the blocking
       // startup page and the place where players are managed. Settings only
       // reopens it, so adding, renaming or deleting never requires Settings.
-      <section id="profile-picker" class=move || if profile_picker_open.get() && !onboarding_open.get() {"player-picker"}else{"player-picker hidden"} role="dialog" aria-modal="true" aria-labelledby="profile-picker-title">
+      <section id="profile-picker" class=move || if profile_registry_ready.get() && profile_picker_open.get() && !onboarding_open.get() {"player-picker"}else{"player-picker hidden"} role="dialog" aria-modal="true" aria-labelledby="profile-picker-title">
         <div class="player-picker-card">
           <span class="eyebrow">"LOCAL PLAYERS"</span>
           <h1 id="profile-picker-title">"Who's playing?"</h1>
@@ -7068,7 +7165,7 @@ fn App() -> impl IntoView {
           {move || profile_error.get().map(|error| view!{<p class="error-row" role="alert">{error}</p>})}
         </div>
       </section>
-      <main class="app" inert=move || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
+      <main class=move || if profile_registry_ready.get() && !profile_selection_pending.get() {"app"}else{"app hidden"} inert=move || !profile_registry_ready.get() || profile_selection_pending.get() || onboarding_open.get() || profile_picker_open.get() on:click=move |_|cancel_startup_for_workspace_click() on:pointerdown=move |_|cancel_startup_for_workspace_pointer() on:keydown=move |event:web_sys::KeyboardEvent|{
         let native_activation = matches!(event.key().as_str()," "|"Enter")
           && event.target()
             .and_then(|target|target.dyn_into::<web_sys::Element>().ok())
