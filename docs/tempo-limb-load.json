@@ -6841,6 +6841,222 @@
         "aggregate": 4.0
       },
       "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_isolated_ghost",
+      "difficulty": "Beginner",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 0.625,
+        "lh": 0.625,
+        "foot": 0.0,
+        "hands": 1.25,
+        "feet": 0.0,
+        "aggregate": 1.25
+      },
+      "burst_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 0.0,
+        "hands": 2.0,
+        "feet": 0.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_isolated_ghost",
+      "difficulty": "Beginner",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 0.833333,
+        "lh": 0.833333,
+        "foot": 0.0,
+        "hands": 1.666667,
+        "feet": 0.0,
+        "aggregate": 1.666667
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 1.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_isolated_ghost",
+      "difficulty": "Beginner",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.041667,
+        "lh": 1.041667,
+        "foot": 0.0,
+        "hands": 2.083333,
+        "feet": 0.0,
+        "aggregate": 2.083333
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 2.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_ghost_pair",
+      "difficulty": "Beginner",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 0.75,
+        "lh": 0.75,
+        "foot": 0.0,
+        "hands": 1.5,
+        "feet": 0.0,
+        "aggregate": 1.5
+      },
+      "burst_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 0.0,
+        "hands": 2.0,
+        "feet": 0.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_ghost_pair",
+      "difficulty": "Beginner",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 0.0,
+        "hands": 2.0,
+        "feet": 0.0,
+        "aggregate": 2.0
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 2.0,
+        "foot": 0.0,
+        "hands": 3.0,
+        "feet": 0.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_ghost_pair",
+      "difficulty": "Beginner",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.25,
+        "lh": 1.25,
+        "foot": 0.0,
+        "hands": 2.5,
+        "feet": 0.0,
+        "aggregate": 2.5
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 2.0,
+        "foot": 0.0,
+        "hands": 4.0,
+        "feet": 0.0,
+        "aggregate": 4.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_displacement_ghost_kit",
+      "difficulty": "Intermediate",
+      "benchmark": "foundation",
+      "starting_bpm": 60,
+      "bpm": 60,
+      "sustained_per_s": {
+        "rh": 1.0,
+        "lh": 1.0,
+        "foot": 0.5,
+        "hands": 1.25,
+        "feet": 0.5,
+        "aggregate": 1.25
+      },
+      "burst_per_s": {
+        "rh": 1.0,
+        "lh": 2.0,
+        "foot": 1.0,
+        "hands": 2.0,
+        "feet": 1.0,
+        "aggregate": 2.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_displacement_ghost_kit",
+      "difficulty": "Intermediate",
+      "benchmark": "gig_ready",
+      "starting_bpm": 60,
+      "bpm": 80,
+      "sustained_per_s": {
+        "rh": 1.333333,
+        "lh": 1.333333,
+        "foot": 0.666667,
+        "hands": 1.666667,
+        "feet": 0.666667,
+        "aggregate": 1.666667
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 3.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
+    },
+    {
+      "id": "s05_displacement_ghost_kit",
+      "difficulty": "Intermediate",
+      "benchmark": "stretch",
+      "starting_bpm": 60,
+      "bpm": 100,
+      "sustained_per_s": {
+        "rh": 1.666667,
+        "lh": 1.666667,
+        "foot": 0.833333,
+        "hands": 2.083333,
+        "feet": 0.833333,
+        "aggregate": 2.083333
+      },
+      "burst_per_s": {
+        "rh": 2.0,
+        "lh": 3.0,
+        "foot": 1.0,
+        "hands": 3.0,
+        "feet": 1.0,
+        "aggregate": 3.0
+      },
+      "shortest_grace_interval_ms": null
     }
   ]
 }
