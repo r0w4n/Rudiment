@@ -660,10 +660,10 @@ fn performance_now_ms() -> f64 {
 }
 
 /// Issue 764: synchronous startup hint from the boot mirror that storage.mjs
-/// keeps in localStorage. With no pending multi-player choice the ordinary
-/// single-user startup keeps its immediate first render instead of waiting
-/// for the asynchronous registry read.
-fn mirrored_profile_selection_pending() -> bool {
+/// keeps in localStorage. Multi-player startup waits for MIDI resolution even
+/// when a player is already active, so an unconfigured shared device cannot
+/// briefly reveal that player's workspace before setup is selected.
+fn mirrored_multi_player_startup() -> bool {
     let Some(raw) = browser_storage_get("localStorage", "rudiment-profiles") else {
         return false;
     };
@@ -676,8 +676,7 @@ fn mirrored_profile_selection_pending() -> bool {
     if !mirror.multi_user || mirror.profiles.len() <= 1 {
         return false;
     }
-    let active = browser_storage_get("sessionStorage", "rudiment-active-profile");
-    !active.is_some_and(|id| mirror.profiles.iter().any(|profile| profile.id == id))
+    true
 }
 
 fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
@@ -1416,10 +1415,6 @@ fn App() -> impl IntoView {
     // a MIDI state event (Retry connection, hotplug); the user leaves it
     // explicitly. The marker clears whenever setup closes.
     let onboarding_from_settings = RwSignal::new(false);
-    // Issue 391: while the player picker is deciding startup, per-profile
-    // onboarding is deferred. Only shared MIDI readiness gates the picker, and
-    // this records a deliberate "continue without MIDI" for the launch.
-    let startup_setup_dismissed = RwSignal::new(false);
     // Issue 391: local player selection. The registry is loaded from the
     // bridge after first paint; the blocking picker opens only when several
     // players are active and none has been chosen for this launch.
@@ -1434,7 +1429,7 @@ fn App() -> impl IntoView {
     // The mirrored multi-player registry is synchronous, so a startup with no
     // pending player choice keeps the original immediate first render instead
     // of waiting for the asynchronous registry read.
-    let profile_registry_ready = RwSignal::new(!mirrored_profile_selection_pending());
+    let profile_registry_ready = RwSignal::new(!mirrored_multi_player_startup());
     let profile_picker_open = RwSignal::new(false);
     let profile_error = RwSignal::new(None::<String>);
     let profile_prompt = RwSignal::new(None::<ProfilePrompt>);
@@ -1477,10 +1472,9 @@ fn App() -> impl IntoView {
         let _ = window
             .set_timeout_with_callback_and_timeout_and_arguments_0(callback.unchecked_ref(), 1000);
     }
-    // Issue 391: the startup order is MIDI setup (only when needed), then the
-    // player picker, then the selected player's own onboarding/workspace. While
-    // selection is pending the shared MIDI state decides whether setup is
-    // required; no single player's stored onboarding preference is consulted.
+    // Issue 391: the player picker is the first blocking page when a choice is
+    // pending. Shared MIDI readiness must not open a personal onboarding page
+    // until a player has been selected.
     Effect::new(move |_| {
         if !profile_picker_open.get() {
             return;
@@ -1491,15 +1485,7 @@ fn App() -> impl IntoView {
         if profile_registry.get().active_id.is_some() {
             return;
         }
-        let selected = selected_midi.get();
-        let midi_ready = selected.is_some()
-            && configured_midi_input_id()
-                .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
-        if midi_ready || startup_setup_dismissed.get() {
-            onboarding_open.set(false);
-        } else {
-            onboarding_open.set(true);
-        }
+        onboarding_open.set(false);
     });
     // MIDI diagnostics publication state. The reactive list only publishes
     // while some diagnostics view actually observes (the setup page is open
@@ -6340,24 +6326,30 @@ fn App() -> impl IntoView {
         }
         profile_registry_loaded.set(true);
     });
-    // Issue 764: publish readiness only once both the player registry and the
-    // initial MIDI state are known. Settle the first blocking page before
-    // publishing, so arrival stays blank and goes straight to the picker or
-    // shared MIDI setup without rendering any workspace content first.
+    // Issue 764: publish readiness only once the player registry is known and,
+    // for an already-selected multi-user profile, initial MIDI state is known.
+    // A pending selection goes directly to the picker without waiting for MIDI;
+    // a selected player gets onboarding when either their skip preference is
+    // unset or shared MIDI setup is still needed.
     Effect::new(move |_| {
         if !profile_registry_loaded.get() || profile_registry_ready.get_untracked() {
             return;
         }
         let registry = profile_registry.get_untracked();
-        if registry.needs_selection && !(midi_state_ready.get() || midi_state_timed_out.get()) {
+        let selected_multi_user_profile = registry.multi_user && registry.active_id.is_some();
+        if selected_multi_user_profile && !(midi_state_ready.get() || midi_state_timed_out.get()) {
             return;
         }
         if registry.needs_selection {
+            onboarding_open.set(false);
+        } else if selected_multi_user_profile {
             let selected = selected_midi.get_untracked();
             let midi_ready = selected.is_some()
                 && configured_midi_input_id()
                     .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
-            onboarding_open.set(!(midi_ready || startup_setup_dismissed.get_untracked()));
+            let should_show = !saved_onboarding_skip() || !midi_ready;
+            onboarding_skip.set(saved_onboarding_skip());
+            onboarding_open.set(should_show);
         }
         profile_registry_ready.set(true);
     });
@@ -7050,9 +7042,6 @@ fn App() -> impl IntoView {
         if onboarding_skip.get_untracked() {
             save_onboarding_skip(true);
         }
-        // With the picker pending this only dismisses the shared MIDI setup
-        // for this launch; the player's own onboarding runs after selection.
-        startup_setup_dismissed.set(true);
         onboarding_open.set(false);
         // Setup opened from Settings is a round trip: return keyboard focus to
         // the control that opened it instead of leaving it on the document.
