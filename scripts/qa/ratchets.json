@@ -8,6 +8,10 @@
     "eslint-limits": {
       "mode": "ratchet",
       "baseline": 0
+    },
+    "typecheck": {
+      "mode": "ratchet",
+      "baseline": 1155
     }
   }
 }

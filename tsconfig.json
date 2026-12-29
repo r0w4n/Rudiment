@@ -15,9 +15,9 @@
   "include": [
     "playwright.config.ts",
     "tests/e2e/**/*.ts",
-    "web/js/highway-controller.mjs",
-    "web/js/presentation-host.mjs",
-    "web/js/highway-svg.mjs",
-    "web/js/presentation-types.d.mts"
+    "web/js/**/*.js",
+    "web/js/**/*.mjs",
+    "web/js/**/*.mts",
+    "web/js/**/*.d.mts"
   ]
 }

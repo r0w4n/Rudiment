@@ -125,6 +125,22 @@ function measureEslint() {
   return violations;
 }
 
+function measureTypecheck() {
+  const result = execute('npx', ['tsc', '--noEmit', '--pretty', 'false']);
+  const output = `${result.stdout}\n${result.stderr}`;
+  const violations = [];
+  for (const line of output.split('\n')) {
+    const match = line.match(/error (TS\d+):/);
+    if (!match) continue;
+    violations.push({ rule: match[1], text: line.trim() });
+  }
+  if (result.status !== 0 && violations.length === 0) {
+    if (output.trim()) console.error(output.trim().split('\n').slice(-20).join('\n'));
+    fail('TypeScript did not complete cleanly.');
+  }
+  return violations;
+}
+
 function loadGate(name) {
   let config;
   try {
@@ -148,6 +164,9 @@ switch (gateName) {
     break;
   case 'eslint-limits':
     report(gateName, gate, measureEslint());
+    break;
+  case 'typecheck':
+    report(gateName, gate, measureTypecheck());
     break;
   default:
     fail(`Unsupported quality ratchet gate: ${gateName}`);

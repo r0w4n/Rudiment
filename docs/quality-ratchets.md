@@ -29,3 +29,11 @@ The source `web/js/bridge.js` is linted. The generated `web/public/bridge.js`
 bundle is excluded with the rest of `web/public/**`: `npm run bundle` builds it
 from the linted source and bundles pinned third-party libraries, so linting it
 reports findings in dependency code rather than project code.
+
+## TypeScript
+
+`tsconfig.json` includes every module under `web/js/` with `allowJs` and `checkJs`
+plus strict mode. `npm run typecheck` runs the `typecheck` ratchet over the full
+project, so existing `error TS` diagnostics are reported and counted but only a
+count above the baseline fails. Use `npx tsc --noEmit --pretty false` to inspect the
+complete diagnostic list.
