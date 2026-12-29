@@ -190,34 +190,34 @@ generator.
 
 Required fields:
 
-| Field                         | Meaning                                                           |
-| ----------------------------- | ----------------------------------------------------------------- |
-| `schema_version`              | Profile schema version.                                           |
-| `exercise_id`                 | Stable manifest ID.                                               |
-| `family_id`                   | The family this exercise belongs to.                              |
-| `pedagogical_method`          | `reed-like`, `chester-like`, `groove`, `sticking` or `dynamics`.  |
-| `learning_objective`          | The one demonstrable opportunity.                                 |
-| `role`                        | `preparation`, `teaching`, `consolidation` or `assessment`.       |
-| `progression_parent`          | Musical comparison parent, or explicitly inapplicable.            |
-| `learner_prerequisite`        | Learner prerequisite, a different relationship.                   |
-| `assessment_reference`        | Equal-demand reference for assessment material only.              |
-| `implementation_blocker`      | Non-musical blocker, when one exists.                             |
-| `primary_dimension`           | The one changed dimension.                                        |
-| `fixed_dimensions`            | Dimensions deliberately held fixed, with their level.             |
-| `reading_line_id`             | Stable identity of the reading line.                              |
-| `system_id`                   | Stable identity of the system, when there is one.                 |
-| `meter`, `grid`               | Meter and reading grid; every onset must lie on it.               |
-| `expected_attacks`            | Bar-relative expected events, each tagged reading or system.      |
-| `expected_silences`           | Bar-relative required silences, with a reason.                    |
-| `reading_event_selector`      | Exactly the events that form the reading line.                    |
-| `system_cycle`                | Declared system length, repeats and description.                  |
-| `limb_assignments`            | Exactly one RH/LH/RF/LF assignment per expected event.            |
-| `fixed_limbs`, `reading_limb` | Chester-like system roles.                                        |
-| `declared_patterns`           | Each fixed limb's complete repeating cycle.                       |
-| `notation_intent`             | Rests vs ties, sticking, articulation and rendering verification. |
-| `expected_parent_edit`        | The intended edit and its invariants.                             |
-| `authorship`                  | Author, provenance and originality.                               |
-| `inapplicable_fields`         | Every absent optional field, with the reason it does not apply.   |
+| Field                         | Meaning                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `schema_version`              | Profile schema version.                                                                      |
+| `exercise_id`                 | Stable manifest ID.                                                                          |
+| `family_id`                   | The family this exercise belongs to.                                                         |
+| `pedagogical_method`          | `reed-like`, `chester-like`, `groove`, `sticking` or `dynamics`.                             |
+| `learning_objective`          | The one demonstrable opportunity.                                                            |
+| `role`                        | `preparation`, `teaching`, `consolidation` or `assessment`.                                  |
+| `progression_parent`          | Musical comparison parent, or explicitly inapplicable.                                       |
+| `learner_prerequisite`        | Learner prerequisite, a different relationship.                                              |
+| `assessment_reference`        | Equal-demand reference for assessment material only.                                         |
+| `implementation_blocker`      | Non-musical blocker, when one exists.                                                        |
+| `primary_dimension`           | The one changed dimension.                                                                   |
+| `fixed_dimensions`            | Dimensions deliberately held fixed, with their level.                                        |
+| `reading_line_id`             | Stable identity of the reading line.                                                         |
+| `system_id`                   | Stable identity of the system, when there is one.                                            |
+| `meter`, `grid`               | Meter and reading grid; every onset must lie on it.                                          |
+| `expected_attacks`            | Bar-relative expected events, each tagged reading or system.                                 |
+| `expected_silences`           | Bar-relative required silences, with a reason and optional `note` for a voice-specific rest. |
+| `reading_event_selector`      | Exactly the events that form the reading line.                                               |
+| `system_cycle`                | Declared system length, repeats and description.                                             |
+| `limb_assignments`            | Exactly one RH/LH/RF/LF assignment per expected event.                                       |
+| `fixed_limbs`, `reading_limb` | Chester-like system roles.                                                                   |
+| `declared_patterns`           | Each fixed limb's complete repeating cycle.                                                  |
+| `notation_intent`             | Rests vs ties, sticking, articulation and rendering verification.                            |
+| `expected_parent_edit`        | The intended edit and its invariants.                                                        |
+| `authorship`                  | Author, provenance and originality.                                                          |
+| `inapplicable_fields`         | Every absent optional field, with the reason it does not apply.                              |
 
 A bare `F` sticking marker is not a limb assignment. The existing `R`/`L`/`F`
 parser vocabulary stays compatible, but the profile must resolve `F` to `RF` or
@@ -345,8 +345,9 @@ The deterministic validation list for an exercise change is:
 3. The legacy exemption is exactly the 70 IDs frozen at `1f38620`; a new ID
    substituted at the same count is still required to have a profile.
 4. Every expected attack is unique and lies on the declared grid inside its bar.
-5. Every required silence is unique, on the grid, and never overlaps a
-   reading-line attack.
+5. Every required silence is unique, on the grid, and never overlaps an attack
+   on its declared line. When `note` is set, the rest is voice-specific and
+   only attacks of that GM note on the declared line conflict with it.
 6. The reading event selector is exactly the set of reading-line attacks.
 7. Every expected event has exactly one limb assignment; no assignment targets
    an unknown event; simultaneous strokes never share a limb.
