@@ -1,4 +1,4 @@
-import { expect, fixedExerciseTest as test, selectDisplayMode, setCountIn} from './fixtures';
+import { expect, fixedExerciseTest as test, selectDisplayMode, setCountIn } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // The combined loop progress/count control opens its own popover; pick a
@@ -18,25 +18,33 @@ function authoredValidationMidi(): Buffer {
   push(0, 0xff, 0x51, 0x03, 0x0f, 0x42, 0x40); // 60 BPM
   push(0, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
   const lyric = (tick: number, text: string) =>
-    push(tick, 0xff, 0x05, text.length, ...Array.from(text, character => character.charCodeAt(0)));
+    push(tick, 0xff, 0x05, text.length, ...Array.from(text, (character) => character.charCodeAt(0)));
   const on = (tick: number, note: number, velocity: number) => push(tick, 0x99, note, velocity);
   const off = (tick: number, note: number) => push(tick, 0x89, note, 0);
   const stroke = (tick: number, note: number, velocity: number, hand: string) => {
-    on(tick, note, velocity); lyric(tick, hand); off(tick + 60, note);
+    on(tick, note, velocity);
+    lyric(tick, hand);
+    off(tick + 60, note);
   };
   // Bar 1: simultaneous kick+snare, accented snare, hi-hat, then a rest.
-  on(0, 36, 100); lyric(0, 'F');
-  on(0, 38, 90); lyric(0, 'R');
-  off(60, 36); off(60, 38);
+  on(0, 36, 100);
+  lyric(0, 'F');
+  on(0, 38, 90);
+  lyric(0, 'R');
+  off(60, 36);
+  off(60, 38);
   stroke(480, 38, 120, 'L');
   stroke(1440, 42, 90, 'R');
   // Bar 2 starts with a rest, then snare, snare, and a simultaneous
   // kick+hi-hat at the final onset.
   stroke(2400, 38, 90, 'R');
   stroke(2880, 38, 90, 'L');
-  on(3360, 36, 100); lyric(3360, 'F');
-  on(3360, 42, 90); lyric(3360, 'R');
-  off(3420, 36); off(3420, 42);
+  on(3360, 36, 100);
+  lyric(3360, 'F');
+  on(3360, 42, 90);
+  lyric(3360, 'R');
+  off(3420, 36);
+  off(3420, 42);
   push(3840, 0xff, 0x2f, 0x00);
   events.sort((left, right) => left.tick - right.tick);
   const variableLength = (value: number): number[] => {
@@ -70,7 +78,7 @@ function authoredValidationMidi(): Buffer {
 
 async function importMidi(page: Page, name: string, buffer: Buffer) {
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
   await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
@@ -94,9 +102,13 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   await expect(page.locator('#notation')).toBeHidden();
   await expect(page.locator('#score-card')).toHaveCSS('background-color', 'rgb(23, 28, 25)');
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.1);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat))
+    .toBeGreaterThan(0.1);
   const before = await page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(before);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat))
+    .toBeGreaterThan(before);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('highway-desktop.png') });
   await page.setViewportSize({ width: 1180, height: 820 });
@@ -106,7 +118,9 @@ test('Highway replaces notation, persists and keeps the transport running', asyn
   await expect(page.locator('#notation svg')).toBeVisible();
   await expect(page.locator('#highway')).toBeHidden();
   // Switching views keeps the run active; the transport never restarts.
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(before);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat))
+    .toBeGreaterThan(before);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   for (let index = 0; index < 3; index++) {
     await selectDisplayMode(page, 'Highway');
@@ -142,15 +156,17 @@ test('engraving, highway and playback agree on one authored fixture', async ({ p
 
   // Engraving: the same onsets, chord members, sticking, accents and rests.
   await expect(page.locator('#notation svg')).toBeVisible();
-  const notation = await page.locator('.score-note').evaluateAll(nodes => nodes.map(node => ({
-    beat: Number(node.getAttribute('data-beat')),
-    instruments: (node.getAttribute('data-instruments') ?? '').split(','),
-    accent: node.getAttribute('data-accent') === 'true',
-  })));
-  expect(notation.map(group => group.beat)).toEqual([0, 1, 3, 5, 6, 7]);
+  const notation = await page.locator('.score-note').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      beat: Number(node.getAttribute('data-beat')),
+      instruments: (node.getAttribute('data-instruments') ?? '').split(','),
+      accent: node.getAttribute('data-accent') === 'true',
+    })),
+  );
+  expect(notation.map((group) => group.beat)).toEqual([0, 1, 3, 5, 6, 7]);
   expect(notation[0].instruments.sort()).toEqual(['kick', 'snare']);
   expect(notation[5].instruments.sort()).toEqual(['closed_hat', 'kick']);
-  expect(notation.filter(group => group.accent).map(group => group.beat)).toEqual([1]);
+  expect(notation.filter((group) => group.accent).map((group) => group.beat)).toEqual([1]);
   await expect(page.locator('.score-sticking-r')).toHaveCount(4);
   await expect(page.locator('.score-sticking-l')).toHaveCount(2);
   await expect(page.locator('[data-score-rest]').first()).toBeVisible();
@@ -166,12 +182,14 @@ test('engraving, highway and playback agree on one authored fixture', async ({ p
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-svg')).toBeVisible();
-  const highway = await page.locator('.highway-note').evaluateAll(nodes => nodes.map(node => ({
-    beat: Number(node.getAttribute('data-position')),
-    instrument: node.getAttribute('data-instrument') ?? '',
-    hand: node.getAttribute('data-hand') ?? '',
-    accent: node.getAttribute('data-accent') === 'true',
-  })));
+  const highway = await page.locator('.highway-note').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      beat: Number(node.getAttribute('data-position')),
+      instrument: node.getAttribute('data-instrument') ?? '',
+      hand: node.getAttribute('data-hand') ?? '',
+      accent: node.getAttribute('data-accent') === 'true',
+    })),
+  );
   expect(ordered(highway)).toEqual(ordered(expected));
   await expect(page.locator('.highway-note[data-position="0"]')).toHaveCount(2);
   await expect(page.locator('.highway-note[data-position="7"]')).toHaveCount(2);
@@ -187,23 +205,48 @@ test('engraving, highway and playback agree on one authored fixture', async ({ p
 
   // Playback: the projected note stays on the transport-derived beat map, then
   // freezes when paused and moves again when resumed.
-  const measure = () => page.evaluate(() => {
-    const app = (window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }).rudiment;
-    const viewport = document.querySelector('#highway-timeline')!.getBoundingClientRect();
-    const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
-    const width = svg.viewBox.baseVal.width;
-    const beat = app.audioDiagnostics().currentBeat;
-    const marker = document.querySelector('.highway-note[data-position="5"] rect')?.getBoundingClientRect();
-    return marker ? { beat, width, centre: viewport.left + viewport.width / 2, note: marker.left + marker.width / 2, expected: 5 } : null;
-  });
+  const measure = () =>
+    page.evaluate(() => {
+      const app = (window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }).rudiment;
+      const viewport = document.querySelector('#highway-timeline')!.getBoundingClientRect();
+      const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
+      const width = svg.viewBox.baseVal.width;
+      const beat = app.audioDiagnostics().currentBeat;
+      const marker = document.querySelector('.highway-note[data-position="5"] rect')?.getBoundingClientRect();
+      return marker
+        ? { beat, width, centre: viewport.left + viewport.width / 2, note: marker.left + marker.width / 2, expected: 5 }
+        : null;
+    });
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.4);
-  await expect.poll(async () => {
-    const sample = await measure();
-    return sample ? Math.abs(sample.note - (sample.centre + (sample.expected - sample.beat) * sample.width / 10)) : Infinity;
-  }).toBeLessThan(8);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as { rudiment: { audioDiagnostics(): { currentBeat: number } } }
+          ).rudiment.audioDiagnostics().currentBeat,
+      ),
+    )
+    .toBeGreaterThan(0.4);
+  await expect
+    .poll(async () => {
+      const sample = await measure();
+      return sample
+        ? Math.abs(sample.note - (sample.centre + ((sample.expected - sample.beat) * sample.width) / 10))
+        : Infinity;
+    })
+    .toBeLessThan(8);
   await page.getByRole('button', { name: /Pause/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { rudiment: { audioDiagnostics(): { activeRun: boolean } } }).rudiment.audioDiagnostics().activeRun)).toBe(false);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as { rudiment: { audioDiagnostics(): { activeRun: boolean } } }
+          ).rudiment.audioDiagnostics().activeRun,
+      ),
+    )
+    .toBe(false);
   const paused = await measure();
   await page.waitForTimeout(200);
   const still = await measure();
@@ -220,21 +263,31 @@ test('Highway uses the transport position beneath a fixed centre playhead', asyn
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note').first()).toBeVisible();
   await page.getByRole('button', { name: /Start practice/ }).click();
-  const measure = () => page.evaluate(() => {
-    const app = (window as any).rudiment;
-    const viewport = document.querySelector('#highway-timeline')!.getBoundingClientRect();
-    const line = document.querySelector('.highway-playhead line')!.getBoundingClientRect();
-    const note = document.querySelector('.highway-note[data-note-id="p-0-2"]')!;
-    const marker = note.querySelector('rect')!.getBoundingClientRect();
-    return { beat: app.audioDiagnostics().currentBeat, width: viewport.width, centre: viewport.left + viewport.width / 2, line: line.left, note: marker.left + marker.width / 2, expected: Number(note.getAttribute('data-position')) };
-  });
+  const measure = () =>
+    page.evaluate(() => {
+      const app = (window as any).rudiment;
+      const viewport = document.querySelector('#highway-timeline')!.getBoundingClientRect();
+      const line = document.querySelector('.highway-playhead line')!.getBoundingClientRect();
+      const note = document.querySelector('.highway-note[data-note-id="p-0-2"]')!;
+      const marker = note.querySelector('rect')!.getBoundingClientRect();
+      return {
+        beat: app.audioDiagnostics().currentBeat,
+        width: viewport.width,
+        centre: viewport.left + viewport.width / 2,
+        line: line.left,
+        note: marker.left + marker.width / 2,
+        expected: Number(note.getAttribute('data-position')),
+      };
+    });
   const first = await measure();
   await page.waitForTimeout(300);
   const second = await measure();
   expect(Math.abs(first.line - first.centre)).toBeLessThan(1);
   expect(Math.abs(second.line - second.centre)).toBeLessThan(1);
   expect(second.note).toBeLessThan(first.note);
-  expect(Math.abs(second.note - (second.centre + (second.expected - second.beat) * second.width / 10))).toBeLessThan(8);
+  expect(Math.abs(second.note - (second.centre + ((second.expected - second.beat) * second.width) / 10))).toBeLessThan(
+    8,
+  );
   await page.getByRole('button', { name: /Pause/ }).click();
   const paused = await measure();
   await page.waitForTimeout(150);
@@ -245,22 +298,25 @@ test('Highway uses the transport position beneath a fixed centre playhead', asyn
   await page.getByRole('button', { name: /Resume/ }).click();
   await expect.poll(async () => (await measure()).note).toBeLessThan(paused.note);
   await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().transportBpm)).toBe(120);
-  await expect.poll(async () => {
-    const faster = await measure();
-    return Math.abs(faster.note - (faster.centre + (faster.expected - faster.beat) * faster.width / 10));
-  }).toBeLessThan(8);
+  await expect
+    .poll(async () => {
+      const faster = await measure();
+      return Math.abs(faster.note - (faster.centre + ((faster.expected - faster.beat) * faster.width) / 10));
+    })
+    .toBeLessThan(8);
 });
 
 test('Highway rests at the count-in position without jumping on start', async ({ page }) => {
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
-  const position = () => page.evaluate(() => {
-    const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
-    const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
-    const width = svg.viewBox.baseVal.width;
-    const x = moving.transform.baseVal.consolidate()!.matrix.e;
-    return (width / 2 - x) / Math.max(80, width / 10);
-  });
+  const position = () =>
+    page.evaluate(() => {
+      const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
+      const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
+      const width = svg.viewBox.baseVal.width;
+      const x = moving.transform.baseVal.consolidate()!.matrix.e;
+      return (width / 2 - x) / Math.max(80, width / 10);
+    });
   await expect.poll(position).toBeCloseTo(-4, 3);
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '2');
@@ -315,13 +371,14 @@ test('Highway freezes at the paused count-in position and resumes without jumpin
   await page.locator('#metronome-popover').getByLabel('Tempo in BPM').fill('60');
   await page.getByLabel('Close metronome settings').click();
   // The rendered highway position expressed in beats, as in the start test.
-  const position = () => page.evaluate(() => {
-    const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
-    const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
-    const width = svg.viewBox.baseVal.width;
-    const x = moving.transform.baseVal.consolidate()!.matrix.e;
-    return (width / 2 - x) / Math.max(80, width / 10);
-  });
+  const position = () =>
+    page.evaluate(() => {
+      const svg = document.querySelector<SVGSVGElement>('.highway-svg')!;
+      const moving = svg.querySelector<SVGGElement>('.highway-moving')!;
+      const width = svg.viewBox.baseVal.width;
+      const x = moving.transform.baseVal.consolidate()!.matrix.e;
+      return (width / 2 - x) / Math.max(80, width / 10);
+    });
   const beatsAt = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
   const pauseInsideCountIn = async (range: [number, number]) => {
     await page.waitForFunction(([low, high]) => {
@@ -335,7 +392,7 @@ test('Highway freezes at the paused count-in position and resumes without jumpin
     expect(frozen).toBeLessThan(range[1]);
     // Stationary for the whole paused period.
     await page.waitForTimeout(400);
-    expect(Math.abs(await position() - frozen)).toBeLessThan(0.02);
+    expect(Math.abs((await position()) - frozen)).toBeLessThan(0.02);
     return frozen;
   };
   await expect.poll(position).toBeCloseTo(-4, 1);
@@ -345,7 +402,7 @@ test('Highway freezes at the paused count-in position and resumes without jumpin
   // A paused count-in keeps its position across an iPad-landscape resize.
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.waitForTimeout(200);
-  expect(Math.abs(await position() - first)).toBeLessThan(0.05);
+  expect(Math.abs((await position()) - first)).toBeLessThan(0.05);
   await page.screenshot({ path: testInfo.outputPath('highway-paused-countin-ipad.png') });
   // Record every transform the highway paints from here until past beat 0,
   // spanning a repeated pause/resume cycle inside the same count-in.
@@ -388,10 +445,11 @@ test('Highway colours the expected note directly without secondary hit markers',
   await expect(note).toBeAttached();
   const rect = note.locator('rect');
   await expect(rect).toBeAttached();
-  const readStyle = () => rect.evaluate(element => {
-    const style = getComputedStyle(element);
-    return { fill: style.fill, stroke: style.stroke };
-  });
+  const readStyle = () =>
+    rect.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { fill: style.fill, stroke: style.stroke };
+    });
   await expect.poll(readStyle).toEqual({
     fill: 'rgba(0, 0, 0, 0)',
     stroke: 'rgb(244, 240, 231)',
@@ -406,11 +464,15 @@ test('Highway colours the expected note directly without secondary hit markers',
     late: 'rgb(168, 121, 221)',
   };
   for (const judgement of ['perfect', 'good', 'early', 'late', 'missed']) {
-    await page.evaluate(value => (window as any).rudiment.presentationJudgements([{ expected_id: 'p-0-0', iteration: 0, judgement: value }]), judgement);
+    await page.evaluate(
+      (value) =>
+        (window as any).rudiment.presentationJudgements([{ expected_id: 'p-0-0', iteration: 0, judgement: value }]),
+      judgement,
+    );
     await expect(note).toHaveAttribute('data-judgement', judgement);
     await expect(note).toHaveAttribute('aria-label', new RegExp(judgement));
     await expect(note.locator('.highway-judgement')).toHaveCount(0);
-    const style = await rect.evaluate(element => {
+    const style = await rect.evaluate((element) => {
       const computed = getComputedStyle(element);
       return { fill: computed.fill, stroke: computed.stroke };
     });
@@ -441,10 +503,12 @@ test('authoritative misses remain neutral in Highway while Notation receives the
   await expect(first).toHaveAttribute('data-judgement', 'missed', { timeout: 3000 });
   await expect(first).toHaveAttribute('aria-label', /missed/);
   await expect(first.locator('.highway-judgement')).toHaveCount(0);
-  expect(await first.locator('rect').evaluate(element => {
-    const style = getComputedStyle(element);
-    return { fill: style.fill, stroke: style.stroke };
-  })).toEqual({ fill: 'rgba(0, 0, 0, 0)', stroke: 'rgb(244, 240, 231)' });
+  expect(
+    await first.locator('rect').evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { fill: style.fill, stroke: style.stroke };
+    }),
+  ).toEqual({ fill: 'rgba(0, 0, 0, 0)', stroke: 'rgb(244, 240, 231)' });
 
   await selectDisplayMode(page, 'Notation');
   await expect(page.locator('.vf-notehead[data-judgement="missed"]').first()).toBeAttached();
@@ -461,9 +525,11 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
   await page.getByRole('button', { name: /Start practice/ }).click();
   await page.evaluate(async () => {
     const app = (window as any).rudiment;
-    while (app.audioDiagnostics().currentBeat < 0.24) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    while (app.audioDiagnostics().currentBeat < 0.24)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-    while (app.audioDiagnostics().currentBeat < 0.28) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    while (app.audioDiagnostics().currentBeat < 0.28)
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
   });
 
@@ -472,7 +538,9 @@ test('unmatched live strikes render as lane-aligned red dots and clear on restar
   await expect(dot.first()).toHaveAttribute('data-judgement', 'extra');
   await expect(dot.first()).toHaveAttribute('data-instrument', 'snare');
   await expect(dot.first()).toHaveCSS('fill', 'rgb(216, 61, 53)');
-  const positions = await dot.evaluateAll(elements => elements.map(element => Number(element.getAttribute('data-position'))));
+  const positions = await dot.evaluateAll((elements) =>
+    elements.map((element) => Number(element.getAttribute('data-position'))),
+  );
   expect(positions[0]).toBeGreaterThan(0.2);
   expect(positions[1]).toBeGreaterThan(positions[0]);
   expect(positions[1]).toBeLessThan(0.4);
@@ -507,15 +575,16 @@ test('Highway colours only the scored repetition and disposes when switched away
   await selectLoops(page, '6');
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
-  const hit = async (target: number) => page.evaluate(async (beat) => {
-    const app = (window as any).rudiment;
-    // Keep the intended 10 ms lead at 240 BPM; RAF polling can quantize the
-    // input past the target and make this repeated-note scoring proof flaky.
-    while (app.audioDiagnostics().currentBeat < beat - 0.04) {
-      await new Promise<void>(resolve => setTimeout(resolve, 1));
-    }
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-  }, target);
+  const hit = async (target: number) =>
+    page.evaluate(async (beat) => {
+      const app = (window as any).rudiment;
+      // Keep the intended 10 ms lead at 240 BPM; RAF polling can quantize the
+      // input past the target and make this repeated-note scoring proof flaky.
+      while (app.audioDiagnostics().currentBeat < beat - 0.04) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 1));
+      }
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    }, target);
   await hit(1);
   const first = page.locator('.highway-note[data-note-id="p-0-2"][data-iteration="0"]');
   await expect(first).toHaveAttribute('data-judgement', /perfect|good|early|late/);
@@ -554,11 +623,13 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
   await selectLoops(page, '2');
   await selectDisplayMode(page, 'Highway');
   await page.getByRole('button', { name: /Start practice/ }).click();
-  const hit = async (target: number) => page.evaluate(async (beat) => {
-    const app = (window as any).rudiment;
-    while (app.audioDiagnostics().currentBeat < beat - 0.03) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-  }, target);
+  const hit = async (target: number) =>
+    page.evaluate(async (beat) => {
+      const app = (window as any).rudiment;
+      while (app.audioDiagnostics().currentBeat < beat - 0.03)
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    }, target);
   await hit(1);
   const first = page.locator('.highway-note[data-note-id="p-0-2"][data-iteration="0"]');
   await expect(first).toHaveAttribute('data-judgement', /perfect|good|early|late/);
@@ -597,11 +668,13 @@ test('pause and resume preserve scoring from a later bar with a negative run ori
   await page.getByRole('button', { name: /Start practice/ }).click();
   const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat as number);
   await expect.poll(beat).toBeGreaterThan(4.0);
-  const hit = async (target: number) => page.evaluate(async (targetBeat) => {
-    const app = (window as any).rudiment;
-    while (app.audioDiagnostics().currentBeat < targetBeat - 0.03) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-  }, target);
+  const hit = async (target: number) =>
+    page.evaluate(async (targetBeat) => {
+      const app = (window as any).rudiment;
+      while (app.audioDiagnostics().currentBeat < targetBeat - 0.03)
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+    }, target);
   // Bar 2's notes sit at beats 4.0, 4.5, ... 7.5; hit the middle note so the
   // scorer exists and the next note is still ahead.
   await hit(5);
@@ -631,16 +704,50 @@ test('unsupported instruments are announced and a later snare exercise remounts'
   // GM 39 is a hand clap: classified as other_percussion, which has no
   // dedicated highway lane, so it must still be rejected and announced.
   const track = [0, 0x99, 39, 100, 0x83, 0x60, 0x99, 38, 100, 0x83, 0x60, 0xff, 0x2f, 0];
-  const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
-  await page.route('**/unsupported-highway.mid', route => route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }));
+  const midi = Buffer.from([
+    0x4d,
+    0x54,
+    0x68,
+    0x64,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    1,
+    1,
+    0xe0,
+    0x4d,
+    0x54,
+    0x72,
+    0x6b,
+    0,
+    0,
+    0,
+    track.length,
+    ...track,
+  ]);
+  await page.route('**/unsupported-highway.mid', (route) =>
+    route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }),
+  );
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('#highway svg')).toBeVisible();
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('unsupported-highway.mid', 'Unsupported drums'));
+  await page.evaluate(() =>
+    (window as any).rudiment.loadBundledFromLibrary('unsupported-highway.mid', 'Unsupported drums'),
+  );
   await expect(page.locator('#highway-error')).toContainText('other_percussion');
   await expect(page.locator('#highway-error')).toBeVisible();
   await expect(page.locator('#highway svg')).toHaveCount(0);
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas16_single_paradiddle.mid', 'Single Paradiddle', 'pas16_single_paradiddle'));
+  await page.evaluate(() =>
+    (window as any).rudiment.loadBundledFromLibrary(
+      'public/exercises/rudiments/pas16_single_paradiddle.mid',
+      'Single Paradiddle',
+      'pas16_single_paradiddle',
+    ),
+  );
   await expect(page.locator('#highway-error')).toBeHidden();
   await expect(page.locator('#highway svg')).toBeVisible();
 });
@@ -648,9 +755,18 @@ test('unsupported instruments are announced and a later snare exercise remounts'
 test('an unsupported strike appears in OTHER, not a supported lane', async ({ page }) => {
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
-  await page.evaluate(() => (window as any).rudiment.presentationJudgements([
-    { expected_id: null, event_id: 'clap-hit', actual_beat: 0.5, iteration: 0, instrument: 'other_percussion', judgement: 'wrong_instrument' },
-  ]));
+  await page.evaluate(() =>
+    (window as any).rudiment.presentationJudgements([
+      {
+        expected_id: null,
+        event_id: 'clap-hit',
+        actual_beat: 0.5,
+        iteration: 0,
+        instrument: 'other_percussion',
+        judgement: 'wrong_instrument',
+      },
+    ]),
+  );
   await expect(page.locator('.highway-lane[data-lane="other"]')).toBeVisible();
   const marker = page.locator('.highway-unmatched-hit[data-event-id="clap-hit"]');
   await expect(marker).toBeVisible();
@@ -666,18 +782,54 @@ test('an unsupported strike appears in OTHER, not a supported lane', async ({ pa
 
 test('a late earlier MIDI download cannot replace the most recently selected exercise', async ({ page }) => {
   const track = [0, 0x99, 36, 100, 0, 0xff, 0x2f, 0];
-  const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+  const midi = Buffer.from([
+    0x4d,
+    0x54,
+    0x68,
+    0x64,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    1,
+    1,
+    0xe0,
+    0x4d,
+    0x54,
+    0x72,
+    0x6b,
+    0,
+    0,
+    0,
+    track.length,
+    ...track,
+  ]);
   let release!: () => void;
-  const blocked = new Promise<void>(resolve => { release = resolve; });
-  await page.route('**/slow-exercise.mid', async route => {
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/slow-exercise.mid', async (route) => {
     await blocked;
     await route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' });
   });
   await page.goto('/');
   const request = page.waitForRequest('**/slow-exercise.mid');
-  await page.evaluate(() => { (window as any).__slowMidiLoad = (window as any).rudiment.loadBundledFromLibrary('slow-exercise.mid', 'Older exercise'); });
+  await page.evaluate(() => {
+    (window as any).__slowMidiLoad = (window as any).rudiment.loadBundledFromLibrary(
+      'slow-exercise.mid',
+      'Older exercise',
+    );
+  });
   await request;
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas16_single_paradiddle.mid', 'Newer exercise'));
+  await page.evaluate(() =>
+    (window as any).rudiment.loadBundledFromLibrary(
+      'public/exercises/rudiments/pas16_single_paradiddle.mid',
+      'Newer exercise',
+    ),
+  );
   await expect(page.locator('.exercise-heading strong')).toHaveText('Newer exercise');
   release();
   await page.evaluate(() => (window as any).__slowMidiLoad);
@@ -686,18 +838,37 @@ test('a late earlier MIDI download cannot replace the most recently selected exe
 
 test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', async ({ page }) => {
   const track = [
-    0, 0x99, 36, 100,
-    0, 0x99, 38, 100,
-    0, 0x99, 42, 100,
-    0, 0x99, 50, 100,
-    0, 0x99, 43, 100,
-    0, 0x99, 49, 100,
-    0, 0x99, 51, 100,
-    0x81, 0x70, 0x99, 46, 100,
-    0, 0xff, 0x2f, 0,
+    0, 0x99, 36, 100, 0, 0x99, 38, 100, 0, 0x99, 42, 100, 0, 0x99, 50, 100, 0, 0x99, 43, 100, 0, 0x99, 49, 100, 0, 0x99,
+    51, 100, 0x81, 0x70, 0x99, 46, 100, 0, 0xff, 0x2f, 0,
   ];
-  const midi = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 1, 0xe0, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
-  await page.route('**/kit-highway.mid', route => route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }));
+  const midi = Buffer.from([
+    0x4d,
+    0x54,
+    0x68,
+    0x64,
+    0,
+    0,
+    0,
+    6,
+    0,
+    0,
+    0,
+    1,
+    1,
+    0xe0,
+    0x4d,
+    0x54,
+    0x72,
+    0x6b,
+    0,
+    0,
+    0,
+    track.length,
+    ...track,
+  ]);
+  await page.route('**/kit-highway.mid', (route) =>
+    route.fulfill({ status: 200, body: midi, contentType: 'audio/midi' }),
+  );
   await page.goto('/');
   await selectDisplayMode(page, 'Highway');
   await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('kit-highway.mid', 'Kit Highway'));
@@ -711,11 +882,24 @@ test('Highway renders simultaneous kit notes in kick, snare and hi-hat lanes', a
   await expect(page.locator('.highway-note[data-instrument="crash"][data-lane="crash"]')).toHaveCount(1);
   await expect(page.locator('.highway-note[data-instrument="ride"][data-lane="ride"]')).toHaveCount(1);
   // Left-hand lane labels appear once per lane in the pitch-ladder order.
-  await expect(page.locator('.highway-lane-name')).toHaveText(['KICK', 'TOM 3', 'SNARE', 'TOM 2', 'TOM 1', 'HI-HAT', 'RIDE', 'CRASH']);
-  const laneY = await page.locator('.highway-note').evaluateAll(notes => Object.fromEntries(notes.map(note => {
-    const transform = note.getAttribute('transform') ?? '';
-    return [note.getAttribute('data-instrument'), Number(transform.match(/ ([\d.]+)\)$/)?.[1])];
-  })));
+  await expect(page.locator('.highway-lane-name')).toHaveText([
+    'KICK',
+    'TOM 3',
+    'SNARE',
+    'TOM 2',
+    'TOM 1',
+    'HI-HAT',
+    'RIDE',
+    'CRASH',
+  ]);
+  const laneY = await page.locator('.highway-note').evaluateAll((notes) =>
+    Object.fromEntries(
+      notes.map((note) => {
+        const transform = note.getAttribute('transform') ?? '';
+        return [note.getAttribute('data-instrument'), Number(transform.match(/ ([\d.]+)\)$/)?.[1])];
+      }),
+    ),
+  );
   expect(laneY.kick).not.toBe(laneY.snare);
   expect(laneY.snare).not.toBe(laneY.closed_hat);
   // Every lane hosts at most one note except the shared hi-hat lane, so the
@@ -765,7 +949,9 @@ test('Highway repositions stable note IDs when a noncontiguous selection changes
 
 test('grace strokes remain distinct without changing their onset positions', async ({ page }, testInfo) => {
   await page.goto('/');
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'));
+  await page.evaluate(() =>
+    (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'),
+  );
   await expect(page.locator('.exercise-heading strong')).toHaveText('Flam');
   await selectDisplayMode(page, 'Highway');
   await expect(page.locator('.highway-note[data-grace="true"]').first()).toBeVisible();
@@ -788,19 +974,25 @@ test('grace strokes remain distinct without changing their onset positions', asy
   }
   const graceNote = page.locator('.highway-note[data-grace="true"]').first();
   const graceId = await graceNote.getAttribute('data-note-id');
-  await page.evaluate(id => (window as any).rudiment.presentationJudgements([{ expected_id: id, iteration: 0, judgement: 'good' }]), graceId);
+  await page.evaluate(
+    (id) => (window as any).rudiment.presentationJudgements([{ expected_id: id, iteration: 0, judgement: 'good' }]),
+    graceId,
+  );
   await expect(graceNote).toHaveAttribute('data-judgement', 'good');
   await expect(graceNote.locator('.highway-judgement')).toHaveCount(0);
   await expect(graceNote.locator('rect')).toHaveCSS('fill', 'rgb(115, 217, 147)');
   await page.screenshot({ path: testInfo.outputPath('highway-flams.png') });
-  await page.evaluate(() => (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas31_drag.mid', 'Drag'));
+  await page.evaluate(() =>
+    (window as any).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas31_drag.mid', 'Drag'),
+  );
   await expect(page.locator('.exercise-heading strong')).toHaveText('Drag');
   await expect(page.locator('.highway-note[data-grace-row="2"]').first()).toBeVisible();
   const drag = await page.evaluate(() => {
     const notes = [...document.querySelectorAll('.highway-note[data-grace="true"]')];
     return notes.flatMap((note, index) => {
       const next = notes[index + 1];
-      if (!next || Number(next.getAttribute('data-position')) - Number(note.getAttribute('data-position')) >= 0.15) return [];
+      if (!next || Number(next.getAttribute('data-position')) - Number(note.getAttribute('data-position')) >= 0.15)
+        return [];
       const first = note.querySelector('rect')!.getBoundingClientRect();
       const second = next.querySelector('rect')!.getBoundingClientRect();
       return [{ xGap: second.x - first.x, verticalGap: first.top - second.bottom }];
@@ -820,10 +1012,17 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
     const app = (window as any).rudiment;
     const state = { updates: 0, disposed: 0, initialized: 0, model: null as any, handle: null as any };
     state.handle = app.mountPresentationRenderer({
-      initialize() { state.initialized++; },
-      update(model: unknown) { state.model = model; state.updates++; },
+      initialize() {
+        state.initialized++;
+      },
+      update(model: unknown) {
+        state.model = model;
+        state.updates++;
+      },
       resize() {},
-      dispose() { state.disposed++; },
+      dispose() {
+        state.disposed++;
+      },
     });
     (window as any).__presentation = state;
   });
@@ -845,14 +1044,17 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
   await selectLoops(page, '2');
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.timeline.bars)).toEqual([0, 2]);
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.tempoBpm)).toBe(60);
-  const mapped = await page.evaluate(() => (window as any).__presentation.model.notes.find((note: any) => note.id === 'p-2-0'));
+  const mapped = await page.evaluate(() =>
+    (window as any).__presentation.model.notes.find((note: any) => note.id === 'p-2-0'),
+  );
   expect(mapped.beat).toBe(8);
   expect(mapped.position).toBe(4);
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.playback.phase)).toBe('running');
   const hit = await page.evaluate(async () => {
-    const app = (window as any).rudiment, state = (window as any).__presentation;
-    const next = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const app = (window as any).rudiment,
+      state = (window as any).__presentation;
+    const next = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     while (app.audioDiagnostics().currentBeat < 0.96) await next();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
     for (let frame = 0; frame < 20; frame++) {
@@ -867,13 +1069,22 @@ test('real transport, noncontiguous selection and Rust feedback reach a mounted 
   if (!hit) throw new Error('No matching live feedback');
   expect(hit.note.judgement).toMatch(/perfect|good|early|late/);
   expect(hit.note.judgement).toBe(hit.notation);
-  await expect.poll(() => page.evaluate(() => (window as any).__presentation.model.timeline.iteration), { timeout: 10_000 }).toBe(1);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__presentation.model.timeline.iteration), { timeout: 10_000 })
+    .toBe(1);
   // The first note in the new loop may already be a legitimate live miss;
   // feedback from iteration zero must not colour the still-future target.
-  expect(await page.evaluate(() => (window as any).__presentation.model.notes.find((note: any) => note.id === 'p-0-2' && note.iteration === 1)?.judgement)).toBeNull();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as any).__presentation.model.notes.find((note: any) => note.id === 'p-0-2' && note.iteration === 1)
+          ?.judgement,
+    ),
+  ).toBeNull();
   const repeatedHit = await page.evaluate(async () => {
-    const app = (window as any).rudiment, state = (window as any).__presentation;
-    const next = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const app = (window as any).rudiment,
+      state = (window as any).__presentation;
+    const next = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     while (app.audioDiagnostics().currentBeat < 8.96) await next();
     if (app.audioDiagnostics().currentBeat > 9.15) throw new Error('Missed repeated hit window');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
@@ -910,22 +1121,35 @@ test('a late-mounted or failing renderer does not own the transport', async ({ p
   await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(0.1);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat))
+    .toBeGreaterThan(0.1);
   const result = await page.evaluate(() => {
     const app = (window as any).rudiment;
     const state = { model: null as any, failed: false, disposed: 0, viewport: null as any };
     (window as any).__latePresentation = state;
     const handle = app.mountPresentationRenderer({
       initialize() {},
-      update(model: unknown) { if (state.failed) throw new Error('test renderer failure'); state.model = model; },
-      resize(viewport: unknown) { state.viewport = viewport; },
-      dispose() { state.disposed++; },
+      update(model: unknown) {
+        if (state.failed) throw new Error('test renderer failure');
+        state.model = model;
+      },
+      resize(viewport: unknown) {
+        state.viewport = viewport;
+      },
+      dispose() {
+        state.disposed++;
+      },
     });
     handle.resize({ width: 800, height: 300 });
     const beat = app.audioDiagnostics().currentBeat;
     const position = state.model.position;
     let duplicateRejected = false;
-    try { app.mountPresentationRenderer({}); } catch { duplicateRejected = true; }
+    try {
+      app.mountPresentationRenderer({});
+    } catch {
+      duplicateRejected = true;
+    }
     state.failed = true;
     return { beat, position, duplicateRejected };
   });
@@ -934,7 +1158,9 @@ test('a late-mounted or failing renderer does not own the transport', async ({ p
   await expect.poll(() => page.evaluate(() => (window as any).__latePresentation.disposed)).toBe(1);
   expect(await page.evaluate(() => (window as any).__latePresentation.viewport)).toEqual({ width: 800, height: 300 });
   expect(await page.evaluate(() => (window as any).rudiment.presentationActive())).toBe(false);
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(result.beat);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat))
+    .toBeGreaterThan(result.beat);
   expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
 });
 
@@ -944,7 +1170,14 @@ test('paused selection seeks through the normal app flow and restart resets the 
   await page.evaluate(() => {
     const state = { model: null as any };
     (window as any).__presentation = state;
-    (window as any).rudiment.mountPresentationRenderer({ initialize() {}, update(model: unknown) { state.model = model; }, resize() {}, dispose() {} });
+    (window as any).rudiment.mountPresentationRenderer({
+      initialize() {},
+      update(model: unknown) {
+        state.model = model;
+      },
+      resize() {},
+      dispose() {},
+    });
   });
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
@@ -985,24 +1218,38 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
   // all anchors come from the single stylesheet; afterwards each comes from
   // its own <link>, so a missing or reordered file fails here.
   const selectors = await page.evaluate(() => {
-    const collect = (rules: CSSRuleList): string[] => [...rules].flatMap(rule => {
-      if (rule instanceof CSSStyleRule) return [rule.selectorText];
-      if ('cssRules' in rule) return collect((rule as CSSGroupingRule).cssRules);
-      return [];
-    });
-    return [...document.styleSheets].flatMap(sheet => {
-      try { return collect(sheet.cssRules); } catch { return []; }
-    }).join('\n');
+    const collect = (rules: CSSRuleList): string[] =>
+      [...rules].flatMap((rule) => {
+        if (rule instanceof CSSStyleRule) return [rule.selectorText];
+        if ('cssRules' in rule) return collect((rule as CSSGroupingRule).cssRules);
+        return [];
+      });
+    return [...document.styleSheets]
+      .flatMap((sheet) => {
+        try {
+          return collect(sheet.cssRules);
+        } catch {
+          return [];
+        }
+      })
+      .join('\n');
   });
-  for (const anchor of ['.library-topbar-trigger', '.learning-paths-modal', '.delete-confirm-backdrop', '.coach-cue', '.drawer-scroll a.wide-button']) {
+  for (const anchor of [
+    '.library-topbar-trigger',
+    '.learning-paths-modal',
+    '.modal-shell',
+    '.delete-confirm-backdrop',
+    '.coach-cue',
+    '.drawer-scroll a.wide-button',
+  ]) {
     expect(selectors, `${anchor} stays loaded`).toContain(anchor);
   }
 
   const readDialogs = async () => {
     await page.locator('#midi-library-trigger').click();
-    const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+    const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
     await expect(libraryDialog).toBeVisible();
-    const library = await page.locator('.library-modal').evaluate(element => {
+    const library = await page.locator('.library-modal').evaluate((element) => {
       const modal = getComputedStyle(element);
       return {
         width: modal.width,
@@ -1019,7 +1266,7 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
     await page.locator('#learning-paths-trigger').click();
     const pathsDialog = page.getByRole('dialog', { name: 'Learning paths' });
     await expect(pathsDialog).toBeVisible();
-    const pathways = await page.locator('.learning-paths-modal').evaluate(element => {
+    const pathways = await page.locator('.learning-paths-modal').evaluate((element) => {
       const modal = getComputedStyle(element);
       return {
         width: modal.width,
@@ -1034,34 +1281,57 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
   };
 
   expect(await readDialogs()).toEqual({
-    library: { width: '680px', height: '650px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
+    library: {
+      width: '680px',
+      height: '650px',
+      display: 'flex',
+      direction: 'column',
+      overflow: 'hidden',
+      filterDisplay: 'flex',
+    },
     pathways: { width: '680px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
   });
-  const readCue = () => page.evaluate(() => {
-    const cue = document.createElement('div');
-    cue.className = 'coach-cue';
-    const label = document.createElement('span');
-    label.className = 'coach-cue-label';
-    cue.append(label);
-    document.body.append(cue);
-    const labelStyle = getComputedStyle(label);
-    const value = {
-      pointerEvents: getComputedStyle(cue).pointerEvents,
-      transitionProperty: labelStyle.transitionProperty,
-      transitionDuration: labelStyle.transitionDuration,
-    };
-    cue.remove();
-    return value;
-  });
+  const readCue = () =>
+    page.evaluate(() => {
+      const cue = document.createElement('div');
+      cue.className = 'coach-cue';
+      const label = document.createElement('span');
+      label.className = 'coach-cue-label';
+      cue.append(label);
+      document.body.append(cue);
+      const labelStyle = getComputedStyle(label);
+      const value = {
+        pointerEvents: getComputedStyle(cue).pointerEvents,
+        transitionProperty: labelStyle.transitionProperty,
+        transitionDuration: labelStyle.transitionDuration,
+      };
+      cue.remove();
+      return value;
+    });
   // Desktop first, then the compact width already used above: the cue keeps
   // its non-interactive presentation and motion at both sizes.
-  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: '0.18s' });
+  expect(await readCue()).toEqual({
+    pointerEvents: 'none',
+    transitionProperty: 'opacity',
+    transitionDuration: '0.18s',
+  });
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await readDialogs()).toEqual({
-    library: { width: '335px', height: '700px', display: 'flex', direction: 'column', overflow: 'auto', filterDisplay: 'flex' },
+    library: {
+      width: '335px',
+      height: '700px',
+      display: 'flex',
+      direction: 'column',
+      overflow: 'hidden',
+      filterDisplay: 'flex',
+    },
     pathways: { width: '335px', display: 'flex', direction: 'column', overviewDisplay: 'flex' },
   });
-  expect(await readCue()).toEqual({ pointerEvents: 'none', transitionProperty: 'opacity', transitionDuration: '0.18s' });
+  expect(await readCue()).toEqual({
+    pointerEvents: 'none',
+    transitionProperty: 'opacity',
+    transitionDuration: '0.18s',
+  });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const reduced = await readCue();
   expect(reduced.pointerEvents).toBe('none');
@@ -1069,17 +1339,38 @@ test('separated stylesheets keep dialog, cue and reduced-motion presentation', a
   expect(parseFloat(reduced.transitionDuration)).toBeLessThanOrEqual(0.001);
 });
 
-test('simulated Web MIDI still reaches the shared scorer and notation while a renderer is mounted', async ({ page }) => {
+test('simulated Web MIDI still reaches the shared scorer and notation while a renderer is mounted', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     const input = {
-      id: 'presentation-kit', name: 'Presentation Kit', manufacturer: 'Rudiment', type: 'input', state: 'connected', connection: 'open',
-      onmidimessage: null as null | ((event: unknown) => void), onstatechange: null,
-      open: async () => input, close: async () => input, addEventListener: () => {}, removeEventListener: () => {},
+      id: 'presentation-kit',
+      name: 'Presentation Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as null | ((event: unknown) => void),
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
       dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
-    const access = { inputs: new Map([[input.id, input]]), outputs: new Map(), sysexEnabled: false, onstatechange: null, addEventListener: () => {}, removeEventListener: () => {} };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
     Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
-    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: 'granted', onchange: null }) } });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
     (window as any).__presentationInput = input;
   });
   await page.goto('/');
@@ -1087,16 +1378,26 @@ test('simulated Web MIDI still reaches the shared scorer and notation while a re
   await page.evaluate(() => {
     const state = { model: null as any };
     (window as any).__presentation = state;
-    (window as any).rudiment.mountPresentationRenderer({ initialize() {}, update(model: unknown) { state.model = model; }, resize() {}, dispose() {} });
+    (window as any).rudiment.mountPresentationRenderer({
+      initialize() {},
+      update(model: unknown) {
+        state.model = model;
+      },
+      resize() {},
+      dispose() {},
+    });
   });
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await expect.poll(() => page.evaluate(() => typeof (window as any).__presentationInput.onmidimessage)).toBe('function');
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as any).__presentationInput.onmidimessage))
+    .toBe('function');
   await page.getByRole('button', { name: /Start practice/ }).click();
   const result = await page.evaluate(async () => {
-    const app = (window as any).rudiment, state = (window as any).__presentation;
-    const next = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const app = (window as any).rudiment,
+      state = (window as any).__presentation;
+    const next = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     while (app.audioDiagnostics().currentBeat < 0.96) await next();
     (window as any).__presentationInput.dispatch([0x99, 38, 100]);
     for (let frame = 0; frame < 20; frame++) {

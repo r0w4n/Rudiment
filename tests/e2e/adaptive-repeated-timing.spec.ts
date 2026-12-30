@@ -171,7 +171,7 @@ async function importExercise(
   eighths = false,
 ): Promise<void> {
   await page.locator('#midi-library-trigger').click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await library.getByRole('button', { name: 'Import MIDI' }).click();
   await (
@@ -755,8 +755,8 @@ test('ordinary Performance after assisted Coach and cancelled speed work matches
     });
     await installMidiDrumInput(target, '__repeatedTimingMidiInput');
     await target.goto('/');
-    await target.getByRole('button', { name: /MIDI library/ }).click();
-    const library = target.getByRole('dialog', { name: 'MIDI library' });
+    await target.getByRole('button', { name: /Exercise library/ }).click();
+    const library = target.getByRole('dialog', { name: 'Exercise library' });
     await library
       .locator('.bundled-entry .library-load')
       .filter({ has: target.locator('strong', { hasText: /^Singles - eighths$/ }) })

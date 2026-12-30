@@ -192,12 +192,13 @@ test('the stage map shows available stages, recommendation, evidence, per-skill 
   expect(focusInside).toBe(true);
 
   // The last focusable control is the final summary disclosure: Tab from it
-  // wraps to Close, and Shift+Tab from Close wraps back to it. Without
-  // `summary` in the trap's selector this wrap-around would fail.
+  // wraps to the first header action (All paths), and Shift+Tab from there
+  // wraps back to it. Without `summary` in the trap's selector this
+  // wrap-around would fail.
   const lastSummary = modal.locator('.stage-map-pool-skills > summary');
   await lastSummary.focus();
   await page.keyboard.press('Tab');
-  await expect(page.locator('#learning-paths-close')).toBeFocused();
+  await expect(modal.locator('.learning-path-back')).toBeFocused();
   await page.keyboard.press('Shift+Tab');
   await expect(lastSummary).toBeFocused();
   await expect
@@ -383,12 +384,15 @@ async function seedStageZeroComplete(page: import('@playwright/test').Page) {
 async function modalViewportOverlap(page: import('@playwright/test').Page, selector: string) {
   return page.evaluate((target: string) => {
     const modal = document.getElementById('learning-paths-dialog');
+    const body = document.getElementById('learning-paths-body');
     const element = document.querySelector<HTMLElement>(target);
-    if (!modal || !element) return null;
-    const modalRect = modal.getBoundingClientRect();
+    if (!modal || !body || !element) return null;
+    const header = modal.querySelector('.modal-shell-header');
+    const inHeader = header?.contains(element) ?? false;
+    const clip = inHeader ? modal.getBoundingClientRect() : body.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
-    const overlapX = Math.max(0, Math.min(rect.right, modalRect.right) - Math.max(rect.left, modalRect.left));
-    const overlapY = Math.max(0, Math.min(rect.bottom, modalRect.bottom) - Math.max(rect.top, modalRect.top));
+    const overlapX = Math.max(0, Math.min(rect.right, clip.right) - Math.max(rect.left, clip.left));
+    const overlapY = Math.max(0, Math.min(rect.bottom, clip.bottom) - Math.max(rect.top, clip.top));
     return (overlapX * overlapY) / Math.max(1, rect.width * rect.height);
   }, selector);
 }

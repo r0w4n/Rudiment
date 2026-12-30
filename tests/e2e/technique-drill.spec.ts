@@ -10,12 +10,9 @@ import { setTempo } from './rudiment-helpers';
 async function loadPas04(page: Page) {
   await openApp(page);
   await page.locator('#midi-library-trigger').click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   await library.getByLabel('Search exercises').fill('Multiple Bounce');
-  await library
-    .locator('.bundled-entry .library-load')
-    .filter({ hasText: 'Multiple Bounce Roll' })
-    .click();
+  await library.locator('.bundled-entry .library-load').filter({ hasText: 'Multiple Bounce Roll' }).click();
   await expect(library).toBeHidden();
   await expect(page.locator('.exercise-heading strong')).toHaveText('Multiple Bounce Roll');
   await expect(page.locator('.exercise-guidance')).toBeVisible();
@@ -48,8 +45,7 @@ test('exercise guidance fits the fixed workspace at desktop and narrow sizes', a
           guidanceRect!.bottom <= appRect.bottom + 1,
         guidanceClipped: Boolean(
           guidance &&
-            (guidance.scrollWidth > guidance.clientWidth + 1 ||
-              guidance.scrollHeight > guidance.clientHeight + 1),
+          (guidance.scrollWidth > guidance.clientWidth + 1 || guidance.scrollHeight > guidance.clientHeight + 1),
         ),
         buttonInside:
           Boolean(buttonRect) &&
@@ -134,9 +130,7 @@ test('technique drill is gated by Coach, ends cleanly and manual starts return t
   await expect(startButton).toContainText('Pause');
   await expect(drillIndicator).toBeHidden();
   await expect(resultDialog).toBeVisible({ timeout: 30_000 });
-  await expect
-    .poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length)
-    .toBe(2);
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(2);
   await resultDialog.getByRole('button', { name: 'Back to score' }).click();
   await expect(resultDialog).toBeHidden();
 
@@ -149,7 +143,5 @@ test('technique drill is gated by Coach, ends cleanly and manual starts return t
   await expect(startButton).toContainText('Pause');
   await expect(drillIndicator).toBeHidden();
   await expect(resultDialog).toBeVisible({ timeout: 20_000 });
-  await expect
-    .poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length)
-    .toBe(3);
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(3);
 });

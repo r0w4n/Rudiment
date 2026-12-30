@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 
 // Issue #278 symptoms A/B/C: single-bar adaptive remediation must behave
 // correctly across same-bar repeats and bar advancement.
@@ -314,10 +314,7 @@ async function playAttempt(page: Page, plan: PlayPlan) {
               );
             }
             if (count === 16 - (skip?.length ?? 0)) {
-              setTimeout(
-                () => resolve({ boundary: downbeat, dispatched, beatMs }),
-                lastAt - performance.now() + 60,
-              );
+              setTimeout(() => resolve({ boundary: downbeat, dispatched, beatMs }), lastAt - performance.now() + 60);
               return;
             }
           }
@@ -344,7 +341,7 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and stay
   test.setTimeout(240_000);
   await installMidiInput(page);
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
   await (
@@ -447,9 +444,7 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and stay
 
   const bars = await noteBars(page);
   expect(bars.length).toBe(BARS * NOTES_PER_BAR);
-  const barNoteIndices = bars
-    .map((bar, index) => (bar === '0' ? index : -1))
-    .filter((index) => index >= 0);
+  const barNoteIndices = bars.map((bar, index) => (bar === '0' ? index : -1)).filter((index) => index >= 0);
   expect(barNoteIndices.length, 'sixteen engraved notes in the guided bar').toBe(NOTES_PER_BAR);
 
   const repeatSamples = await getSamples(page);
@@ -526,9 +521,7 @@ test('repeated remedial bar resets feedback, registers all sixteen hits and stay
   // The unchanged-tempo repeat restarts nothing: the transport stays
   // continuously active across the boundary and the beat never goes negative
   // (no count-in lead-in) in the repeated attempt.
-  const around = repeatSamples.filter(
-    (sample) => sample.t > repeat.boundary - 350 && sample.t < repeat.boundary + 350,
-  );
+  const around = repeatSamples.filter((sample) => sample.t > repeat.boundary - 350 && sample.t < repeat.boundary + 350);
   expect(around.length, 'transport sampled across the boundary').toBeGreaterThan(10);
   expect(
     around.every((sample) => sample.beat !== null),

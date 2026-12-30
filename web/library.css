@@ -1,10 +1,6 @@
 .library-topbar-trigger{position:relative}.library-count{position:absolute;top:-3px;right:-5px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border:2px solid #111614;border-radius:999px;background:var(--teal);color:#08231c;font:800 7px Manrope,sans-serif;line-height:1}
-.library-modal{width:min(760px,100%);height:min(650px,90vh);display:flex;flex-direction:column;overflow:hidden}
-.library-modal-header{margin-bottom:12px}
-.library-modal-header p{margin:5px 0 0;color:var(--muted);font-size:11px}
-.library-header-actions{display:flex;flex:0 0 auto;align-items:center;gap:8px}
-.stats-modal-header .library-import{width:auto;height:38px;padding:0 13px;border:1px solid #3a4741;border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800;white-space:nowrap}
-.library-import:hover,.library-import:focus-visible{border-color:#65b49e;color:#d8eee6}
+.library-modal{height:min(650px,90vh);height:min(650px,90dvh)}
+.modal-shell-actions .library-import{padding:0 13px}
 /* Library filters (issue 117): a single bar above the scrolling list so the
    controls stay accessible while the compact list scrolls beneath it. */
 .library-filter-bar{display:flex;align-items:center;gap:8px;margin-bottom:8px}
@@ -23,7 +19,7 @@
 .library-reset{min-height:36px;padding:0 12px;border:1px solid #3a4741;border-radius:8px;background:#1b231f;color:#cbd6d0;font-size:11px;font-weight:800;white-space:nowrap}
 .library-reset:hover,.library-reset:focus-visible{border-color:#65b49e;color:#d8eee6}
 .library-result-count{margin:0 0 8px;color:#8e9b94;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
-.library-page{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:7px;padding:2px;scrollbar-width:thin}
+.library-page{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:7px;padding:2px}
 .library-card{min-width:0;min-height:66px;display:flex;align-items:stretch;border:1px solid #303b36;border-radius:12px;background:#1a211e;overflow:hidden}
 .library-card:hover{border-color:#4c6057;background:#1d2723}
 .library-card .library-load{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:10px 12px;text-align:left;background:transparent;color:#dbe4df}

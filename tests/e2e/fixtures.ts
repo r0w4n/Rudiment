@@ -195,8 +195,9 @@ export async function setLatencyOffset(page: Page, value: string) {
   }, value);
 }
 
-// Issue 761: nothing inside the learning-paths dialog may scroll separately;
-// the modal itself is the only scroll region.
+// Issue 811: the shared modal shell has exactly one scroll region — its body.
+// Nothing inside the dialog may add another scroller; the fixed header stays
+// outside the scrolling content.
 export async function expectSingleScrollRegion(page: Page) {
   const nested = await page.evaluate(() => {
     const dialog = document.getElementById('learning-paths-dialog');
@@ -208,7 +209,7 @@ export async function expectSingleScrollRegion(page: Page) {
       })
       .map((element) => element.id || element.className || element.tagName);
   });
-  baseExpect(nested).toEqual([]);
+  baseExpect(nested).toEqual(['learning-paths-body']);
 }
 
 // Advanced playhead diagnostics are collapsed by default each time Settings

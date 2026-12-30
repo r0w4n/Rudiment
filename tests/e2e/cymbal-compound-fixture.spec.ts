@@ -8,7 +8,7 @@ const fixtures = [
 test('imports the cymbal and 6/8 fixtures into notation and highway views', async ({ page }) => {
   await page.goto('/');
   const trigger = page.locator('#midi-library-trigger');
-  const dialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const dialog = page.getByRole('dialog', { name: 'Exercise library' });
   for (const fixture of fixtures) {
     const chooser = page.waitForEvent('filechooser');
     await trigger.click();

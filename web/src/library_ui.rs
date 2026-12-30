@@ -1,4 +1,4 @@
-//! MIDI library state, trigger and dialog.
+//! Exercise library state, trigger and dialog.
 //!
 //! The library's filter signals, catalogue result memos and persisted
 //! selections live here, together with the topbar trigger and the always
@@ -9,19 +9,19 @@
 use std::rc::Rc;
 
 use leptos::prelude::*;
-use lucide_leptos::{FolderOpen, Star, X};
+use lucide_leptos::{FolderOpen, Star};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
+use crate::modal_shell::ModalShell;
 use crate::{
     BuiltinRudiment, Difficulty, Exercise, Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES,
     LIBRARY_TECHNIQUES, LIBRARY_TYPES, LibraryFilters, MAX_MIDI_FILE_BYTES, MidiFileCallback,
     SavedLibraryFilters, SavedMidiImport, browsable_builtin_catalogue, browsable_builtin_count,
-    builtin_instruments, builtin_type, choose_midi, delete_import, keyboard_targets_control,
-    keyboard_targets_form_field, library_display_order, load_bundled_from_library,
-    load_saved_import, parse_difficulty_label, parse_midi, persist_favourites,
-    sanitise_library_facet, save_last_import, save_library_filters, saved_library_filters,
-    trap_dialog_tab,
+    builtin_instruments, builtin_type, choose_midi, delete_import, library_display_order,
+    load_bundled_from_library, load_saved_import, parse_difficulty_label, parse_midi,
+    persist_favourites, sanitise_library_facet, save_last_import, save_library_filters,
+    saved_library_filters, trap_dialog_tab,
 };
 
 /// Handles created by [`init_library_filters`]. Fields read outside the
@@ -45,6 +45,9 @@ pub(super) struct LibraryBindings {
 
 /// Restores the persisted filter selections and creates every library filter
 /// signal, result memo and persistence effect exactly once per app.
+// Keeps every persisted filter, memo and effect in one startup sequence so
+// their dependency order stays visible.
+#[allow(clippy::too_many_lines)]
 pub(super) fn init_library_filters(
     library_open: RwSignal<bool>,
     saved_imports: RwSignal<Vec<SavedMidiImport>>,
@@ -175,8 +178,8 @@ pub(super) fn init_library_filters(
         library_technique,
         library_instruments,
         library_favourites_only,
-        library_filters_expanded,
         favourites,
+        library_filters_expanded,
         library_builtin_results,
         library_import_results,
         library_active_filters,
@@ -253,6 +256,8 @@ pub(super) struct LibraryTriggerInputs {
     pub(super) pending_import_delete: RwSignal<Option<(String, String)>>,
 }
 
+// Keeps the trigger inputs grouped at the call site; only Copy signals are read.
+#[allow(clippy::needless_pass_by_value)]
 pub(super) fn library_trigger(inputs: LibraryTriggerInputs) -> impl IntoView {
     let LibraryTriggerInputs {
         library_open,
@@ -260,7 +265,7 @@ pub(super) fn library_trigger(inputs: LibraryTriggerInputs) -> impl IntoView {
         pending_import_delete,
     } = inputs;
     view! {
-                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("MIDI library · {} exercises",saved_imports.get().len()+browsable_builtin_count()) title=move || format!("MIDI library · {} exercises",saved_imports.get().len()+browsable_builtin_count()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
+                  <button id="midi-library-trigger" class="stats-trigger library-topbar-trigger" aria-label=move || format!("Exercise library · {} exercises",saved_imports.get().len()+browsable_builtin_count()) title=move || format!("Exercise library · {} exercises",saved_imports.get().len()+browsable_builtin_count()) aria-haspopup="dialog" aria-expanded=move || library_open.get().to_string() on:click=move |_|{
                     pending_import_delete.set(None);
                     library_open.set(true);
                     focus_library_close();
@@ -283,6 +288,10 @@ pub(super) struct LibraryDialogInputs {
     pub(super) selected_import: RwSignal<Option<String>>,
 }
 
+// The dialog owns the complete markup for the unified list, filter panel and
+// delete confirmation; splitting it would separate reactive closures from the
+// elements they mount.
+#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(super) fn library_dialog(
     bindings: LibraryBindings,
     inputs: LibraryDialogInputs,
@@ -313,27 +322,17 @@ pub(super) fn library_dialog(
         import_error,
         selected_import,
     } = inputs;
+    let shell_class = Signal::derive(|| "library-modal".to_string());
+    let show_footer = Signal::derive(|| false);
+    let inert = Signal::derive(move || pending_import_delete.get().is_some());
+    let subtitle=view!{<p>{move || format!("{} built-in · {} personal",browsable_builtin_count(),saved_imports.get().len())}</p>}.into_any();
+    let import_action=view!{<button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
+      stop();
+      choose_midi(callback.as_ref().as_ref().unchecked_ref(), MAX_MIDI_FILE_BYTES);
+    }}>"Import MIDI"</button>}.into_any();
     view! {
             <div class=move || if library_open.get(){"stats-backdrop library-backdrop"}else{"stats-backdrop library-backdrop hidden"} on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}>
-              <section id="midi-library-dialog" class="stats-modal library-modal" role="dialog" aria-modal="true" aria-labelledby="midi-library-title" inert=move || pending_import_delete.get().is_some() on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
-                match event.key().as_str(){
-                  "Escape"=>{event.prevent_default();event.stop_propagation();pending_import_delete.set(None);library_open.set(false);restore_library_focus();},
-                  "Tab"=>trap_dialog_tab(&event,"#midi-library-dialog"),
-                  "j"|"J"|"r"|"R" if !keyboard_targets_form_field(&event)=>{event.prevent_default();event.stop_propagation();},
-                  " " if !keyboard_targets_control(&event)&&!keyboard_targets_form_field(&event)=>{event.prevent_default();event.stop_propagation();},
-                  _=>{},
-                }
-              }>
-                <div class="stats-modal-header library-modal-header">
-                  <div><span class="eyebrow">"EXERCISES"</span><h2 id="midi-library-title">"MIDI library"</h2><p>{move || format!("{} built-in · {} personal",browsable_builtin_count(),saved_imports.get().len())}</p></div>
-                  <div class="library-header-actions">
-                    <button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
-                      stop();
-                      choose_midi(callback.as_ref().as_ref().unchecked_ref(), MAX_MIDI_FILE_BYTES);
-                    }}>"Import MIDI"</button>
-                    <button id="midi-library-close" aria-label="Close MIDI library" on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}><X size=20/></button>
-                  </div>
-                </div>
+              <ModalShell id="midi-library-dialog" shell_class=shell_class labelled_by="midi-library-title" eyebrow="EXERCISES" title="Exercise library" subtitle=subtitle primary_action=import_action close_id="midi-library-close" close_label="Close exercise library" close_signal=library_open pending_import_delete=Some(pending_import_delete) restore_focus=restore_library_focus swallow_shortcuts=true inert=inert body_id="midi-library-body" show_footer=show_footer>
                 <section class="library-current-file" aria-label="Current file information">
                   <div class="library-current-file-heading">
                     <div><span class="eyebrow">"CURRENT FILE"</span><strong>{move || if imported_name.get().is_empty(){exercise.get().title}else{imported_name.get()}}</strong></div>
@@ -358,7 +357,7 @@ pub(super) fn library_dialog(
                 </div>
                 <div id="library-filter-panel" class=move || if library_filters_expanded.get(){"library-filter-panel"}else{"library-filter-panel hidden"} role="group" aria-label="Exercise filters">
                   <select aria-label="Exercise source" prop:value=move || library_source.get() on:change=move |event|library_source.set(event_target_value(&event))><option value="All">"All sources"</option><option value="Built-in">"Built-in"</option><option value="Your imports">"Your imports"</option></select>
-                  <select aria-label="Exercise difficulty" disabled=move || library_source.get()=="Your imports" prop:value=move || library_difficulty.get().map(Difficulty::label).unwrap_or("All") on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select>
+                  <select aria-label="Exercise difficulty" disabled=move || library_source.get()=="Your imports" prop:value=move || library_difficulty.get().map_or("All", Difficulty::label) on:change=move |event|{let value=event_target_value(&event);library_difficulty.set(parse_difficulty_label(value.as_str()));}><option value="All">"All levels"</option><option value="Beginner">"Beginner"</option><option value="Intermediate">"Intermediate"</option><option value="Advanced">"Advanced"</option></select>
                   <select aria-label="Exercise type" disabled=move || library_source.get()=="Your imports" prop:value=move || library_type.get() on:change=move |event|library_type.set(event_target_value(&event))><option value="All">"All types"</option><option value="Rudiment">"Rudiment"</option><option value="Technical Exercise">"Technical Exercise"</option><option value="Pyramid">"Pyramid"</option><option value="Groove">"Groove"</option><option value="Warm-up">"Warm-up"</option></select>
                   <select aria-label="Exercise technique" disabled=move || library_source.get()=="Your imports" prop:value=move || library_technique.get() on:change=move |event|library_technique.set(event_target_value(&event))><option value="All">"All techniques"</option><option value="Accents">"Accents"</option><option value="Coordination">"Coordination"</option><option value="Doubles">"Doubles"</option><option value="Drags">"Drags"</option><option value="Flams">"Flams"</option><option value="Ghost notes">"Ghost notes"</option><option value="Grooves">"Grooves"</option><option value="Paradiddles">"Paradiddles"</option><option value="Rolls">"Rolls"</option><option value="Singles">"Singles"</option><option value="Subdivisions">"Subdivisions"</option></select>
                   <select aria-label="Exercise instruments" disabled=move || library_source.get()=="Your imports" prop:value=move || library_instruments.get() on:change=move |event|library_instruments.set(event_target_value(&event))><option value="All">"All instruments"</option><option value="Snare">"Snare"</option><option value="Snare, Kick">"Snare, Kick"</option><option value="Snare, Hi-hat, Kick">"Snare, Hi-hat, Kick"</option><option value="Snare, Hi-hat, Kick, Toms">"Snare, Hi-hat, Kick, Toms"</option></select>
@@ -372,7 +371,7 @@ pub(super) fn library_dialog(
                     "Your imports"=>saved_imports.get().len(),
                     _=>browsable_builtin_count()+saved_imports.get().len(),
                   });
-                  format!("{} of {} exercises",matching,total)
+                  format!("{matching} of {total} exercises")
                 }}</p>
                 <div class="library-page" role="list">
                   {move || {
@@ -450,7 +449,7 @@ pub(super) fn library_dialog(
                     }
                   }}
                 </div>
-              </section>
+              </ModalShell>
               {move || pending_import_delete.get().map(|(hash,name)|{
                 let backdrop_hash=hash.clone();
                 let cancel_hash=hash.clone();
@@ -465,7 +464,7 @@ pub(super) fn library_dialog(
                     }>
                       <span class="eyebrow">"REMOVE IMPORT"</span>
                       <h2 id="import-delete-title">"Delete MIDI file?"</h2>
-                      <p id="import-delete-description">{format!("“{name}” will be permanently removed from the MIDI library on this browser.")}</p>
+                      <p id="import-delete-description">{format!("“{name}” will be permanently removed from the Exercise library on this browser.")}</p>
                       <div class="delete-confirm-actions">
                         <button id="import-delete-cancel" on:click=move |event:web_sys::MouseEvent|{event.stop_propagation();dismiss_import_delete(pending_import_delete,cancel_hash.clone());}>"Cancel"</button>
                         <button class="delete-confirm-danger" on:click=move |event:web_sys::MouseEvent|{

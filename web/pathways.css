@@ -1,6 +1,6 @@
 /* Learning paths modal (issue 166): shares the stats-modal shell and the
    established dark tokens; the roadmap list scrolls inside the modal only. */
-.learning-paths-modal{width:min(560px,100%);display:flex;flex-direction:column}
+.learning-paths-modal{width:min(680px,100%)}
 .learning-path-overview{display:flex;flex-direction:column;gap:10px}
 .learning-path-card{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid #303b36;border-radius:12px;background:#1a211e}
 .learning-path-card h3{margin:0;font:700 16px Manrope;color:#e5ece8}
@@ -12,18 +12,12 @@
 .learning-path-card .learning-path-continue{align-self:flex-start}
 .learning-path-continue{height:38px;padding:0 16px;border:1px solid #3a4741;border-radius:10px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800}
 .learning-path-continue:hover{border-color:#4c5b54;background:#202722}
-.learning-path-back{align-self:flex-start;height:34px;padding:0 12px;margin-bottom:10px;border:1px solid #3a4741;border-radius:9px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800}
+.learning-path-back{align-self:flex-start;padding:0 12px;border:1px solid #3a4741;border-radius:9px;background:#1d2420;color:#d4ddd8;font-size:11px;font-weight:800}
 .learning-path-back:hover{border-color:#4c5b54;background:#202722}
 
-/* Issue 761: the modal is the single scroll container, so its Close, Back and
-   Exit controls stay pinned while the learner scrolls to a recommendation or
-   stage. */
-.learning-paths-modal .stats-modal-header{position:sticky;top:0;z-index:3;margin:-24px -24px 18px;padding:24px 24px 8px;background:#151b18;border-radius:18px 18px 0 0}
-.learning-paths-modal .learning-path-detail-head{position:sticky;top:76px;z-index:2;padding:6px 0;background:#151b18}
-
-/* Issue 180: the roadmap header row and the explicit exit action. */
-.learning-path-detail-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
-.learning-path-exit{height:34px;padding:0 12px;border:1px solid #5a4038;border-radius:9px;background:#241a17;color:#e2a79c;font-size:11px;font-weight:800}
+/* Issue 811: Learning Paths uses the shared modal shell; the fixed header
+   holds Back and Exit Pathway, and only the modal body scrolls. */
+.learning-path-exit{padding:0 12px;border:1px solid #5a4038;border-radius:9px;background:#241a17;color:#e2a79c;font-size:11px;font-weight:800}
 .learning-path-exit:hover{border-color:#7a544a;background:#2b1f1b}
 .learning-path-exit:focus-visible{outline:2px solid #65b49e;outline-offset:1px}
 .learning-path-detail h3{margin:2px 0 4px;font:700 18px Manrope;color:#e5ece8}
@@ -52,9 +46,8 @@
 .learning-path-step-head strong{font-size:13px;line-height:1.25}
 .learning-path-recommended{flex:0 0 auto;padding:2px 7px;border-radius:999px;background:var(--teal);color:#08231c;font-size:9px;font-weight:800}
 .learning-path-step small{grid-column:1;color:#8e9b94;font-size:10px;font-weight:500}
-.learning-path-footer{margin-top:14px;padding-top:12px;border-top:1px solid #2a3731}
-.learning-path-footer .learning-path-continue{width:100%;border-color:var(--teal);background:var(--teal);color:#0c1512}
-.learning-path-footer .learning-path-continue:hover{background:#84dcc9}
+.modal-shell-footer .learning-path-continue{width:100%;border-color:var(--teal);background:var(--teal);color:#0c1512}
+.modal-shell-footer .learning-path-continue:hover{background:#84dcc9}
 .learning-path-result{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid #303b36;border-radius:12px;background:#1a211e}
 .learning-path-result .learning-path-result-path{font:800 10px Manrope,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#65b49e}
 .learning-path-result p{margin:0;color:#aab8b0;font-size:11px;font-weight:700}
@@ -82,7 +75,7 @@
    Issue 761: one scroll region — the modal. No inner list is capped or
    scrollable, and outcome/evidence/skill detail renders on demand behind the
    native <details> disclosures below. */
-.stage-map-modal{width:min(760px,calc(100vw - 32px))}
+.stage-map-modal{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px)}
 .stage-map-recommendation,.stage-map-pool-skills{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px;border:1px solid #303b36;border-radius:12px;background:#1a211e;min-width:0}
 .stage-map-recommendation-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .stage-map-recommendation h4,.stage-map-stage h4{margin:0;font:700 16px Manrope;color:#e5ece8;min-width:0;overflow-wrap:anywhere}
@@ -142,6 +135,5 @@
 .learning-path-result .learning-path-stage-return{width:100%;border-color:#31423a;background:#17221e;color:#8fd3ae;white-space:normal;text-align:left;height:auto;min-height:36px;padding:8px 12px}
 .learning-path-result .learning-path-stage-return:hover{border-color:#4c5b54;background:#1d2a25}
 @media(max-width:900px){.stage-map-modal{width:min(720px,calc(100vw - 24px))}}
-@media(max-width:600px){.learning-paths-modal .stats-modal-header{margin:-18px -18px 18px;padding:18px 18px 8px}.learning-paths-modal .learning-path-detail-head{top:70px}}
-@media(max-width:700px){.stage-map-modal{width:100%}.stage-map-detail .learning-path-detail-head{gap:6px}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
-@media(max-width:420px){.learning-paths-modal{padding:14px}.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}}
+@media(max-width:700px){.stage-map-modal{width:100%}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
+@media(max-width:420px){.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}}

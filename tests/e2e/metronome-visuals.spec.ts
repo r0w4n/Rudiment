@@ -788,7 +788,7 @@ function meteredMidi(numerator: number, denominator: number): Buffer {
 
 async function importMidi(page: any, buffer: Buffer, name: string) {
   await page.locator('#midi-library-trigger').click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await library.getByRole('button', { name: 'Import MIDI' }).click();
   await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
