@@ -136,4 +136,4 @@
 .learning-path-result .learning-path-stage-return:hover{border-color:#4c5b54;background:#1d2a25}
 @media(max-width:900px){.stage-map-modal{width:min(720px,calc(100vw - 24px))}}
 @media(max-width:700px){.stage-map-modal{width:100%}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
-@media(max-width:420px){.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}}
+@media(max-width:420px){.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}.learning-path-back,.learning-path-exit{padding:0 8px}}

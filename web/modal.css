@@ -108,6 +108,11 @@
   .modal-shell-header {
     padding: 14px 14px 10px;
   }
+  /* Three header actions (secondary, primary, close) must fit inside the
+     narrow content box without overflowing the right padding. */
+  .modal-shell-actions {
+    gap: 6px;
+  }
   .modal-shell-body {
     padding: 10px 14px 14px;
   }
