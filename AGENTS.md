@@ -257,7 +257,7 @@ Before every push, after committing and integrating any base updates, run your o
 3. Open or update the task's pull request targeting `main`, describing scope, checks, limitations and any remaining issues. Do not create duplicate pull requests. For ordinary PRs, merge under the Owner-authorised merge authority above once its exact-head review, required CI and thread criteria are satisfied; otherwise human review and integration remain outside this autonomous workflow.
 4. If a runtime permission, network restriction, required check failure or ambiguous conflict genuinely blocks a step, continue independent safe work where possible, preserve the task branch and commits, and report the precise blocker. Repository instructions do not override tool sandbox or approval controls.
 
-Every PR that implements an issue must carry a closing keyword in its body — Fixes #<n> (or Closes/Resolves) — so GitHub auto-closes the issue on merge. A PR implementing several issues lists a keyword per issue. Linking without a keyword leaves implemented issues open.
+Every PR that fully completes an issue must carry a closing keyword in its body — Fixes #<n> (or Closes/Resolves) — so GitHub auto-closes the issue on merge. A PR completing several issues lists a keyword per issue. Partial or preparatory work uses a non-closing reference instead, so the issue stays open until its acceptance criteria are met. Linking without a keyword leaves implemented issues open.
 
 ### Watch, iterate and land
 
