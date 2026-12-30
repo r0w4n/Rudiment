@@ -105,8 +105,10 @@ test('Exercise library and Learning Paths share identical modal shell header geo
   expectSameHeaderGeometry(libraryGeometry!, pathsGeometry!);
 });
 
-test('Exercise library and Learning Paths keep shared header geometry at narrow widths', async ({ page }) => {
-  for (const width of [375, 320]) {
+for (const width of [375, 320]) {
+  // One test per width so each starts in a fresh browser context and does not
+  // inherit the active pathway set by the previous width.
+  test(`Exercise library and Learning Paths keep shared header geometry at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
     await openApp(page);
 
@@ -129,8 +131,8 @@ test('Exercise library and Learning Paths keep shared header geometry at narrow 
     expectSameHeaderLayout(libraryGeometry!, pathsGeometry!, `viewport ${width}`);
     await page.locator('#learning-paths-close').click();
     await expect(paths).toBeHidden();
-  }
-});
+  });
+}
 
 test('scrolling Learning Paths keeps its header fixed and never shows content under the title', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 560 });

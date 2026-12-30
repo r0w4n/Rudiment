@@ -66,6 +66,10 @@
   place-items: center;
   font-size: 24px;
 }
+/* Keep the shared close-button chrome used by the legacy modals. */
+.modal-shell-actions > .modal-shell-close {
+  border-color: var(--line);
+}
 .modal-shell-body {
   flex: 1 1 auto;
   min-height: 0;
