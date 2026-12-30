@@ -259,6 +259,16 @@ Before every push, after committing and integrating any base updates, run your o
 
 Every PR that implements an issue must carry a closing keyword in its body — Fixes #<n> (or Closes/Resolves) — so GitHub auto-closes the issue on merge. A PR implementing several issues lists a keyword per issue. Linking without a keyword leaves implemented issues open.
 
+### Watch, iterate and land
+
+Opening the PR is not the end of the job. A local agent watches its own PR until it lands or is genuinely blocked:
+
+1. Wait for the Savant 1.5 peer-review check and required CI on the exact head.
+2. If peer review raises blocking threads, fix them on the same branch, push, and wait for re-review. Repeat until the verdict is clean and every thread is resolved. Never resolve a thread you have not positively fixed; never resolve human threads.
+3. If CI fails, diagnose, fix, push and re-check, with bounded attempts. Report honestly if a failure is not yours.
+4. When peer review is clean on the exact head, required CI is green and no threads remain unresolved, merge under the standing merge authority above, submitting the reviewed SHA as expected head. If auto-merge is already armed and conditions hold, let GitHub merge and confirm it merged.
+5. Confirm the linked issue closed via its closing keyword. Protected paths are never yours to merge: stop and report to the owner.
+
 ### Cleanup
 
 - After publication, a clean, task-owned temporary worktree may be removed safely once its commits are verified on the remote task branch and no other process uses it. Retain the local branch while its changes are unmerged; retain the worktree if publication fails or it has uncommitted work.

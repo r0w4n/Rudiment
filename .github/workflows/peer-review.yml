@@ -13,7 +13,7 @@ permissions:
 jobs:
   peer-review:
     name: peer-review
-    uses: r0w4n/peer-review-action/.github/workflows/peer-review.yml@v1
+    uses: r0w4n/peer-review-action/.github/workflows/peer-review.yml@main
     with:
       review_model: ${{ vars.PEER_REVIEW_MODEL }}
     secrets:
