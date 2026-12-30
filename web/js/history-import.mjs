@@ -34,8 +34,7 @@ export function stableStringify(value) {
   return `{${entries.join(',')}}`;
 }
 
-const detailCount = (record) =>
-  (record?.observed?.length ?? 0) + (record?.summary?.results?.length ?? 0);
+const detailCount = (record) => (record?.observed?.length ?? 0) + (record?.summary?.results?.length ?? 0);
 
 /**
  * Total order over records sharing an id. Later completion wins, then the more
@@ -43,7 +42,16 @@ const detailCount = (record) =>
  * "existing", so merge(a, b) === merge(b, a).
  */
 export function compareSessionRecords(left, right) {
-  const ended = compareText(String(left?.endedAt ?? ''), String(right?.endedAt ?? ''));
+  // Order by the instant, not by the string (issue 775): "...00Z" sorts after
+  // "...00.900Z" because 'Z' > '.', which made an older record win. Date.parse
+  // handles missing fractions and explicit offsets; fall back to text only
+  // when a timestamp is absent or unparsable.
+  const leftTime = Date.parse(String(left?.endedAt ?? ''));
+  const rightTime = Date.parse(String(right?.endedAt ?? ''));
+  const ended =
+    Number.isFinite(leftTime) && Number.isFinite(rightTime)
+      ? Math.sign(leftTime - rightTime)
+      : compareText(String(left?.endedAt ?? ''), String(right?.endedAt ?? ''));
   if (ended !== 0) return ended;
   const detail = detailCount(left) - detailCount(right);
   if (detail !== 0) return detail;
@@ -70,8 +78,7 @@ const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(v
 // reject or truncate.
 const U32_MAX = 0xffff_ffff;
 const U8_MAX = 0xff;
-const isBoundedCount = (value, max) =>
-  Number.isInteger(value) && value >= 0 && value <= max;
+const isBoundedCount = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
 const isCount = (value) => isBoundedCount(value, U32_MAX);
 const isU8 = (value) => isBoundedCount(value, U8_MAX);
 
@@ -103,16 +110,7 @@ const ARTICULATIONS = new Set([
   'snare_wires_on',
   'snare_wires_off',
 ]);
-const JUDGEMENTS = new Set([
-  'perfect',
-  'good',
-  'on_time',
-  'early',
-  'late',
-  'missed',
-  'extra',
-  'wrong_instrument',
-]);
+const JUDGEMENTS = new Set(['perfect', 'good', 'on_time', 'early', 'late', 'missed', 'extra', 'wrong_instrument']);
 
 function validateOptional(value, isValid, field, label) {
   if (value !== undefined && value !== null && !isValid(value)) {
@@ -138,13 +136,7 @@ function validateHitResult(result, label) {
     throw new Error(`${label} has an invalid session summary result (judgement).`);
   }
   validateOptional(result.expected_id, (value) => typeof value === 'string', 'result expected_id', label);
-  for (const field of [
-    'expected_beat',
-    'expected_timestamp_ms',
-    'observed_ms',
-    'actual_timestamp_ms',
-    'error_ms',
-  ]) {
+  for (const field of ['expected_beat', 'expected_timestamp_ms', 'observed_ms', 'actual_timestamp_ms', 'error_ms']) {
     validateOptionalNumber(result[field], `result ${field}`, label);
   }
   validateOptional(result.midi_note, isU8, 'result midi_note', label);
@@ -195,12 +187,7 @@ function validateSessionSummary(summary, label) {
     throw new Error(`${label} has an invalid session summary results.`);
   }
   summary.results.forEach((result, index) => validateHitResult(result, `${label} (result ${index + 1})`));
-  for (const field of [
-    'score',
-    'mean_abs_error_ms',
-    'signed_mean_error_ms',
-    'timing_consistency_ms',
-  ]) {
+  for (const field of ['score', 'mean_abs_error_ms', 'signed_mean_error_ms', 'timing_consistency_ms']) {
     validateOptionalNumber(summary[field], `session summary ${field}`, label);
   }
 }
@@ -267,15 +254,18 @@ function validateSessionRecord(record, index) {
     if (!Array.isArray(record.observed)) {
       throw new Error(`${label} has invalid observed hits.`);
     }
-    record.observed.forEach((hit, index) =>
-      validateObservedHit(hit, `${label} (observed ${index + 1})`),
-    );
+    record.observed.forEach((hit, index) => validateObservedHit(hit, `${label} (observed ${index + 1})`));
   }
   if (record.aggregates !== undefined && record.aggregates !== null) {
     validateAggregates(record.aggregates, label);
   }
   if (record.mode !== undefined && !APP_MODES.has(record.mode)) {
     throw new Error(`${label} has an invalid practice mode.`);
+  }
+  // Schema-zero records predate the mode field. Keeping that legacy exception
+  // for an explicitly tagged Practice record would grant false mastery credit.
+  if (version === 0 && record.mode !== undefined) {
+    throw new Error(`${label} has a practice mode in a legacy session.`);
   }
 }
 

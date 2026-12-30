@@ -34,14 +34,6 @@ pub(super) struct FollowupHint {
     pub(super) subdivision: u8,
 }
 
-fn format_bpm(bpm: f64) -> String {
-    if (bpm - bpm.round()).abs() < 1e-9 {
-        format!("{}", bpm.round() as i64)
-    } else {
-        format!("{bpm}")
-    }
-}
-
 /// Parse the compact record returned by the storage contract. Unknown or
 /// malformed values yield `None` rather than an invented claim.
 pub(super) fn parse_lesson(json: &str) -> Option<FollowupLesson> {
@@ -113,24 +105,11 @@ pub(super) fn followup_hint(lesson: &FollowupLesson, now_ms: f64) -> Option<Foll
         _ => None,
     };
     match status {
-        // Held only with a temporarily added eighth click: offer the player's
-        // own original click setup once, never a guessed subdivision.
-        "held" if added_assistance => {
-            let retry = match original_click {
-                (true, 1) => "Let\u{2019}s try the original click once.",
-                (false, _) => "Let\u{2019}s try it without the extra click once.",
-                _ => "Let\u{2019}s try your original setup once.",
-            };
-            Some(FollowupHint {
-                text: format!(
-                    "Last time you needed the eighth-note click at {} BPM. {retry}",
-                    format_bpm(lesson.bpm)
-                ),
-                bpm: lesson.bpm,
-                metronome: original_click.0,
-                subdivision: original_click.1,
-            })
-        }
+        // A held verdict is already the unassisted retest: the player held the
+        // target with their own restored setup, so there is nothing left to
+        // retry (issue 777). Focus having added an eighth click is assistance
+        // used during focus, not evidence that the target needs it.
+        "held" => None,
         // Only an unresolved target earns a reminder about the target. A held
         // result or other-notes error is not a target failure claim.
         "target_unresolved" => {
@@ -227,27 +206,18 @@ mod tests {
     }
 
     #[test]
-    fn held_only_with_added_eighth_click_offers_original_setup() {
+    fn a_held_unassisted_retest_retires_the_added_click_reminder() {
+        // Issue 777: focus added an eighth click, but the held verdict came
+        // from the clean original-setup retest. It must not be reported as
+        // "needed the eighth-note click".
         let mut held = lesson();
         held.retest_status = Some("held".into());
         held.focused_eighth_click = Some(true);
-        let hint = followup_hint(&held, 2_000_000.0).unwrap();
-        assert_eq!(
-            hint.text,
-            "Last time you needed the eighth-note click at 70 BPM. Let\u{2019}s try the original click once."
-        );
-        assert!(hint.metronome);
-        assert_eq!(hint.subdivision, 1);
+        assert!(followup_hint(&held, 2_000_000.0).is_none());
 
-        // A click-off player keeps the click off for the original setup.
+        // Click-off player with the same assisted focus keeps no reminder.
         held.metronome = false;
-        let hint = followup_hint(&held, 2_000_000.0).unwrap();
-        assert_eq!(
-            hint.text,
-            "Last time you needed the eighth-note click at 70 BPM. Let\u{2019}s try it without the extra click once."
-        );
-        assert!(!hint.metronome);
-        assert_eq!(hint.subdivision, 1);
+        assert!(followup_hint(&held, 2_000_000.0).is_none());
 
         // Focus without added assistance or a legacy record makes no claim.
         held.metronome = true;
@@ -312,16 +282,13 @@ mod tests {
         assert!(!hint.text.contains("early"));
         assert!(!hint.text.contains("late"));
 
+        // A held sixteenth-note player keeps no added-click reminder either
+        // (issue 777): the held verdict is the unassisted retest.
         let mut sixteenth = lesson();
         sixteenth.retest_status = Some("held".into());
         sixteenth.subdivision = 4;
         sixteenth.focused_eighth_click = Some(true);
-        let hint = followup_hint(&sixteenth, 2_000_000.0).unwrap();
-        assert_eq!(
-            hint.text,
-            "Last time you needed the eighth-note click at 70 BPM. Let\u{2019}s try your original setup once."
-        );
-        assert_eq!(hint.subdivision, 4);
+        assert!(followup_hint(&sixteenth, 2_000_000.0).is_none());
     }
 
     #[test]

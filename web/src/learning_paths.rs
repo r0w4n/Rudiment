@@ -943,7 +943,15 @@ pub fn equipment_fallback<'a>(
 /// comparable. Shared by the path and best-achievement selectors so the rule
 /// exists once.
 pub fn eligible_for_best(session: &SessionRecord) -> bool {
-    session.scoring_version == SCORING_VERSION && session.summary.score.is_some()
+    // A record that explicitly carries Practice mode is not performance
+    // evidence (issue 780). Records written before the mode field existed
+    // deserialise to the default Practice with schema_version 0; keep those
+    // legacy performances eligible.
+    let performance_evidence =
+        session.mode == crate::AppMode::Performance || session.schema_version == 0;
+    session.scoring_version == SCORING_VERSION
+        && session.summary.score.is_some()
+        && performance_evidence
 }
 
 /// One logical exercise identity across saved sessions.
@@ -1025,7 +1033,18 @@ fn step_status_in(
     history: &[SessionRecord],
     catalogue: &'static [BuiltinRudiment],
 ) -> StepStatus {
-    match best_scored_stars_in(step.exercise_id, history, catalogue) {
+    let stars = best_scored_stars_in(step.exercise_id, history, catalogue);
+    // A revisit asks for the same notes under a changed demand. Base-exercise
+    // mastery does not prove that changed demand was played (issue 779), so a
+    // revisit step is never completed by the primary performance's stars; it
+    // is shown as optional maintenance with the prior best visible.
+    if step.role == Some(StageOccurrenceRole::Revisit) {
+        return match stars {
+            Some(best_stars) if best_stars > 0 => StepStatus::Attempted { best_stars },
+            _ => StepStatus::Unattempted,
+        };
+    }
+    match stars {
         Some(stars) if stars >= 3 => StepStatus::Completed,
         Some(best_stars) => StepStatus::Attempted { best_stars },
         None => StepStatus::Unattempted,
@@ -1042,8 +1061,15 @@ fn progress_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> PathProgress {
     let steps = steps_of_in(definition, catalogue);
-    let total_steps = steps.len();
-    let completed_steps = steps
+    // Optional revisits are counted once through their primary occurrence
+    // (issue 779): they neither add a second completion nor inflate the
+    // denominator with a step that base mastery cannot complete.
+    let countable: Vec<&PathStep> = steps
+        .iter()
+        .filter(|step| step.role != Some(StageOccurrenceRole::Revisit))
+        .collect();
+    let total_steps = countable.len();
+    let completed_steps = countable
         .iter()
         .filter(|step| step_status_in(step, history, catalogue) == StepStatus::Completed)
         .count();
@@ -1080,7 +1106,11 @@ fn next_recommended_step_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> Option<PathStep> {
     steps_of_in(definition, catalogue).into_iter().find(|step| {
-        step_status_in(step, history, catalogue) != StepStatus::Completed
+        // Optional revisits reference prior mastery instead of becoming the
+        // next required step (issue 779), so they never displace the next
+        // primary exercise.
+        step.role != Some(StageOccurrenceRole::Revisit)
+            && step_status_in(step, history, catalogue) != StepStatus::Completed
             && catalogue_entry_in(catalogue, step.exercise_id)
                 .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
             && prerequisites_met_in(step.exercise_id, history, catalogue)
@@ -1915,6 +1945,31 @@ mod tests {
             !eligible_for_best(&session),
             "retired scoring versions are not comparable"
         );
+    }
+
+    #[test]
+    fn explicitly_imported_practice_is_not_performance_evidence() {
+        // Issue 780: a current-format record that explicitly says practice
+        // must not complete a stage outcome or advance a recommendation.
+        let mut session = record("r1", "f01_singles_quarters", 100.0);
+        session.mode = crate::AppMode::Practice;
+        assert!(
+            !eligible_for_best(&session),
+            "explicit practice is not performance evidence"
+        );
+        assert_eq!(
+            best_gold_stars("f01_singles_quarters", &[session.clone()]),
+            0
+        );
+
+        // Pre-mode legacy performances deserialise to the default Practice with
+        // schema_version 0; they stay eligible.
+        session.schema_version = 0;
+        assert!(
+            eligible_for_best(&session),
+            "legacy records without the mode field stay eligible"
+        );
+        assert_eq!(best_gold_stars("f01_singles_quarters", &[session]), 3);
     }
 
     #[test]

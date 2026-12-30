@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 import type { Page } from '@playwright/test';
 
 // Issue 284: a qualifying three-star result in an active Learning Path gives
@@ -103,8 +103,7 @@ async function configureFastRun(page: Page) {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-const sessionCount = (page: Page) =>
-  page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length);
+const sessionCount = (page: Page) => page.evaluate(async () => (await (window as any).rudiment.loadSessions()).length);
 
 // Simulated Web MIDI input that plays every written note of the loaded
 // exercise: the frame loop dispatches each reference note exactly when its
@@ -178,17 +177,13 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
         };
         __continuityInput?: { dispatch: (data: number[], timestamp?: number) => void };
       };
-      if (
-        runtime.__hitsEnabled &&
-        runtime.rudiment?.audioDiagnostics &&
-        runtime.__continuityInput
-      ) {
+      if (runtime.__hitsEnabled && runtime.rudiment?.audioDiagnostics && runtime.__continuityInput) {
         // The reference log contains already scheduled audio events. A
         // bounded lead gives busy frames room to dispatch the final hits,
         // while avoiding a burst of the whole long exercise into scoring.
         const dispatchHorizon = performance.now() + 150;
-        const due = runtime
-          .rudiment.audioDiagnostics()
+        const due = runtime.rudiment
+          .audioDiagnostics()
           .referenceSchedule.filter(
             (entry) => Number.isFinite(entry.performanceTime) && entry.performanceTime <= dispatchHorizon,
           )
@@ -211,7 +206,7 @@ async function installScoredHitHarness(page: Page, hitsEnabled: boolean) {
 // Shared happy path: reach the results dialog of a deterministic 3-star
 // path-initiated performance of the recommended step, with the harness
 // already having played it. Returns the useful handles.
-async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000) {
+async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000, saved = true) {
   const savedBefore = await sessionCount(page);
   await page.getByRole('button', { name: /Start performance/ }).click();
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
@@ -219,9 +214,11 @@ async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000) {
   // The harness input is exact, so the fresh run is a clean mastery. The
   // stars widget labels a mastery differently from an ordinary three-star,
   // and issue 279 prefixed the label with the best-achievement context.
-  await expect(resultDialog.locator('.summary-stars')).toHaveAttribute(
+  await expect(resultDialog.locator(saved ? '.summary-stars' : '.summary-run-stars')).toHaveAttribute(
     'aria-label',
-    /^Best achievement: (mastery, three white stars|3 of 3 gold stars)$/,
+    saved
+      ? /^Best achievement: (mastery, three white stars|3 of 3 gold stars)$/
+      : /^This run: (mastery, three white stars|3 of 3 gold stars)$/,
     { timeout: 10000 },
   );
   const context = resultDialog.locator('.learning-path-result');
@@ -229,9 +226,23 @@ async function reachThreeStarResult(page: Page, completionTimeoutMs = 30_000) {
   return { savedBefore, resultDialog, context, announcement };
 }
 
-test('a qualifying three-star result announces success and the actual next exercise, then auto-advances exactly once', async ({ page }) => {
+test('a qualifying three-star result announces success and the actual next exercise, then auto-advances exactly once', async ({
+  page,
+}) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'f06_doubles_sixteenths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+  ]);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -251,10 +262,7 @@ test('a qualifying three-star result announces success and the actual next exerc
   // The announcement stays accessible in place and does not break the modal.
   await expect
     .poll(async () => {
-      const results = await new AxeBuilder({ page })
-        .include('.learning-path-result')
-        .withTags(wcagTags)
-        .analyze();
+      const results = await new AxeBuilder({ page }).include('.learning-path-result').withTags(wcagTags).analyze();
       return results.violations.map((violation) => violation.id);
     })
     .toEqual([]);
@@ -276,9 +284,59 @@ test('a qualifying three-star result announces success and the actual next exerc
   await expect(page.locator('.learning-path-splash')).toHaveCount(0);
 });
 
+test('a rejected pathway performance never announces or auto-advances', async ({ page }) => {
+  test.setTimeout(90_000);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'f06_doubles_sixteenths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+  ]);
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: { id?: string }, key?: IDBValidKey) {
+      if (this.name === 'sessions' && !value.id?.startsWith('seed-')) {
+        throw new DOMException('simulated quota', 'QuotaExceededError');
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await installScoredHitHarness(page, true);
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await loadRecommendedStep(page, 'Basic groove - quarters');
+  await configureFastRun(page);
+  const { resultDialog, announcement } = await reachThreeStarResult(page, 30_000, false);
+  await expect(resultDialog.getByRole('alert')).toContainText(/not saved/);
+  await expect(announcement).toHaveCount(0);
+  await expect(resultDialog.locator('.learning-path-advance-countdown')).toHaveCount(0);
+  await page.waitForTimeout(6_000);
+  await expect(resultDialog).toBeVisible();
+  await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
+});
+
 test('pausing and cancelling clear the advancement announcement and nothing advances on its own', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'f06_doubles_sixteenths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+  ]);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -310,7 +368,19 @@ test('pausing and cancelling clear the advancement announcement and nothing adva
 
 test('manual Next exercise gives immediate transition feedback without delaying the action', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'f06_doubles_sixteenths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+  ]);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
@@ -325,9 +395,7 @@ test('manual Next exercise gives immediate transition feedback without delaying 
   await context.getByRole('button', { name: 'Next exercise · Basic groove - eighths' }).click();
   await expect(resultDialog).toBeHidden({ timeout: 5000 });
   await expect(page.locator('.exercise-heading')).toContainText('Basic groove - eighths');
-  await expect(page.locator('.learning-path-splash')).toContainText(
-    'Moving on to Basic groove - eighths.',
-  );
+  await expect(page.locator('.learning-path-splash')).toContainText('Moving on to Basic groove - eighths.');
   // Exactly one advancement even though the countdown was armed at the same
   // moment: waiting past its whole deadline changes nothing further.
   await page.waitForTimeout(8000);
@@ -337,9 +405,23 @@ test('manual Next exercise gives immediate transition feedback without delaying 
   await expect.poll(() => sessionCount(page)).toBe(savedBefore + 1);
 });
 
-test('a manual Next just before the countdown expires advances exactly once without skipping or repeating a step', async ({ page }) => {
+test('a manual Next just before the countdown expires advances exactly once without skipping or repeating a step', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'f06_doubles_sixteenths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+  ]);
   await installScoredHitHarness(page, true);
   // Record every pathway step the app asks the bundle loader for, so the race
   // is judged by the actual loads rather than by the final heading alone.
@@ -347,7 +429,7 @@ test('a manual Next just before the countdown expires advances exactly once with
     const original = window.fetch.bind(window);
     (window as any).__pathStepLoads = [] as string[];
     window.fetch = ((input: any, init?: any) => {
-      const url = typeof input === 'string' ? input : input?.url ?? String(input);
+      const url = typeof input === 'string' ? input : (input?.url ?? String(input));
       const match = url.match(/exercises\/rudiments\/([^/]+)\.mid/);
       if (match) (window as any).__pathStepLoads.push(match[1]);
       return original(input, init);
@@ -372,8 +454,7 @@ test('a manual Next just before the countdown expires advances exactly once with
   await context.getByLabel('Pause automatic advancement').click();
   const countdownSeconds = async () =>
     Number(
-      ((await context.locator('.learning-path-advance-countdown').textContent()) ?? '').match(/(\d+) s/)?.[1] ??
-        NaN,
+      ((await context.locator('.learning-path-advance-countdown').textContent()) ?? '').match(/(\d+) s/)?.[1] ?? NaN,
     );
   expect(Number.isFinite(await countdownSeconds())).toBe(true);
 
@@ -398,9 +479,7 @@ test('a manual Next just before the countdown expires advances exactly once with
   // action is still available. Asserting the rendered second proves the fake
   // clock actually moved to the final second instead of leaving the countdown
   // at its original value.
-  await expect(context.locator('.learning-path-advance-countdown')).toHaveText(
-    'Advancing automatically in 1 s',
-  );
+  await expect(context.locator('.learning-path-advance-countdown')).toHaveText('Advancing automatically in 1 s');
   await expect(nextButton).toBeVisible();
 
   // Manual Next wins the race: it fires the shared advancement while the old
@@ -427,7 +506,19 @@ test('a manual Next just before the countdown expires advances exactly once with
 
 test('a sub-three-star attempt and a dismissed modal never announce an advancement', async ({ page }) => {
   test.setTimeout(90_000);
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'f06_doubles_sixteenths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths']);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'f06_doubles_sixteenths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+  ]);
   // No input at all: a clean 0-star performance.
   await installScoredHitHarness(page, false);
   await page.goto('/');
@@ -444,10 +535,7 @@ test('a sub-three-star attempt and a dismissed modal never announce an advanceme
   await expect(resultDialog.locator('.learning-path-announcement')).toHaveCount(0);
   await expect(resultDialog.locator('.learning-path-advance-countdown')).toHaveCount(0);
   await expect(context.getByRole('button', { name: /^Next exercise · / })).toHaveCount(0);
-  await expect(resultDialog.locator('.summary-stars')).toHaveAttribute(
-    'aria-label',
-    'Best achievement: none yet',
-  );
+  await expect(resultDialog.locator('.summary-stars')).toHaveAttribute('aria-label', 'Best achievement: none yet');
 
   // Dismissing keeps the workspace untouched and leaves no stale message.
   await resultDialog.getByRole('button', { name: 'Back to score' }).click();
@@ -461,7 +549,37 @@ test('the final step announces pathway completion instead of a nonexistent next 
   test.setTimeout(120_000);
   // Every Foundations step except the last one is already complete, so the
   // fresh three-star result completes the whole pathway.
-  await seedCompletedSteps(page, ['f01_singles_quarters', 'f02_singles_eighths', 'f04_singles_sixteenths', 'f05_doubles_eighths', 'w09_singles_to_doubles', 'single-paradiddle', 'w01_eight_on_a_hand', 'f07_singles_kick_quarters', 'f08_singles_kick_eighths', 'f11_accent_displacement_eighths', 'f14_basic_groove_quarters', 'f15_basic_groove_eighths', 'w10_beginner_warmup', 'f03_singles_triplets', 'f06_doubles_sixteenths', 'f09_singles_kick_triplets', 'f10_singles_kick_sixteenths', 'f12_accent_displacement_sixteenths', 'f13_accent_ghost_control', 'f16_basic_groove_moving_kick', 'f17_groove_and_fill', 'w03_beginner_subdivision_pyramid', 'w02_hand_count_pyramid', 'w06_beginner_coordination_pyramid', 'w04_full_subdivision_pyramid', 'w07_full_coordination_pyramid', 'w11_intermediate_warmup', 'w05_advanced_subdivision_pyramid', 'w08_advanced_coordination_pyramid']);
+  await seedCompletedSteps(page, [
+    'f01_singles_quarters',
+    'f02_singles_eighths',
+    'f04_singles_sixteenths',
+    'f05_doubles_eighths',
+    'w09_singles_to_doubles',
+    'single-paradiddle',
+    'w01_eight_on_a_hand',
+    'f07_singles_kick_quarters',
+    'f08_singles_kick_eighths',
+    'f11_accent_displacement_eighths',
+    'f14_basic_groove_quarters',
+    'f15_basic_groove_eighths',
+    'w10_beginner_warmup',
+    'f03_singles_triplets',
+    'f06_doubles_sixteenths',
+    'f09_singles_kick_triplets',
+    'f10_singles_kick_sixteenths',
+    'f12_accent_displacement_sixteenths',
+    'f13_accent_ghost_control',
+    'f16_basic_groove_moving_kick',
+    'f17_groove_and_fill',
+    'w03_beginner_subdivision_pyramid',
+    'w02_hand_count_pyramid',
+    'w06_beginner_coordination_pyramid',
+    'w04_full_subdivision_pyramid',
+    'w07_full_coordination_pyramid',
+    'w11_intermediate_warmup',
+    'w05_advanced_subdivision_pyramid',
+    'w08_advanced_coordination_pyramid',
+  ]);
   await installScoredHitHarness(page, true);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();

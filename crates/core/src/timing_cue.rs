@@ -11,7 +11,7 @@
 //! the coaching overlay adds no per-hit allocation or DOM work: the caller
 //! only publishes a cue when the returned state actually changes.
 
-use crate::timing_trend::TimingTrendSnapshot;
+use crate::timing_trend::{TIMING_TREND_MIN_VOICE_SAMPLES, TimingTrendSnapshot};
 
 /// Signed bias (milliseconds) needed to consider showing a cue.
 pub const TIMING_CUE_ENTER_BIAS_MS: f64 = 12.0;
@@ -206,10 +206,23 @@ fn classify(snapshot: TimingTrendSnapshot) -> TimingCue {
     if magnitude < TIMING_CUE_ENTER_BIAS_MS {
         return TimingCue::Neutral;
     }
+    // A pooled slope can come from a fixed placement difference between
+    // voices rather than from a player speeding up. Speed language therefore
+    // needs drift measured inside one voice, in the pooled direction
+    // (issue 774).
+    let within_voice_drift = (0..snapshot.voice_samples.len()).any(|family| {
+        usize::from(snapshot.voice_samples[family]) >= TIMING_TREND_MIN_VOICE_SAMPLES
+            && snapshot.voice_slope_ms_per_beat[family].is_finite()
+            && f64::from(snapshot.voice_slope_ms_per_beat[family]).abs()
+                >= TIMING_CUE_DRIFT_SLOPE_MS_PER_BEAT
+            && snapshot.voice_slope_ms_per_beat[family].is_sign_positive()
+                == snapshot.bias_ms.is_sign_positive()
+    });
     let drifting = !snapshot.conflicting_voices
         && snapshot.has_reliable_slope()
         && snapshot.slope_ms_per_beat.abs() >= TIMING_CUE_DRIFT_SLOPE_MS_PER_BEAT
         && snapshot.slope_ms_per_beat.signum() == snapshot.bias_ms.signum()
+        && within_voice_drift
         && snapshot.variability_ms <= TIMING_CUE_MAX_VARIABILITY_MS
         && snapshot.variability_ms <= magnitude * 2.0;
     if drifting {
@@ -227,7 +240,9 @@ mod tests {
     use super::*;
 
     fn snapshot(bias_ms: f64, slope: f64, variability: f64, samples: usize) -> TimingTrendSnapshot {
-        TimingTrendSnapshot {
+        // A synthetic trend describes one voice moving with the pooled series, so
+        // speed-language tests also satisfy the within-voice drift gate.
+        let mut snapshot = TimingTrendSnapshot {
             bias_ms,
             slope_ms_per_beat: slope,
             variability_ms: variability,
@@ -236,7 +251,11 @@ mod tests {
             position_span_beats: samples.saturating_sub(1) as f64,
             conflicting_voices: false,
             ..TimingTrendSnapshot::default()
-        }
+        };
+        snapshot.voice_samples[0] = samples.min(usize::from(u16::MAX)) as u16;
+        snapshot.voice_bias_ms[0] = bias_ms as f32;
+        snapshot.voice_slope_ms_per_beat[0] = slope as f32;
+        snapshot
     }
 
     fn at_positions(
@@ -250,6 +269,31 @@ mod tests {
             positions,
             position_span_beats: span,
             ..snapshot(bias_ms, slope, variability, positions)
+        }
+    }
+
+    fn snare_feedback(error_ms: f64, beat: f64) -> crate::ScoringFeedback {
+        feedback(error_ms, beat, crate::Instrument::Snare)
+    }
+
+    fn feedback(error_ms: f64, beat: f64, instrument: crate::Instrument) -> crate::ScoringFeedback {
+        crate::ScoringFeedback {
+            result: crate::HitResult {
+                expected_id: Some("note".into()),
+                expected_beat: Some(beat),
+                expected_timestamp_ms: Some(beat * 1_000.0),
+                observed_ms: Some(beat * 1_000.0),
+                actual_timestamp_ms: Some(beat * 1_000.0),
+                error_ms: Some(error_ms),
+                window_ms: 100.0,
+                instrument,
+                midi_note: Some(38),
+                judgement: crate::Judgement::Late,
+                excellent: false,
+                note_score: 60.0,
+                missed: false,
+            },
+            confirmed: true,
         }
     }
 
@@ -382,7 +426,7 @@ mod tests {
             let mut state = TimingCueState::new();
             let mut cue = TimingCue::Neutral;
             for index in 0..16 {
-                estimator.observe(step * index as f64, index as f64);
+                estimator.observe_feedback(&snare_feedback(step * index as f64, index as f64));
                 cue = state.observe(estimator.snapshot());
             }
             cue
@@ -398,16 +442,69 @@ mod tests {
         let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
         let mut state = TimingCueState::new();
         for index in 0..14 {
-            estimator.observe(30.0, index as f64);
+            estimator.observe_feedback(&snare_feedback(30.0, index as f64));
             state.observe(estimator.snapshot());
         }
         assert_eq!(state.cue(), TimingCue::Placement);
         let mut cue = TimingCue::Placement;
         for index in 0..24 {
-            estimator.observe(index as f64 * 3.0, (14 + index) as f64);
+            estimator.observe_feedback(&snare_feedback(index as f64 * 3.0, (14 + index) as f64));
             cue = state.observe(estimator.snapshot());
         }
         assert_eq!(cue, TimingCue::Dragging, "{:?}", estimator.snapshot());
+    }
+
+    #[test]
+    fn a_between_voice_baseline_shift_is_not_rushing() {
+        // Issue 774: at 120 BPM play a bar of eighths on kick at exactly 3 ms
+        // early, then a bar on snare at exactly 55 ms early. Neither voice
+        // drifts, so a pooled slope from the fixed placement difference must
+        // not become a whole-player speed instruction.
+        use crate::Instrument;
+        let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+        let mut state = TimingCueState::new();
+        let mut cue = TimingCue::Neutral;
+        for beat in 0..8 {
+            estimator.observe_feedback(&feedback(-3.0, f64::from(beat), Instrument::Kick));
+            cue = state.observe(estimator.snapshot());
+        }
+        for beat in 8..16 {
+            estimator.observe_feedback(&feedback(-55.0, f64::from(beat), Instrument::Snare));
+            cue = state.observe(estimator.snapshot());
+        }
+        let snapshot = estimator.snapshot();
+        assert!(
+            snapshot
+                .voice_slope(crate::timing_trend::TimingVoice::Kick)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            snapshot
+                .voice_slope(crate::timing_trend::TimingVoice::Snare)
+                .abs()
+                < 0.01
+        );
+        assert!(
+            snapshot.slope_ms_per_beat < 0.0,
+            "the pooled slope shifts: {snapshot:?}"
+        );
+        assert_eq!(cue, TimingCue::Placement, "{snapshot:?}");
+        assert!(!cue.is_speed());
+    }
+
+    #[test]
+    fn true_within_voice_drift_still_asks_for_speed() {
+        // Positive control for issue 774: one voice really does speed up.
+        let mut estimator = crate::timing_trend::TimingTrendEstimator::new();
+        let mut state = TimingCueState::new();
+        let mut cue = TimingCue::Neutral;
+        for index in 0..16 {
+            let error = -(index as f64) * 2.0;
+            estimator.observe_feedback(&snare_feedback(error, f64::from(index)));
+            cue = state.observe(estimator.snapshot());
+        }
+        assert_eq!(cue, TimingCue::Rushing, "{:?}", estimator.snapshot());
     }
 
     #[test]

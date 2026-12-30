@@ -8,11 +8,7 @@ import { setTempo } from './rudiment-helpers';
 // disappears with Coach or when a session starts.
 
 const plan = (page: import('@playwright/test').Page) => page.locator('.coach-plan');
-const clueDetailRecord = (
-  id: string,
-  endedAt: string,
-  source: 'midi' | 'demo' = 'midi',
-) => ({
+const clueDetailRecord = (id: string, endedAt: string, source: 'midi' | 'demo' = 'midi') => ({
   id,
   endedAt,
   exerciseId: 'single-paradiddle',
@@ -81,9 +77,7 @@ async function setNotationTheme(page: Page, theme: 'dark' | 'light') {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-test('the Coach plan follows the idle tempo and selection and never collapses disjoint bars', async ({
-  page,
-}) => {
+test('the Coach plan follows the idle tempo and selection and never collapses disjoint bars', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '70');
   await page.getByRole('button', { name: 'Coach' }).click();
@@ -114,9 +108,12 @@ test('C10 reads a latest full-run MIDI clue lazily and clear-history removes it'
   await countC10DetailReads(page);
   await page.goto('/');
   const id = 'c10-latest';
-  await page.evaluate(async (record) => {
-    await (window as any).rudiment.saveSession(record);
-  }, clueDetailRecord(id, new Date(Date.now() - 60_000).toISOString()));
+  await page.evaluate(
+    async (record) => {
+      await (window as any).rudiment.saveSession(record);
+    },
+    clueDetailRecord(id, new Date(Date.now() - 60_000).toISOString()),
+  );
   await page.reload();
   await setTempo(page, '70');
 
@@ -125,9 +122,7 @@ test('C10 reads a latest full-run MIDI clue lazily and clear-history removes it'
   expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual([]);
   await page.getByRole('button', { name: 'Coach' }).click();
   const clue = page.locator('.coach-clue');
-  await expect(clue).toHaveText(
-    'Last MIDI performance at 70 BPM · 2 misses. Let’s check the full run.',
-  );
+  await expect(clue).toHaveText('Last MIDI performance at 70 BPM · 2 misses. Let’s check the full run.');
   await expect(clue).toHaveAttribute('role', 'status');
   await expect(clue).toHaveAttribute('aria-atomic', 'true');
   const reads = await page.evaluate(() => (window as any).__c10DetailReads);
@@ -147,10 +142,7 @@ test('C10 reads a latest full-run MIDI clue lazily and clear-history removes it'
 
   await page.getByRole('button', { name: 'Open settings' }).click();
   await page.getByRole('button', { name: 'Clear history', exact: true }).click();
-  await page
-    .locator('#clear-history-dialog')
-    .getByRole('button', { name: 'Clear history', exact: true })
-    .click();
+  await page.locator('#clear-history-dialog').getByRole('button', { name: 'Clear history', exact: true }).click();
   await expect(clue).toHaveCount(0);
 });
 
@@ -182,10 +174,7 @@ test('C10 uses the fresh plan when the newest three candidate details are mixed'
 test('C10 rejects truncated MIDI detail and keeps the fresh plan', async ({ page }) => {
   await countC10DetailReads(page);
   await page.goto('/');
-  const record = clueDetailRecord(
-    'c10-truncated-midi',
-    new Date(Date.now() - 60_000).toISOString(),
-  );
+  const record = clueDetailRecord('c10-truncated-midi', new Date(Date.now() - 60_000).toISOString());
   record.observed = record.observed.slice(0, 1);
   await page.evaluate(async (item) => {
     await (window as any).rudiment.saveSession(item);
@@ -196,17 +185,18 @@ test('C10 rejects truncated MIDI detail and keeps the fresh plan', async ({ page
 
   await expect(plan(page)).toContainText('Bars 1–4 · 70 BPM');
   await expect(page.locator('.coach-clue')).toHaveCount(0);
-  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual([
-    'c10-truncated-midi',
-  ]);
+  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual(['c10-truncated-midi']);
 });
 
 test('C10 leaves the existing Coach lesson in front of history before any detail read', async ({ page }) => {
   await countC10DetailReads(page);
   await page.goto('/?coach-preview=Familiarising');
-  await page.evaluate(async (record) => {
-    await (window as any).rudiment.saveSession(record);
-  }, clueDetailRecord('c10-preview-precedence', new Date(Date.now() - 60_000).toISOString()));
+  await page.evaluate(
+    async (record) => {
+      await (window as any).rudiment.saveSession(record);
+    },
+    clueDetailRecord('c10-preview-precedence', new Date(Date.now() - 60_000).toISOString()),
+  );
   await page.reload();
   await page.getByRole('button', { name: 'Coach' }).click();
 
@@ -227,7 +217,9 @@ test('C10 treats repeat imports of one session ID as one observation', async ({ 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#import-history').click();
-    await (await chooser).setFiles({
+    await (
+      await chooser
+    ).setFiles({
       name: 'c10-history.json',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify([record])),
@@ -252,9 +244,12 @@ test('C10 treats repeat imports of one session ID as one observation', async ({ 
 test('C10 cancels a delayed detail result when a Coach run takes precedence', async ({ page }) => {
   await countC10DetailReads(page);
   await page.goto('/');
-  await page.evaluate(async (record) => {
-    await (window as any).rudiment.saveSession(record);
-  }, clueDetailRecord('c10-delayed', new Date(Date.now() - 60_000).toISOString()));
+  await page.evaluate(
+    async (record) => {
+      await (window as any).rudiment.saveSession(record);
+    },
+    clueDetailRecord('c10-delayed', new Date(Date.now() - 60_000).toISOString()),
+  );
   await page.reload();
   await setTempo(page, '70');
   await page.evaluate(() => {
@@ -277,12 +272,15 @@ test('C10 cancels a delayed detail result when a Coach run takes precedence', as
   await expect(page.locator('.coach-clue')).toHaveCount(0);
 });
 
-test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', async ({ page }) => {
+test('C10 ignores a delayed Performance detail once a Coach check starts', async ({ page }) => {
   await countC10DetailReads(page);
   await page.goto('/');
-  await page.evaluate(async (record) => {
-    await (window as any).rudiment.saveSession(record);
-  }, clueDetailRecord('c10-delayed-lesson', new Date(Date.now() - 60_000).toISOString()));
+  await page.evaluate(
+    async (record) => {
+      await (window as any).rudiment.saveSession(record);
+    },
+    clueDetailRecord('c10-delayed-lesson', new Date(Date.now() - 60_000).toISOString()),
+  );
   await page.reload();
   await setTempo(page, '70');
   await page.evaluate(() => {
@@ -296,27 +294,14 @@ test('C10 keeps a later Coach lesson ahead of a delayed Performance detail', asy
     };
   });
   await page.getByRole('button', { name: 'Coach' }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).__c10PendingDetailId))
-    .toBe('c10-delayed-lesson');
+  await expect.poll(() => page.evaluate(() => (window as any).__c10PendingDetailId)).toBe('c10-delayed-lesson');
 
-  // Coach entry leaves the detail promise held. Switch to ordinary practice
-  // to produce a real settled-attempt diagnosis; the stale detail result must
-  // not replace or accompany that higher-priority lesson when released.
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await page.locator('#visual-metronome').click();
-  await setCountIn(page, '0');
-  await page.getByRole('button', { name: 'Close metronome settings' }).click();
-  await selectBars(page, [1]);
-  await setTempo(page, '240');
-  await page.locator('#loop-control-trigger').click();
-  await page.getByRole('button', { name: '4 LOOPS', exact: true }).click();
+  // Starting the active Coach check supersedes the idle clue request.
   await page.locator('.start-button').click();
-  const lesson = page.getByRole('region', { name: 'Practice suggestion' });
-  await expect(lesson).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  await expect(page.locator('.adaptive-status')).toBeVisible();
   await page.evaluate(async () => (window as any).__releaseC10Detail());
-
-  await expect(lesson).toBeVisible();
+  await expect(page.locator('.adaptive-status')).toBeVisible();
   await expect(page.locator('.coach-clue')).toHaveCount(0);
 });
 
@@ -341,9 +326,7 @@ test('Start launches the announced Coach selection once with count-in off', asyn
   await expect(page.locator('#loop-control-trigger')).toContainText('1/1 LOOPS');
 });
 
-test('the keyboard and an eligible drum hit launch Coach without scoring the launching hit', async ({
-  page,
-}) => {
+test('the keyboard and an eligible drum hit launch Coach without scoring the launching hit', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '70');
   await page.locator('#visual-metronome').click();
@@ -372,9 +355,7 @@ test('the keyboard and an eligible drum hit launch Coach without scoring the lau
 // inside the viewport in every supported presentation: compact phone portrait
 // (where it takes its own row), phone landscape and desktop, in both notation
 // themes, under reduced motion and in both score views.
-test('the Coach plan stays visible and unclipped across sizes, themes, motion and views', async ({
-  page,
-}) => {
+test('the Coach plan stays visible and unclipped across sizes, themes, motion and views', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '70');
   await page.getByRole('button', { name: 'Coach' }).click();
@@ -401,9 +382,7 @@ test('the Coach plan stays visible and unclipped across sizes, themes, motion an
           await page.setViewportSize({ width: size.width, height: size.height });
           const context = `${theme} ${mode} ${motion} ${size.name}`;
           await expect(plan(page), `${context}: plan visible`).toBeVisible();
-          await expect(plan(page), `${context}: announced selection and tempo`).toContainText(
-            'Bars 1–4 · 70 BPM',
-          );
+          await expect(plan(page), `${context}: announced selection and tempo`).toContainText('Bars 1–4 · 70 BPM');
           const layout = await plan(page).evaluate((element) => {
             const bounds = element.getBoundingClientRect();
             return {
@@ -419,9 +398,7 @@ test('the Coach plan stays visible and unclipped across sizes, themes, motion an
           expect(layout.left, `${context}: plan starts on screen`).toBeGreaterThanOrEqual(-1);
           expect(layout.right, `${context}: plan ends on screen`).toBeLessThanOrEqual(size.width + 1);
           expect(layout.top, `${context}: plan starts in the viewport`).toBeGreaterThanOrEqual(-1);
-          expect(layout.bottom, `${context}: plan fits the viewport height`).toBeLessThanOrEqual(
-            size.height + 1,
-          );
+          expect(layout.bottom, `${context}: plan fits the viewport height`).toBeLessThanOrEqual(size.height + 1);
           expect(layout.clippedX, `${context}: plan is not horizontally clipped`).toBe(false);
           expect(layout.clippedY, `${context}: plan is not vertically clipped`).toBe(false);
           expect(layout.horizontalOverflow, `${context}: no horizontal overflow`).toBe(false);

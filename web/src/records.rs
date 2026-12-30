@@ -194,15 +194,27 @@ pub(super) async fn reload_history(
     history: RwSignal<Vec<SessionRecord>>,
     incomplete_history: RwSignal<usize>,
     warm_up_history_ready: RwSignal<bool>,
+    history_read_error: RwSignal<Option<String>>,
 ) {
     const SESSION_PAGE_SIZE: usize = 20;
     let mut items = Vec::new();
     let mut total = 0usize;
     let mut after: Option<String> = None;
     loop {
-        let Ok(value) = JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
-        else {
-            break;
+        let value = match JsFuture::from(load_session_page(after.clone(), SESSION_PAGE_SIZE)).await
+        {
+            Ok(value) => value,
+            Err(error) => {
+                // A failed page read is not an empty history (issue 778). Keep
+                // the last good index, do not mark warm-up history ready from
+                // a failed read, and report the read as unavailable.
+                incomplete_history.set(0);
+                history_read_error.set(Some(format!(
+                    "History could not be read from this browser: {}. Showing the last loaded history; progress may be incomplete.",
+                    js_error_message(&error)
+                )));
+                return;
+            }
         };
         let records = Array::from(&value);
         let count = records.length() as usize;
@@ -228,6 +240,7 @@ pub(super) async fn reload_history(
             None => break,
         }
     }
+    history_read_error.set(None);
     incomplete_history.set(total.saturating_sub(items.len()));
     items.sort_by(|left, right| {
         left.ended_at

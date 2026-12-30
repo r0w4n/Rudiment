@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beatState, clickAccented, clickLevel, normaliseClickMix } from '../../web/js/click-mix.mjs';
+import { beatState, clickAccented, clickGridBeats, clickLevel, normaliseClickMix } from '../../web/js/click-mix.mjs';
 
 test('a missing mix keeps the current sound', () => {
   assert.deepEqual(normaliseClickMix(null), { accent: 1, main: 1, subdivisions: [1, 1, 1, 1, 1] });
@@ -9,11 +9,28 @@ test('a missing mix keeps the current sound', () => {
   assert.equal(clickLevel(undefined, 0, true), 1);
 });
 
+test('click positions follow each exact bar grid, not a global interval (issue 781)', () => {
+  // A 3/8 bar is 1.5 quarter notes, so a whole-quarter grid cannot tile it.
+  // Each bar starts with its downbeat and then follows its own local steps:
+  // 0, (1), 1.5, (2.5), 3, (4), 4.5, (5.5). Every downbeat is present and a
+  // mid-bar step is never the first slot of a bar.
+  assert.deepEqual(clickGridBeats(1.5, 1, 0, 6), [0, 1, 1.5, 2.5, 3, 4, 4.5, 5.5]);
+  assert.deepEqual(clickGridBeats(1.5, 1, 1, 4), [1, 1.5, 2.5, 3]);
+  // Subdivision steps stay inside their own bar's local grid.
+  assert.deepEqual(clickGridBeats(1.5, 2, 0, 3), [0, 0.5, 1, 1.5, 2, 2.5]);
+  // A whole-quarter meter keeps the established grid.
+  assert.deepEqual(clickGridBeats(4, 1, 0, 8), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(clickGridBeats(4, 4, 0, 4).length, 16);
+  // Resume from inside a bar picks up that bar's remaining positions.
+  assert.deepEqual(clickGridBeats(4, 2, 2.5, 6), [2.5, 3, 3.5, 4, 4.5, 5, 5.5]);
+});
+
 test('stored levels are clamped and non-finite values fall back', () => {
-  assert.deepEqual(
-    normaliseClickMix({ accent: 4, main: -1, subdivisions: [0.5, Number.NaN, 2] }),
-    { accent: 1, main: 0, subdivisions: [0.5, 1, 1, 1, 1] },
-  );
+  assert.deepEqual(normaliseClickMix({ accent: 4, main: -1, subdivisions: [0.5, Number.NaN, 2] }), {
+    accent: 1,
+    main: 0,
+    subdivisions: [0.5, 1, 1, 1, 1],
+  });
 });
 
 test('exactly one role resolves per click, with the downbeat winning', () => {

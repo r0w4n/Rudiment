@@ -543,6 +543,7 @@ fn stage_map_detail(
     active_pathway: RwSignal<Option<String>>,
     learning_path_origin: RwSignal<Option<String>>,
     learning_stage_index: RwSignal<Option<u8>>,
+    touch_pathway: StoredValue<Rc<dyn Fn()>, LocalStorage>,
 ) -> impl IntoView {
     let view = stage_programme::stage_map_view(
         stage_programme::stage_programme(),
@@ -762,14 +763,25 @@ fn stage_map_detail(
                 .iter()
                 .map(|step: &StageMapStep| {
                     let title = step.title.clone();
-                    let status_label = if step.completed {
+                    // A revisit references prior mastery rather than claiming
+                    // its changed demand was completed (issue 779).
+                    let revisit = step.step.role == Some(learning_paths::StageOccurrenceRole::Revisit);
+                    let status_label = if revisit {
+                        if step.stars > 0 {
+                            format!("Optional revisit \u{b7} prior best {} of 3 gold stars", step.stars)
+                        } else {
+                            "Optional revisit".to_string()
+                        }
+                    } else if step.completed {
                         "Complete".to_string()
                     } else if step.attempted {
                         format!("In progress \u{b7} {} of 3 gold stars", step.stars)
                     } else {
                         "Not started".to_string()
                     };
-                    let status_slug = if step.completed {
+                    let status_slug = if revisit {
+                        if step.stars > 0 { "in-progress" } else { "not-started" }
+                    } else if step.completed {
                         "complete"
                     } else if step.attempted {
                         "in-progress"
@@ -904,6 +916,7 @@ fn stage_map_detail(
           <button class="learning-path-back" type="button" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
           {if active {
             view! { <button class="learning-path-exit" type="button" aria-label=format!("Exit Pathway \u{b7} {exit_title}") on:click=move |_|{
+              touch_pathway.get_value()();
               active_pathway.set(None);
               learning_path_origin.set(None);
               learning_paths_detail.set(false);
@@ -961,6 +974,7 @@ pub(super) struct PathwayDialogInputs {
     pub(super) pending_path_load: RwSignal<Option<String>>,
     pub(super) focused_stage: RwSignal<Option<u8>>,
     pub(super) learning_stage_index: RwSignal<Option<u8>>,
+    pub(super) touch_pathway: StoredValue<Rc<dyn Fn()>, LocalStorage>,
 }
 
 /// The whole conditional Learning Paths dialog: overview of every committed
@@ -978,6 +992,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
         pending_path_load,
         focused_stage,
         learning_stage_index,
+        touch_pathway,
     } = inputs;
     move || {
         if learning_paths_open.get() {
@@ -1003,7 +1018,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     let current_exercise_id=exercise.get().id;
                     if path_id==learning_paths::STAGE_JOURNEY_ID{
                       let active=active_pathway.get().as_deref()==Some(path_id.as_str());
-                      return stage_map_detail(definition,history_value,current_exercise_id.to_string(),active,focused_stage.get(),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_path_origin,learning_stage_index).into_any();
+                      return stage_map_detail(definition,history_value,current_exercise_id.to_string(),active,focused_stage.get(),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_path_origin,learning_stage_index,touch_pathway).into_any();
                     }
                     let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
                     let next=learning_paths::next_recommended_step(&path_id,&history_value);
@@ -1025,6 +1040,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                             // inside the still-open dialog.
                             let exit_title=definition.title;
                             view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
+                              touch_pathway.get_value()();
                               active_pathway.set(None);
                               learning_path_origin.set(None);
                               learning_paths_detail.set(false);
@@ -1055,17 +1071,22 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                   };
                                   let class=if recommended{format!("{class} recommended")}else{class.to_string()};
                                   let class=if is_current{format!("{class} current")}else{class};
-                                  let status_label=match status{
+                                  let revisit=step.role==Some(learning_paths::StageOccurrenceRole::Revisit);
+                                  let status_label=if revisit{
+                                    "Optional revisit"
+                                  }else{match status{
                                     learning_paths::StepStatus::Completed=>"Completed",
                                     learning_paths::StepStatus::Attempted{..}=>"In progress",
                                     _=>"Not attempted",
-                                  };
+                                  }};
                                   let meta=match step.pas_number{Some(number)=>format!("\u{b7} PAS {number}"),None=>String::new()};
-                                  let label=match status{
+                                  let label=if revisit{
+                                    format!("{}: optional revisit, prior best {stars} of 3 gold stars; its changed demand is not counted as completed",entry.title)
+                                  }else{match status{
                                     learning_paths::StepStatus::Completed=>format!("{}: completed, best result 3 of 3 gold stars",entry.title),
                                     learning_paths::StepStatus::Attempted{best_stars}=>format!("{}: in progress, best result {best_stars} of 3 gold stars",entry.title),
                                     _=>format!("{}: not attempted",entry.title),
-                                  };
+                                  }};
                                   let label=if recommended{format!("{label}, up next")}else{label};
                                   let label=if is_current{format!("{label}, currently loaded in the workspace")}else{label};
                                   let load_exercise=step.exercise_id;
@@ -1119,7 +1140,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                 {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
                                 {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
                               </div>
-                              <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{selected_learning_path.set(path_id.to_string());selected_learning_path_saved.set(true);active_pathway.set(Some(path_id.to_string()));focused_stage.set(None);learning_paths_detail.set(true);}>"Continue"</button>
+                              <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{touch_pathway.get_value()();selected_learning_path.set(path_id.to_string());selected_learning_path_saved.set(true);active_pathway.set(Some(path_id.to_string()));focused_stage.set(None);learning_paths_detail.set(true);}>"Continue"</button>
                             </article>
                           }
                         }).collect_view()}

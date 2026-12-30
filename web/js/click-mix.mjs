@@ -7,7 +7,7 @@
 
 export const CLICK_POSITIONS = 5;
 
-const level = value => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
+const level = (value) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1);
 
 // Clamp an untrusted stored/UI mix into the audible range. Missing fields keep
 // the current sound (all 1), so older saved records migrate leniently.
@@ -26,6 +26,32 @@ export function beatState(codes, beat) {
   if (!pattern) return beat === 0 ? 'accent' : 'normal';
   const code = pattern[Math.max(0, Math.round(beat))];
   return code === 'A' ? 'accent' : code === 'M' ? 'muted' : 'normal';
+}
+
+// Every click position in a run's musical grid, in beat order.
+//
+// A bar's length is not always a whole number of quarter notes (3/8 is 1.5),
+// so a global fixed-interval grid lands between bar boundaries and misses a
+// downbeat. Walk the exact bar length instead and place `subdivision` steps in
+// each bar's local grid. `fromBeat` is inclusive and `toBeat` exclusive.
+export function clickGridBeats(meter, subdivision, fromBeat, toBeat) {
+  const bar = Number.isFinite(meter) && meter > 0 ? meter : 4;
+  const steps = Math.max(1, Math.round(Number.isFinite(subdivision) ? subdivision : 1));
+  const from = Number.isFinite(fromBeat) ? fromBeat : 0;
+  const to = Number.isFinite(toBeat) ? toBeat : from;
+  const epsilon = 1e-9;
+  const beats = [];
+  let index = Math.max(0, Math.floor((from - epsilon) / bar));
+  for (let guard = 0; guard < 100000; guard++, index++) {
+    const barStart = index * bar;
+    if (barStart >= to - epsilon) break;
+    for (let step = 0; ; step++) {
+      const beat = barStart + step / steps;
+      if (beat >= barStart + bar - epsilon) break;
+      if (beat >= from - epsilon && beat < to - epsilon) beats.push(beat);
+    }
+  }
+  return beats;
 }
 
 // Whether a click uses the accented sample. An explicit pattern owns the

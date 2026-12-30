@@ -551,6 +551,43 @@ impl IncrementalScorer {
             && self.reaches_unconfirmed(calibrated_ms, instrument)
     }
 
+    /// Distance from `calibrated_ms` to the nearest unconfirmed expected note
+    /// of `instrument` whose matching window covers the hit.
+    ///
+    /// Two attempts can both claim a hit at a seamless boundary: the outgoing
+    /// attempt's open tail note and the incoming attempt's first note may have
+    /// overlapping same-instrument windows. Attribution needs to compare how
+    /// well each attempt reaches the hit, not just whether it can, so an exact
+    /// successor downbeat is not consumed by the outgoing tail (issue 773).
+    /// Returns `None` when `can_attribute` is false.
+    pub fn attribution_distance_ms(
+        &self,
+        calibrated_ms: f64,
+        instrument: Instrument,
+    ) -> Option<f64> {
+        if !self.can_attribute(calibrated_ms, instrument) {
+            return None;
+        }
+        let instrument = instrument.matching_identity();
+        let match_ms = self.config.boundaries().2;
+        let slot = self
+            .expected_by_instrument
+            .iter()
+            .find(|slot| slot.instrument == instrument)?;
+        let indices = &slot.indices[slot.cursor..];
+        let first = indices.partition_point(|index| {
+            self.expected[*index].target_ms < calibrated_ms - match_ms - 0.000_001
+        });
+        indices[first..]
+            .iter()
+            .take_while(|index| {
+                self.expected[**index].target_ms <= calibrated_ms + match_ms + 0.000_001
+            })
+            .filter(|index| !self.expected[**index].confirmed)
+            .map(|index| (self.expected[*index].target_ms - calibrated_ms).abs())
+            .min_by(f64::total_cmp)
+    }
+
     /// Whether an unconfirmed expected note of `instrument` has a matching
     /// window covering `calibrated_ms`.
     ///

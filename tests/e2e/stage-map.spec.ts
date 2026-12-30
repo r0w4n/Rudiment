@@ -246,7 +246,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect(trigger).toHaveAccessibleName('Learning Paths');
 
   const modal = await openStageMap(page);
-  await expect(modal).toContainText('0 of 128 completed · 0% complete');
+  await expect(modal).toContainText('0 of 119 completed · 0% complete');
   await modal
     .getByRole('button', { name: 'Start anyway · Basic groove - quarters · advisory override', exact: true })
     .click();
@@ -257,7 +257,7 @@ test('direct start-anyway loads a step without awarding completion, and stale sa
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
   await trigger.click();
   await expect(page.locator('#stage-map-stage-list')).toBeVisible();
-  await expect(modal).toContainText('0 of 128 completed · 0% complete');
+  await expect(modal).toContainText('0 of 119 completed · 0% complete');
   await expect(page.locator('#stage-map-stage-3')).toContainText('Not started');
 
   // Closing and reloading resumes the active journey from the persisted
@@ -404,7 +404,7 @@ test('opening Zero to Hero past stage 0 lands on the tall Stage 1 header, not it
   // open-time scroll target stage 1 — a section taller than the modal.
   await expect(page.locator('#stage-map-stage-0')).toContainText('Complete');
   await expect(modal.locator('.stage-map-recommendation')).toContainText('Singles - eighths');
-  await expect(modal).toContainText('1 of 128 completed');
+  await expect(modal).toContainText('1 of 119 completed');
 
   // Issue 761 regression: the modal must land where the learner sees both
   // which stage they are on and what to play next: the Stage 1 header,

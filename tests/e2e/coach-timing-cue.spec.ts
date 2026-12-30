@@ -7,7 +7,7 @@ import { test, expect } from './fixtures';
 // the Dragging correction. It also checks the overlay is absent with Coach off,
 // clears after early hits, and stays neutral through the count-in.
 
-function longSnareMidi(bars = 16): Buffer {
+function longSnareMidi(bars = 16, mixedVoiceEighths = false): Buffer {
   const ppq = 480;
   const header = Buffer.alloc(14);
   header.write('MThd', 0);
@@ -28,11 +28,15 @@ function longSnareMidi(bars = 16): Buffer {
   const track: number[] = [];
   track.push(0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20); // 120 BPM
   track.push(0x00, 0xff, 0x58, 0x04, 0x04, 0x02, 0x18, 0x08); // 4/4
-  for (let note = 0; note < bars * 4; note += 1) {
-    track.push(...varLen(note === 0 ? 0 : ppq - 240), 0x99, 38, 100);
-    track.push(...varLen(240), 0x89, 38, 0);
+  const notesPerBar = mixedVoiceEighths ? 8 : 4;
+  const spacing = (4 * ppq) / notesPerBar;
+  const duration = spacing / 2;
+  for (let note = 0; note < bars * notesPerBar; note += 1) {
+    const instrument = mixedVoiceEighths && note < notesPerBar ? 36 : 38;
+    track.push(...varLen(note === 0 ? 0 : spacing - duration), 0x99, instrument, 100);
+    track.push(...varLen(duration), 0x89, instrument, 0);
   }
-  track.push(...varLen(240), 0xff, 0x2f, 0x00);
+  track.push(...varLen(duration), 0xff, 0x2f, 0x00);
   const trackData = Buffer.from(track);
   const trackHeader = Buffer.alloc(8);
   trackHeader.write('MTrk', 0);
@@ -40,7 +44,7 @@ function longSnareMidi(bars = 16): Buffer {
   return Buffer.concat([header, trackHeader, trackData]);
 }
 
-async function importLongExercise(page: import('@playwright/test').Page, bars = 16) {
+async function importLongExercise(page: import('@playwright/test').Page, bars = 16, mixedVoiceEighths = false) {
   await page.locator('#midi-library-trigger').click();
   const library = page.getByRole('dialog', { name: 'MIDI library' });
   const chooser = page.waitForEvent('filechooser');
@@ -50,10 +54,58 @@ async function importLongExercise(page: import('@playwright/test').Page, bars = 
   ).setFiles({
     name: 'long-snare.mid',
     mimeType: 'audio/midi',
-    buffer: longSnareMidi(bars),
+    buffer: longSnareMidi(bars, mixedVoiceEighths),
   });
   await expect(library).toHaveCount(0);
 }
+
+test('a switch between two steady drum voices does not trigger a speed cue', async ({ page }) => {
+  await page.goto('/');
+  // A third bar gives the live cue time to render before the pass settles.
+  await importLongExercise(page, 3, true);
+  await setCountIn(page, '0');
+  await page.getByRole('button', { name: 'Coach', exact: true }).click();
+  const result = page.evaluate(async () => {
+    const app = (window as any).rudiment;
+    const cue = document.querySelector('.coach-cue')!;
+    const cues = new Set<string | null>();
+    const observer = new MutationObserver((records) => {
+      for (const record of records) cues.add(record.oldValue);
+      cues.add(cue.getAttribute('data-cue'));
+    });
+    observer.observe(cue, { attributes: true, attributeFilter: ['data-cue'], attributeOldValue: true });
+    try {
+      const deadline = performance.now() + 5_000;
+      let audio = app.audioDiagnostics();
+      while ((!audio.activeRun || audio.originProvisional) && performance.now() < deadline) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        audio = app.audioDiagnostics();
+      }
+      if (!audio.activeRun || audio.originProvisional) throw new Error('Coach transport has no settled origin');
+      for (let index = 0; index < 16; index += 1) {
+        const kick = index < 8;
+        const strikeTime = audio.originPerformanceMs + index * 250 - (kick ? 3 : 55);
+        await new Promise<void>((resolve) => setTimeout(resolve, strikeTime - performance.now() + 2));
+        const event = new KeyboardEvent('keydown', { key: kick ? 'k' : 'j', bubbles: true });
+        Object.defineProperty(event, 'timeStamp', { value: strikeTime });
+        window.dispatchEvent(event);
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 180));
+      const judged = [...document.querySelectorAll('.score-note[data-judgement]')]
+        .filter((note) => Number(note.getAttribute('data-beat')) < 8)
+        .map((note) => note.getAttribute('data-judgement'));
+      return { cues: [...cues], judged };
+    } finally {
+      observer.disconnect();
+    }
+  });
+  await page.locator('.start-button').click();
+  const { cues, judged } = await result;
+  expect(judged).toHaveLength(16);
+  expect(judged).not.toContain('missed');
+  expect(cues).not.toContain('rushing');
+  expect(cues).not.toContain('dragging');
+});
 
 async function setCountIn(page: import('@playwright/test').Page, value: string) {
   await page.locator('#visual-metronome').click();
@@ -66,19 +118,13 @@ async function setCountIn(page: import('@playwright/test').Page, value: string) 
 
 async function driveHits(
   page: import('@playwright/test').Page,
-  {
-    hits,
-    offsetMs,
-    driftMs = 0,
-    stopAtCue,
-  }: { hits: number; offsetMs: number; driftMs?: number; stopAtCue?: string },
+  { hits, offsetMs, driftMs = 0, stopAtCue }: { hits: number; offsetMs: number; driftMs?: number; stopAtCue?: string },
 ) {
   return page.evaluate(
     async ({ hits, offsetMs, driftMs, stopAtCue }) => {
       const app = (window as any).rudiment;
       const raf = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const currentCue = () =>
-        document.querySelector('.coach-cue')?.getAttribute('data-cue') ?? null;
+      const currentCue = () => document.querySelector('.coach-cue')?.getAttribute('data-cue') ?? null;
       const deadline = performance.now() + 20_000;
       while (!(app.currentAudioBeat() > 0.05) && performance.now() < deadline) await raf();
       const bpm = app.audioDiagnostics().transportBpm || 120;
@@ -233,8 +279,7 @@ test('Coach cue mounts for a MIDI drum-started run', async ({ page }) => {
       close: async () => input,
       addEventListener: () => {},
       removeEventListener: () => {},
-      dispatch: (data: number[]) =>
-        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
     };
     const access = {
       inputs: new Map([[input.id, input]]),

@@ -67,7 +67,6 @@ export function createNotation({
     lastJudgements: [],
   };
   let pendingScoreFeedback = null,
-    pendingScoreFeedbackFrame = 0,
     pendingScoreFeedbackTask = 0;
   let selectedBars = new Set();
   let scoreSelectionCallback = null;
@@ -1857,8 +1856,6 @@ export function createNotation({
     performanceProfile.record('score_update_ms', performance.now() - profileStart);
   }
   function cancelQueuedScoreFeedback() {
-    if (pendingScoreFeedbackFrame) cancelAnimationFrame(pendingScoreFeedbackFrame);
-    pendingScoreFeedbackFrame = 0;
     if (pendingScoreFeedbackTask) {
       clearTimeout(pendingScoreFeedbackTask);
       pendingScoreFeedbackTask = 0;
@@ -1866,9 +1863,14 @@ export function createNotation({
     pendingScoreFeedback = null;
   }
   function flushScoreFeedback() {
-    cancelQueuedScoreFeedback();
+    // Take the pending projection before cancelling its scheduled task
+    // (issue 768): cancelling used to clear it first, so a pause that landed
+    // between a hit and its paint discarded the settled judgement and the
+    // note stayed unmarked for the whole pause. Applying it here keeps the
+    // "exactly once" contract because the task is cancelled in the same turn.
     const pending = pendingScoreFeedback;
     pendingScoreFeedback = null;
+    cancelQueuedScoreFeedback();
     if (pending && scoreData.svg && scoreData.notes.length) applyJudgements(pending);
   }
   function applyPendingScoreFeedback() {
@@ -1884,27 +1886,19 @@ export function createNotation({
     // a later hit may correct an earlier provisional match. Retain only the
     // newest projection when several MIDI messages arrive in one browser turn.
     pendingScoreFeedback = judgements;
-    if (pendingScoreFeedbackFrame) return;
-    pendingScoreFeedbackFrame = requestAnimationFrame(() => {
-      pendingScoreFeedbackFrame = 0;
-      // Two-stage fence: the rAF only coalesces to the frame boundary and
-      // verifies a frame is imminent; the paint itself is re-scheduled as a
-      // macrotask so it runs after THIS rendering opportunity's style, layout
-      // and paint steps complete. A feedback rAF callback would otherwise run
-      // inside the same callback batch as the transport frame, ahead of that
-      // batch's rendering steps, and its SVG mutations plus getBBox/getCTM
-      // layout reads would extend the same frame's critical path - delaying
-      // the very paint the playhead commit was written for. Painting from the
-      // task instead lands the work in the interval after that opportunity's
-      // rendering steps and before the next frame. The mutation is presented
-      // on the following frame at the earliest; neither the rAF nor the
-      // timeout is a presentation fence, and the compositor may lag both.
-      // Newest-projection coalescing is preserved: a projection that arrives
-      // between the fence and the task replaces the pending one before the
-      // task drains it, so no intermediate feedback can go stale on screen.
-      if (!pendingScoreFeedback) return;
-      pendingScoreFeedbackTask = setTimeout(applyPendingScoreFeedback, 0);
-    });
+    if (pendingScoreFeedbackTask) return;
+    // One coalesced macrotask, not a rAF followed by a task (issue 767).
+    // Feedback arrives from the transport frame's dispatched state tick, so
+    // it already lands in the interval after that frame's rendering steps.
+    // Painting from this task keeps the SVG mutations and getBBox/getCTM
+    // layout reads out of the transport frame's callback batch without
+    // waiting an extra animation-frame opportunity: the rAF fence used to
+    // push the paint past the following frame as well. Newest-projection
+    // coalescing is preserved: a projection that arrives before this task
+    // drains replaces the pending one, so no intermediate feedback goes
+    // stale on screen. Neither the task nor its paint is itself a
+    // presentation fence; the compositor may still lag both.
+    pendingScoreFeedbackTask = setTimeout(applyPendingScoreFeedback, 0);
   }
   function clearScoreFeedback(preserveViewport = false) {
     cancelQueuedScoreFeedback();

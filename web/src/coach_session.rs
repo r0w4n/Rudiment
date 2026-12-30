@@ -4,9 +4,9 @@ use crate::coach_trend::CompletedTimingTrend;
 use crate::{AdaptiveAction, AdaptiveAttempt, AdaptiveDecision, AdaptivePhase, AdaptiveSettings};
 use rudiment_core::learning::{
     AttemptObservation, AttemptQuality, BarRange, ClickAudibility, CoachSpeedCheck,
-    CoachSpeedControls, DecisionGuidance, LearningPolicyConfig, LearningSession, MetronomeRequest,
-    MetronomeSupport, PracticeConditions, PracticeIntent, PracticeScope, PrecisionCommand,
-    PrecisionMechanism, PrecisionRequest, SteadyCoachPolicy, TempoRequest,
+    CoachSpeedControls, DecisionGuidance, ExplanationCode, LearningPolicyConfig, LearningSession,
+    MetronomeRequest, MetronomeSupport, PracticeConditions, PracticeIntent, PracticeScope,
+    PrecisionCommand, PrecisionMechanism, PrecisionRequest, SteadyCoachPolicy, TempoRequest,
 };
 use rudiment_core::{ExpectedHit, SessionSummary};
 use std::collections::BTreeMap;
@@ -306,6 +306,7 @@ impl AdaptiveSession {
                 splash_bpm(self.target_bpm)
             ),
             None,
+            None,
         )
     }
 
@@ -374,6 +375,7 @@ impl AdaptiveSession {
             metronome_request,
             precision_request,
             explanation,
+            explanation_code,
             guidance,
         ) = match learning_result {
             Ok(mut decision) => {
@@ -387,6 +389,7 @@ impl AdaptiveSession {
                     decision.metronome,
                     decision.precision,
                     decision.explanation.summary,
+                    Some(decision.explanation.code),
                     Some(decision.guidance),
                 )
             }
@@ -402,6 +405,7 @@ impl AdaptiveSession {
                     MetronomeRequest::Hold,
                     PrecisionRequest::Hold,
                     "Holding the current practice conditions at this boundary.".to_string(),
+                    None,
                     Some(guidance),
                 )
             }
@@ -442,7 +446,7 @@ impl AdaptiveSession {
             &previous_scope,
         );
         AdaptiveStep {
-            decision: self.decision(action, bpm, bars, explanation, guidance),
+            decision: self.decision(action, bpm, bars, explanation, explanation_code, guidance),
             metronome: metronome_request,
             precision,
         }
@@ -495,6 +499,7 @@ impl AdaptiveSession {
         bpm: f64,
         bars: Vec<usize>,
         explanation: String,
+        explanation_code: Option<ExplanationCode>,
         guidance: Option<DecisionGuidance>,
     ) -> AdaptiveDecision {
         AdaptiveDecision {
@@ -503,6 +508,7 @@ impl AdaptiveSession {
             bpm,
             bars,
             explanation,
+            explanation_code,
             guidance,
             attempt_accuracy: self.last_attempt_accuracy,
             attempt_bpm: self.last_attempt_bpm,

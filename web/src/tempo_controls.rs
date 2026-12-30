@@ -252,9 +252,13 @@ fn TempoControl(
 }
 
 #[component]
-fn MetronomeEnabledToggle(metronome: RwSignal<bool>, save: Rc<dyn Fn()>) -> impl IntoView {
+fn MetronomeEnabledToggle(
+    metronome: RwSignal<bool>,
+    save: Rc<dyn Fn()>,
+    touch: Rc<dyn Fn(&'static str)>,
+) -> impl IntoView {
     view! {
-      <label class="toggle-row metronome-enabled"><span>"Click during exercise"</span><input type="checkbox" prop:checked=move || metronome.get() on:change=move |event|{metronome.set(event_target_checked(&event));save();}/></label>
+      <label class="toggle-row metronome-enabled"><span>"Click during exercise"</span><input type="checkbox" prop:checked=move || metronome.get() on:change=move |event|{touch("metronome");metronome.set(event_target_checked(&event));save();}/></label>
     }
 }
 
@@ -272,6 +276,7 @@ fn MetronomeSharedFields(
     snare_volume: RwSignal<f64>,
     snare_muted: RwSignal<bool>,
     save: Rc<dyn Fn()>,
+    touch: Rc<dyn Fn(&'static str)>,
 ) -> impl IntoView {
     let save_count = save.clone();
     let save_subdivision = save.clone();
@@ -282,10 +287,17 @@ fn MetronomeSharedFields(
     let save_mix_positions = StoredValue::new_local(save.clone());
     let save_pattern = StoredValue::new_local(save.clone());
     let save_gap = StoredValue::new_local(save.clone());
+    let touch_count = touch.clone();
+    let touch_subdivision = touch.clone();
+    let touch_timbre = touch.clone();
+    let touch_volume = touch.clone();
+    let touch_mix = StoredValue::new_local(touch.clone());
+    let touch_pattern = StoredValue::new_local(touch.clone());
+    let touch_gap = StoredValue::new_local(touch);
     view! {
-      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
-      <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}>{Subdivision::ALL.into_iter().map(|grid| view!{<option value=grid.steps().to_string()>{grid.label()}</option>}).collect_view()}</select></label>
-      <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
+      <label class="metronome-count-in">"Count-in"<select prop:value=move || count_in.get().to_string() on:change=move |event|{touch_count("count_in_bars");count_in.set(CountIn::from_stored(event_target_value(&event).parse().unwrap_or(1)).stored());save_count();}><option value="0">"Off"</option><option value="3">"Half bar"</option><option value="1">"1 bar"</option><option value="2">"2 bars"</option></select></label>
+      <label class="metronome-subdivision">"Subdivision"<select prop:value=move || subdivision.get().to_string() on:change=move |event|{touch_subdivision("subdivision");subdivision.set(Subdivision::from_stored(event_target_value(&event).parse().unwrap_or(1)).steps());save_subdivision();}>{Subdivision::ALL.into_iter().map(|grid| view!{<option value=grid.steps().to_string()>{grid.label()}</option>}).collect_view()}</select></label>
+      <label class="metronome-timbre">"Click timbre"<div class="inline-select"><select prop:value=move || timbre.get() on:change=move |event|{touch_timbre("timbre");timbre.set(event_target_value(&event));save_timbre();}><option value="woodblock">"Warm woodblock"</option><option value="crisp">"Crisp click"</option><option value="cowbell">"Cowbell"</option></select><button type="button" on:click=move |_|{
         error.set(None);
         let promise=preview_click(&timbre.get_untracked());
         spawn_local(async move{
@@ -296,18 +308,18 @@ fn MetronomeSharedFields(
         });
       }>"Preview"</button></div></label>
       <small role="alert" class=move || if error.get().is_some(){"metronome-preview-error"}else{"metronome-preview-error hidden"}>{move || error.get().unwrap_or_default()}</small>
-      <label class="metronome-volume">"Metronome volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || click_volume.get() on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(0.72);click_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},value);save();}/></label>
+      <label class="metronome-volume">"Metronome volume"<input type="range" min="0" max="1" step="0.01" prop:value=move || click_volume.get() on:input=move |event|{touch_volume("click_volume");let value=event_target_value(&event).parse().unwrap_or(0.72);click_volume.set(value);set_volumes(if snare_muted.get_untracked(){0.0}else{snare_volume.get_untracked()},value);save();}/></label>
       <div class="metronome-disclosures">
       <details class="metronome-mix">
         <summary>"Click mix"</summary>
         <div class="metronome-mix-grid">
-          <label>"Downbeat"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().accent on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.accent=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().accent*100.0)}</output></label>
-          <label>"Main pulse"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().main on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.main=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().main*100.0)}</output></label>
+           <label>"Downbeat"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().accent on:input=move |event|{touch_mix.get_value()("click_mix");let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.accent=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().accent*100.0)}</output></label>
+           <label>"Main pulse"<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().main on:input=move |event|{touch_mix.get_value()("click_mix");let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.main=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().main*100.0)}</output></label>
           {move || {
             let grid=Subdivision::from_stored(subdivision.get());
             (1..grid.steps()).map(|position|{
               view!{
-                <label>{grid.position_label(position)}<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().subdivisions[(position - 1) as usize] on:input=move |event|{let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.subdivisions[(position - 1) as usize]=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().subdivisions[(position - 1) as usize]*100.0)}</output></label>
+                 <label>{grid.position_label(position)}<input type="range" min="0" max="1" step="0.05" prop:value=move || click_mix.get().subdivisions[(position - 1) as usize] on:input=move |event|{touch_mix.get_value()("click_mix");let value=event_target_value(&event).parse().unwrap_or(1.0);click_mix.update(|mix| mix.subdivisions[(position - 1) as usize]=value);apply_click_mix(click_mix.get_untracked());save_mix_positions.get_value()();}/><output>{move || format!("{:.0}%",click_mix.get().subdivisions[(position - 1) as usize]*100.0)}</output></label>
               }
             }).collect_view()
           }}
@@ -317,14 +329,15 @@ fn MetronomeSharedFields(
       <details class="metronome-pattern">
         <summary>"Beat pattern"</summary>
         <div class="metronome-pattern-body">
-          <div class="metronome-pattern-head"><button type="button" title="Reset beat pattern to standard" on:click=move |_|{beat_pattern.set(BeatPattern::default());set_beat_pattern("");save_pattern.get_value()();}>"Reset to standard"</button></div>
+           <div class="metronome-pattern-head"><button type="button" title="Reset beat pattern to standard" on:click=move |_|{touch_pattern.get_value()("beat_pattern");beat_pattern.set(BeatPattern::default());set_beat_pattern("");save_pattern.get_value()();}>"Reset to standard"</button></div>
           <div class="metronome-pattern-beats" role="group" aria-label="Beat pattern">
             {move || (0..beat_cells.get()).map(|beat| {
               let state=beat_pattern.get().state(beat);
               let class=match state{BeatState::Accent=>"beat-option accented",BeatState::Muted=>"beat-option muted",BeatState::Normal=>"beat-option"};
               view!{
                 <button type="button" class=class title=format!("Beat {}: {}. Activate to change.",beat+1,state.label()) on:click=move |_|{
-                  beat_pattern.update(|pattern| pattern.cycle(beat));
+                   touch_pattern.get_value()("beat_pattern");
+                   beat_pattern.update(|pattern| pattern.cycle(beat));
                   set_beat_pattern(&beat_pattern.get_untracked().codes());
                   save_pattern.get_value()();
                 }>
@@ -338,7 +351,8 @@ fn MetronomeSharedFields(
               let beats=beat_cells.get();
               BeatPreset::ALL.into_iter().map(|preset| view!{
                 <button type="button" disabled=!preset.available(beats) on:click=move |_|{
-                  beat_pattern.set(preset.pattern(beat_cells.get_untracked()));
+                   touch_pattern.get_value()("beat_pattern");
+                   beat_pattern.set(preset.pattern(beat_cells.get_untracked()));
                   set_beat_pattern(&beat_pattern.get_untracked().codes());
                   save_pattern.get_value()();
                 }>{preset.label()}</button>
@@ -352,7 +366,8 @@ fn MetronomeSharedFields(
         <summary>"Gap practice"</summary>
         <div class="metronome-gap-body">
           <label class="toggle-row metronome-gap-enabled"><span>"Repeating quiet bars"</span><input type="checkbox" prop:checked=move || gap_cycle.get().is_active() on:change=move |event|{
-            let enabled=event_target_checked(&event);
+             touch_gap.get_value()("gap");
+             let enabled=event_target_checked(&event);
             gap_cycle.update(move |gap| {
               if enabled {
                 // Enabling restores the saved configuration exactly —
@@ -387,7 +402,8 @@ fn MetronomeSharedFields(
               };
               view!{
                 <button type="button" class=move || if selected(){"gap-option selected"}else{"gap-option"} aria-pressed=move || selected().to_string() title=format!("Cycle of {audible} audible bars and {quiet} quiet bars") on:click=move |_|{
-                  gap_cycle.update(move |gap|{
+                   touch_gap.get_value()("gap");
+                   gap_cycle.update(move |gap|{
                     // A cycle that has run before keeps its saved volume
                     // (including an explicit 0%); a never-active one seeds an
                     // audible default so the first quiet span sounds.
@@ -410,23 +426,27 @@ fn MetronomeSharedFields(
           <div class="metronome-gap-grid">
             <label>"Audible bars"<input aria-label="Audible bars in the gap cycle" type="number" min="1" max="8" step="1" prop:value=move || gap_cycle.get().audible_bars.max(1).to_string() on:change=move |event|{
               let value=event_target::<web_sys::HtmlInputElement>(&event).value().parse::<u8>().unwrap_or(gap_cycle.get_untracked().audible_bars).clamp(1,GapCycle::MAX_BARS);
-              gap_cycle.update(move |gap|{gap.audible_bars=value;});
+               touch_gap.get_value()("gap");
+               gap_cycle.update(move |gap|{gap.audible_bars=value;});
               save_gap.get_value()();
             }/></label>
             <label>"Quiet bars"<input aria-label="Quiet bars in the gap cycle" type="number" min="1" max="8" step="1" prop:value=move || gap_cycle.get().quiet_bars.max(1).to_string() on:change=move |event|{
               let value=event_target::<web_sys::HtmlInputElement>(&event).value().parse::<u8>().unwrap_or(gap_cycle.get_untracked().quiet_bars.max(1)).clamp(1,GapCycle::MAX_BARS);
-              gap_cycle.update(move |gap|{gap.quiet_bars=value;});
+               touch_gap.get_value()("gap");
+               gap_cycle.update(move |gap|{gap.quiet_bars=value;});
               save_gap.get_value()();
             }/></label>
             <label>"Quiet volume"<input aria-label="Quiet bar click volume" type="range" min="0" max="1" step="0.05" prop:value=move || gap_cycle.get().quiet_volume on:input=move |event|{
               let value=event_target_value(&event).parse().unwrap_or(0.0);
-              gap_cycle.update(move |gap|{gap.quiet_volume=value;});
+               touch_gap.get_value()("gap");
+               gap_cycle.update(move |gap|{gap.quiet_volume=value;});
               save_gap.get_value()();
             }/><output>{move || format!("{:.0}%",gap_cycle.get().quiet_volume*100.0)}</output></label>
           </div>
           <label class="toggle-row metronome-gap-visual"><span>"Hide visual timing in quiet bars"</span><input type="checkbox" prop:checked=move || gap_cycle.get().hide_visual on:change=move |event|{
             let hide=event_target_checked(&event);
-            gap_cycle.update(move |gap|{gap.hide_visual=hide;});
+             touch_gap.get_value()("gap");
+             gap_cycle.update(move |gap|{gap.hide_visual=hide;});
             save_gap.get_value()();
           }/></label>
           <small>"Enabling starts the quiet bars at a reduced volume; set the slider to zero for fully silent quiet bars. Disabling keeps the configured counts and volume so re-enabling restores the same cycle. The cycle follows the bars you actually play, repeats across loops and continues after a resume; it restarts when you start or reset. The count-in always sounds normally. Changes apply on the next start."</small>
@@ -453,6 +473,7 @@ pub(super) fn MetronomeSettings(
     error: RwSignal<Option<String>>,
     change_tempo: Rc<dyn Fn(f64)>,
     save: Rc<dyn Fn()>,
+    touch: Rc<dyn Fn(&'static str)>,
     // #238: the selected exercise's default tempo, shown and marked in both
     // metronome settings surfaces.
     default_bpm: Memo<f64>,
@@ -462,17 +483,17 @@ pub(super) fn MetronomeSettings(
 ) -> impl IntoView {
     if popup {
         view! {
-          <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <MetronomeEnabledToggle metronome=metronome save=save.clone() touch=touch.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted save=save.clone() touch=touch.clone()/>
           <small class="metronome-scheduling-help">"Count-in and gap practice apply on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=true/>
         }
         .into_any()
     } else {
         view! {
-          <MetronomeEnabledToggle metronome=metronome save=save.clone()/>
+          <MetronomeEnabledToggle metronome=metronome save=save.clone() touch=touch.clone()/>
           <TempoControl bpm=bpm change_tempo=change_tempo.clone() save=save.clone() default_bpm=default_bpm popup=false/>
-          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted save=save.clone()/>
+          <MetronomeSharedFields count_in=count_in subdivision=subdivision timbre=timbre error=error click_volume=click_volume click_mix=click_mix beat_pattern=beat_pattern beat_cells=beat_cells gap_cycle=gap_cycle snare_volume=snare_volume snare_muted=snare_muted save=save.clone() touch=touch.clone()/>
           <small class="metronome-scheduling-help">"Count-in and gap practice apply on the next start; subdivision, timbre and click enablement on the next start or resume."</small>
         }
         .into_any()

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 
 // Issue 127: repeating a bar in adaptive guided practice must not open an
 // audible pause before the next downbeat. The successor attempt is launched
@@ -121,6 +121,33 @@ function downbeatTimes(entries: ClickScheduleEntry[]): number[] {
     .sort((a, b) => a.performanceTime - b.performanceTime)
     .map((entry) => entry.performanceTime);
 }
+
+test('adopted later-bar continuation does not announce a count-in at the seam', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/');
+  await disableCountIn(page);
+  await page.locator('.score-note[data-score-bar="2"]').first().click();
+  await page.evaluate(() => {
+    const labels: string[] = [];
+    (window as any).__handoffLabels = labels;
+    const root = document.querySelector('#visual-metronome')!;
+    new MutationObserver(() => {
+      const diagnostics = (window as any).rudiment?.audioDiagnostics?.();
+      if (diagnostics?.continuationAdoptions > 0) labels.push(root.getAttribute('aria-label') ?? '');
+    }).observe(root, { attributes: true, attributeFilter: ['aria-label'] });
+  });
+  await page.getByRole('button', { name: 'Coach' }).click();
+  await page.locator('.start-button').click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().continuationAdoptions), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__handoffLabels.length)).toBeGreaterThan(1);
+  expect(await page.evaluate(() => (window as any).__handoffLabels)).not.toContainEqual(
+    expect.stringMatching(/count-in/),
+  );
+});
 
 test('repeated failing adaptive bars keep consecutive downbeats one bar duration apart', async ({ page }) => {
   test.setTimeout(90_000);
@@ -377,7 +404,7 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
         const record = records[index];
         const element = record.target as Element;
         const from = record.oldValue ?? '';
-        const to = nextOldValue.get(element) ?? (element.getAttribute('data-judgement') ?? '');
+        const to = nextOldValue.get(element) ?? element.getAttribute('data-judgement') ?? '';
         nextOldValue.set(element, from);
         const unit = strikeUnitOf(element);
         if (!unit) continue;
@@ -450,8 +477,7 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
               !pendingBatch.snapshot.has(unit) &&
               !claimedUnits.has(unit)
             ) {
-              attribution =
-                pendingBatch.entries.find((entry) => entry.targetBeat === null && !entry.settled) ?? null;
+              attribution = pendingBatch.entries.find((entry) => entry.targetBeat === null && !entry.settled) ?? null;
             }
           }
           if (attribution) {
@@ -570,7 +596,9 @@ test('a MIDI hit delivered across the boundary is scored on the successor attemp
   await expect
     .poll(
       () =>
-        page.evaluate(() => (window as unknown as { __continuityStatus(): ContinuityStatus }).__continuityStatus().settled),
+        page.evaluate(
+          () => (window as unknown as { __continuityStatus(): ContinuityStatus }).__continuityStatus().settled,
+        ),
       {
         // Two full-selection attempts at the assessment tempo are enough for
         // the successor downbeat to be dispatched on a second attempt
