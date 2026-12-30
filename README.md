@@ -17,7 +17,7 @@ client-side in your browser.
 
 ## What Rudiment gives you
 
-- **95 built-in exercises** — the 40 PAS drum rudiments in a proven learning
+- **123 built-in exercises** — the 40 PAS drum rudiments in a proven learning
   sequence, extra fundamentals such as singles, doubles and paradiddle
   variations, structured warm-up and coordination routines, and a ready-to-play
   startup paradiddle. Search, filter by difficulty, type, technique or
@@ -119,7 +119,7 @@ available.
 
 ### 5. Choose an exercise and start practising
 
-Open the **MIDI library** (folder icon in the top bar) to browse the 70
+Open the **MIDI library** (folder icon in the top bar) to browse the 123
 built-in exercises and your imports. Search or filter by difficulty, type,
 technique or instrument, select an exercise, then press **Start performance**
 or <kbd>Space</kbd>. Rudiment counts in, plays the reference strokes with the
@@ -156,7 +156,6 @@ There is no locked progression — you can replay or skip ahead freely, and a
 fully completed path shows a completion state with a replay option. Progress
 lives only in this browser's local storage alongside your performance history,
 and imports that are not part of a built-in path never change path progress.
-
 
 ### 6. Read your feedback
 
@@ -355,13 +354,13 @@ Persistence is an application concern using the existing IndexedDB adapter.
 
 **Implementation status and traceability**
 
-| Responsibility | Existing code / planned change |
-| --- | --- |
-| Scoring | [Core domain](crates/core/src/lib.rs), including `IncrementalScorer` and canonical results; [#360](https://github.com/r0w4n/Rudiment/issues/360) extracts the scorer into its own module ([PR #387](https://github.com/r0w4n/Rudiment/pull/387)). |
-| Practice execution | [Application coordination](web/src/main.rs) and [browser bridge](web/js/bridge.js); shared core extraction and integration are defined by [#356](https://github.com/r0w4n/Rudiment/issues/356), [#358](https://github.com/r0w4n/Rudiment/issues/358) and [#359](https://github.com/r0w4n/Rudiment/issues/359). |
-| Precision | [Existing precision mechanisms](crates/core/src/precision.rs); the application uses `project_judgement` for practice feedback and the existing tracker can autonomously adjust tolerance. Explicit ownership/hold and later policy-controlled progression are required by [#362](https://github.com/r0w4n/Rudiment/issues/362) and [#365](https://github.com/r0w4n/Rudiment/issues/365). |
-| Adaptive learning | The Coach session uses the composable learning policy from [#357](https://github.com/r0w4n/Rudiment/issues/357) ([PR #386](https://github.com/r0w4n/Rudiment/pull/386)) for observation, state, mechanisms, policy and session integration. User-facing implementation proceeded through [#361](https://github.com/r0w4n/Rudiment/issues/361) to [#365](https://github.com/r0w4n/Rudiment/issues/365). |
-| Structured pathways | [Learning pathways](web/src/learning_paths.rs) select exercises and evaluate saved performance history using canonical ratings; they do not implement a second scorer or transport. |
+| Responsibility      | Existing code / planned change                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Scoring             | [Core domain](crates/core/src/lib.rs), including `IncrementalScorer` and canonical results; [#360](https://github.com/r0w4n/Rudiment/issues/360) extracts the scorer into its own module ([PR #387](https://github.com/r0w4n/Rudiment/pull/387)).                                                                                                                                                      |
+| Practice execution  | [Application coordination](web/src/main.rs) and [browser bridge](web/js/bridge.js); shared core extraction and integration are defined by [#356](https://github.com/r0w4n/Rudiment/issues/356), [#358](https://github.com/r0w4n/Rudiment/issues/358) and [#359](https://github.com/r0w4n/Rudiment/issues/359).                                                                                         |
+| Precision           | [Existing precision mechanisms](crates/core/src/precision.rs); the application uses `project_judgement` for practice feedback and the existing tracker can autonomously adjust tolerance. Explicit ownership/hold and later policy-controlled progression are required by [#362](https://github.com/r0w4n/Rudiment/issues/362) and [#365](https://github.com/r0w4n/Rudiment/issues/365).               |
+| Adaptive learning   | The Coach session uses the composable learning policy from [#357](https://github.com/r0w4n/Rudiment/issues/357) ([PR #386](https://github.com/r0w4n/Rudiment/pull/386)) for observation, state, mechanisms, policy and session integration. User-facing implementation proceeded through [#361](https://github.com/r0w4n/Rudiment/issues/361) to [#365](https://github.com/r0w4n/Rudiment/issues/365). |
+| Structured pathways | [Learning pathways](web/src/learning_paths.rs) select exercises and evaluate saved performance history using canonical ratings; they do not implement a second scorer or transport.                                                                                                                                                                                                                    |
 
 The agreed learning strategy is to observe ordinary practice, diagnose
 persistent difficulty from comparable attempts, offer targeted help, repeat
