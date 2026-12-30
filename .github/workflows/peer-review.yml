@@ -1,0 +1,20 @@
+name: Peer Review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, synchronize, reopened, edited]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: write
+  issues: read
+
+jobs:
+  peer-review:
+    name: peer-review
+    uses: r0w4n/peer-review-action/.github/workflows/peer-review.yml@v1
+    with:
+      review_model: ${{ vars.PEER_REVIEW_MODEL }}
+    secrets:
+      OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}

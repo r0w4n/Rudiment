@@ -17,7 +17,7 @@ client-side in your browser.
 
 ## What Rudiment gives you
 
-- **95 built-in exercises** — the 40 PAS drum rudiments in a proven learning
+- **123 built-in exercises** — the 40 PAS drum rudiments in a proven learning
   sequence, extra fundamentals such as singles, doubles and paradiddle
   variations, structured warm-up and coordination routines, and a ready-to-play
   startup paradiddle. Search, filter by difficulty, type, technique or
@@ -119,7 +119,7 @@ available.
 
 ### 5. Choose an exercise and start practising
 
-Open the **Exercise library** (folder icon in the top bar) to browse the 70
+Open the **Exercise library** (folder icon in the top bar) to browse the 123
 built-in exercises and your imports. Search or filter by difficulty, type,
 technique or instrument, select an exercise, then press **Start performance**
 or <kbd>Space</kbd>. Rudiment counts in, plays the reference strokes with the
