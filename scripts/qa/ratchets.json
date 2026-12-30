@@ -3,7 +3,7 @@
   "gates": {
     "clippy-pedantic": {
       "mode": "ratchet",
-      "baseline": 1553
+      "baseline": 1416
     },
     "eslint-limits": {
       "mode": "ratchet",
@@ -107,12 +107,14 @@
         "web/src/learning_paths/pas.rs": 53,
         "web/src/learning_paths/syncopation.rs": 381,
         "web/src/library_filters.rs": 246,
-        "web/src/library_ui.rs": 501,
+        "web/src/library_ui.rs": 500,
         "web/src/live_feedback.rs": 584,
         "web/src/main.rs": 8947,
         "web/src/midi.rs": 327,
+        "web/src/modal_shell.rs": 79,
+        "web/src/numeric.rs": 24,
         "web/src/pathway_advance.rs": 421,
-        "web/src/pathway_ui.rs": 1157,
+        "web/src/pathway_ui.rs": 1155,
         "web/src/presentation.rs": 135,
         "web/src/progress.rs": 396,
         "web/src/records.rs": 271,
