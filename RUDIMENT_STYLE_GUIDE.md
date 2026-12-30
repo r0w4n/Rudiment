@@ -7,7 +7,7 @@
 
 > **Revision 2.0 — settings overlay design (issue 295).** All settings menus, contextual settings popovers and settings drawers are standardised on the owner-approved **first metronome redesign of 11 December 2026**: a restrained, elevated dark-green surface with a thin muted outline, soft restrained shadow and the existing mint/teal accent language. The subsequent neon/glowing-border concept was reviewed and **rejected**; it must not be implemented (see §4.7.1). Version 1.0 requirements that described light-surface settings popovers as the target are superseded; the November screenshots and their observations are retained below only as **historical evidence** (§12), clearly distinguished from the approved target.
 
-> **Evidence and precision:** This guide is based on five supplied desktop screenshots of Rudiment (MIDI library, Sound & drums drawer, practice-bar popover, metronome popover, and the main performance screen) plus the approved settings-overlay design. Visual measurements and colour values are **approximations**, not extracted from the application’s CSS, design files or component source. Preserve existing implementation tokens where they are demonstrably intentional, accessible and consistent; do not replace exact values merely to match a screenshot estimate. Behaviour not visible in screenshots is identified as a **recommendation** rather than an observed fact.
+> **Evidence and precision:** This guide is based on five supplied desktop screenshots of Rudiment (Exercise library, Sound & drums drawer, practice-bar popover, metronome popover, and the main performance screen) plus the approved settings-overlay design. Visual measurements and colour values are **approximations**, not extracted from the application’s CSS, design files or component source. Preserve existing implementation tokens where they are demonstrably intentional, accessible and consistent; do not replace exact values merely to match a screenshot estimate. Behaviour not visible in screenshots is identified as a **recommendation** rather than an observed fact.
 
 ---
 
@@ -39,35 +39,35 @@ Not established by screenshots: mobile designs, exact font families, implementat
 
 The following values are **proposed visual matches**, not asserted existing CSS values. Centralise them in a single token source rather than hard-coding them across views.
 
-| Token | Suggested hex | Purpose |
-|---|---|---|
-| `--color-app-bg` | `#0F1512` | Global dark app background |
-| `--color-surface-dark` | `#151B18` | Library dialogs, drawers, header-adjacent surfaces |
-| `--color-surface-dark-raised` | `#1A2420` | Dark cards, elevated dark controls |
-| `--color-surface-dark-muted` | `#101714` | Dark input wells and inactive regions |
-| `--color-border-dark` | `#33433D` | Dividers, card borders, outlined controls |
-| `--color-text-on-dark` | `#F0F3EE` | Main text on dark backgrounds |
-| `--color-text-on-dark-muted` | `#A2B1AA` | Secondary text, labels and captions |
-| `--color-score-bg` | `#F4F0E6` | Primary notation/score background |
-| `--color-surface-light` | `#F8F7F2` | Light-theme surface values (legacy light popover palette; retained only as the future light-theme mapping, see below) |
-| `--color-text-on-light` | `#283A32` | Text on warm/light surfaces |
-| `--color-border-light` | `#C7D0CB` | Borders of light controls |
-| `--color-raised-surface` | `#1B2521` | **Approved settings overlay surface** (drawers, popovers, menus) |
-| `--color-raised-control` | `#24312B` | Inputs, selects, steppers and secondary fills on the raised surface |
-| `--color-raised-border` | `#394B43` | Thin muted green/grey outline of the raised surface and its dividers |
-| `--color-raised-text` | `#EEF4F0` | Primary text on the raised surface |
-| `--color-raised-muted` | `#A7B4AD` | Labels, captions and secondary text on the raised surface |
-| `--color-accent` | `#37D9C1` | Primary action emphasis (bright mint) |
-| `--color-accent-raised` | `#70D9C2` | Mint accent on the raised surface: focus, selected states, slider fills, active toggles |
-| `--color-accent-deep` | `#2D806F` | Active control borders, muted accent usage |
-| `--color-accent-soft` | `#DCEDE7` | Selected light control background |
-| `--color-accent-pale` | `#77D3C1` | Secondary accent on dark surfaces |
-| `--color-feedback-perfect` | `#27D58B` | Perfect hit |
-| `--color-feedback-good` | `#7BDE9C` | Good hit |
-| `--color-feedback-early` | `#F59B4D` | Early hit |
-| `--color-feedback-late` | `#A879D5` | Late hit |
-| `--color-feedback-missed` | `#EA5454` | Missed note |
-| `--color-overlay-scrim` | `rgba(0, 0, 0, 0.58)` | Modal backdrop; optionally apply background blur |
+| Token                         | Suggested hex         | Purpose                                                                                                               |
+| ----------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `--color-app-bg`              | `#0F1512`             | Global dark app background                                                                                            |
+| `--color-surface-dark`        | `#151B18`             | Library dialogs, drawers, header-adjacent surfaces                                                                    |
+| `--color-surface-dark-raised` | `#1A2420`             | Dark cards, elevated dark controls                                                                                    |
+| `--color-surface-dark-muted`  | `#101714`             | Dark input wells and inactive regions                                                                                 |
+| `--color-border-dark`         | `#33433D`             | Dividers, card borders, outlined controls                                                                             |
+| `--color-text-on-dark`        | `#F0F3EE`             | Main text on dark backgrounds                                                                                         |
+| `--color-text-on-dark-muted`  | `#A2B1AA`             | Secondary text, labels and captions                                                                                   |
+| `--color-score-bg`            | `#F4F0E6`             | Primary notation/score background                                                                                     |
+| `--color-surface-light`       | `#F8F7F2`             | Light-theme surface values (legacy light popover palette; retained only as the future light-theme mapping, see below) |
+| `--color-text-on-light`       | `#283A32`             | Text on warm/light surfaces                                                                                           |
+| `--color-border-light`        | `#C7D0CB`             | Borders of light controls                                                                                             |
+| `--color-raised-surface`      | `#1B2521`             | **Approved settings overlay surface** (drawers, popovers, menus)                                                      |
+| `--color-raised-control`      | `#24312B`             | Inputs, selects, steppers and secondary fills on the raised surface                                                   |
+| `--color-raised-border`       | `#394B43`             | Thin muted green/grey outline of the raised surface and its dividers                                                  |
+| `--color-raised-text`         | `#EEF4F0`             | Primary text on the raised surface                                                                                    |
+| `--color-raised-muted`        | `#A7B4AD`             | Labels, captions and secondary text on the raised surface                                                             |
+| `--color-accent`              | `#37D9C1`             | Primary action emphasis (bright mint)                                                                                 |
+| `--color-accent-raised`       | `#70D9C2`             | Mint accent on the raised surface: focus, selected states, slider fills, active toggles                               |
+| `--color-accent-deep`         | `#2D806F`             | Active control borders, muted accent usage                                                                            |
+| `--color-accent-soft`         | `#DCEDE7`             | Selected light control background                                                                                     |
+| `--color-accent-pale`         | `#77D3C1`             | Secondary accent on dark surfaces                                                                                     |
+| `--color-feedback-perfect`    | `#27D58B`             | Perfect hit                                                                                                           |
+| `--color-feedback-good`       | `#7BDE9C`             | Good hit                                                                                                              |
+| `--color-feedback-early`      | `#F59B4D`             | Early hit                                                                                                             |
+| `--color-feedback-late`       | `#A879D5`             | Late hit                                                                                                              |
+| `--color-feedback-missed`     | `#EA5454`             | Missed note                                                                                                           |
+| `--color-overlay-scrim`       | `rgba(0, 0, 0, 0.58)` | Modal backdrop; optionally apply background blur                                                                      |
 
 **Rules**
 
@@ -81,22 +81,22 @@ The following values are **proposed visual matches**, not asserted existing CSS 
 
 ### 2.2 Typography
 
-**Observed:** Large titles such as “MIDI library”, “Sound & drums”, and popover titles use a traditional serif-like face. Operational UI text, the app brand, labels and button text are primarily sans-serif.
+**Observed:** Large titles such as “Exercise library”, “Sound & drums”, and popover titles use a traditional serif-like face. Operational UI text, the app brand, labels and button text are primarily sans-serif.
 
 **Recommended roles:**
 
-| Role | Size at desktop | Weight | Typeface | Usage |
-|---|---:|---:|---|---|
-| Page/panel title | 24–28px | 600–700 | Serif | Library and major settings titles |
-| Popover title | 15–17px | 600–700 | Sans | “Practice bars”, “Metronome”, “Loops” |
-| App wordmark | 22–26px | 700 | Sans | Rudiment in header |
-| Section heading | 15–16px | 600–700 | Sans | Metronome, Reference drums |
-| Primary body | 14–15px | 400–500 | Sans | Descriptions and general content |
-| Control label | 12–14px | 500–600 | Sans | Field names and toggles |
-| Button text | 13–15px | 600–700 | Sans | Actions |
-| Eyebrow / metadata | 11–12px | 600–700 | Sans, spaced caps | EXERCISES, CURRENT EXERCISE |
-| Compact status | 10–12px | 600 | Sans | READY, BAR 1 / 80 |
-| Musical notation | Engraving-driven | n/a | Music engraving font | Staves, rests, noteheads, percussion clef |
+| Role               |  Size at desktop |  Weight | Typeface             | Usage                                     |
+| ------------------ | ---------------: | ------: | -------------------- | ----------------------------------------- |
+| Page/panel title   |          24–28px | 600–700 | Serif                | Library and major settings titles         |
+| Popover title      |          15–17px | 600–700 | Sans                 | “Practice bars”, “Metronome”, “Loops”     |
+| App wordmark       |          22–26px |     700 | Sans                 | Rudiment in header                        |
+| Section heading    |          15–16px | 600–700 | Sans                 | Metronome, Reference drums                |
+| Primary body       |          14–15px | 400–500 | Sans                 | Descriptions and general content          |
+| Control label      |          12–14px | 500–600 | Sans                 | Field names and toggles                   |
+| Button text        |          13–15px | 600–700 | Sans                 | Actions                                   |
+| Eyebrow / metadata |          11–12px | 600–700 | Sans, spaced caps    | EXERCISES, CURRENT EXERCISE               |
+| Compact status     |          10–12px |     600 | Sans                 | READY, BAR 1 / 80                         |
+| Musical notation   | Engraving-driven |     n/a | Music engraving font | Staves, rests, noteheads, percussion clef |
 
 Typography rules:
 
@@ -110,15 +110,15 @@ Typography rules:
 
 Use a **4px base spacing unit**:
 
-| Token | Value | Common application |
-|---|---:|---|
-| `--space-1` | 4px | Inline icon/text spacing |
-| `--space-2` | 8px | Small control gaps |
-| `--space-3` | 12px | Paired controls, card internals |
-| `--space-4` | 16px | Standard component padding |
-| `--space-5` | 20px | Medium internal spacing |
-| `--space-6` | 24px | Sections and modal padding |
-| `--space-8` | 32px | Major sections, large canvas insets |
+| Token       | Value | Common application                  |
+| ----------- | ----: | ----------------------------------- |
+| `--space-1` |   4px | Inline icon/text spacing            |
+| `--space-2` |   8px | Small control gaps                  |
+| `--space-3` |  12px | Paired controls, card internals     |
+| `--space-4` |  16px | Standard component padding          |
+| `--space-5` |  20px | Medium internal spacing             |
+| `--space-6` |  24px | Sections and modal padding          |
+| `--space-8` |  32px | Major sections, large canvas insets |
 
 Recommended sizing:
 
@@ -130,15 +130,15 @@ Recommended sizing:
 
 ### 2.4 Corners, borders and elevation
 
-| Element | Suggested radius | Treatment |
-|---|---:|---|
-| Notation canvas | 20–24px | Warm background, minimal border |
-| Main modal / drawer | 18–24px | Dark elevation; subtle outline |
-| Exercise library card | 14–16px | Thin dark border |
-| Popover | 14–18px | Theme-aware raised fill, thin muted outline, soft restrained shadow |
-| Inputs / selects | 10–12px | 1px border |
-| Buttons | 10–16px | Consistent variants |
-| Pills / compact indicators | 999px | Reserved for genuine chips/status |
+| Element                    | Suggested radius | Treatment                                                           |
+| -------------------------- | ---------------: | ------------------------------------------------------------------- |
+| Notation canvas            |          20–24px | Warm background, minimal border                                     |
+| Main modal / drawer        |          18–24px | Dark elevation; subtle outline                                      |
+| Exercise library card      |          14–16px | Thin dark border                                                    |
+| Popover                    |          14–18px | Theme-aware raised fill, thin muted outline, soft restrained shadow |
+| Inputs / selects           |          10–12px | 1px border                                                          |
+| Buttons                    |          10–16px | Consistent variants                                                 |
+| Pills / compact indicators |            999px | Reserved for genuine chips/status                                   |
 
 Avoid heavy box shadows on dark surfaces, but **do** give anchored settings popovers one soft restrained shadow plus the thin muted outline so they separate cleanly from the musical workspace. Never replace that outline with a luminous perimeter or glow (§4.7.1).
 
@@ -201,14 +201,14 @@ Maintain a stable shell as menus open. Background content under modal overlays s
 
 Define reusable button variants:
 
-| Variant | Appearance | Examples |
-|---|---|---|
-| `primary` | Filled bright mint, dark high-contrast label | Start performance, Import MIDI |
-| `secondary-dark` | Deep charcoal/green, outlined | Restart, Next |
-| `secondary-raised` | Raised control fill or transparent with a 1px `--color-raised-border`-class outline and mint label | All bars, Preview |
-| `ghost` | Minimal border/fill until hover | Small secondary actions |
-| `icon` | Square, centred icon | Folder, stats, settings, close |
-| `danger` | Reserved red treatment for destructive action | Delete imported exercise (not shown) |
+| Variant            | Appearance                                                                                         | Examples                             |
+| ------------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `primary`          | Filled bright mint, dark high-contrast label                                                       | Start performance, Import MIDI       |
+| `secondary-dark`   | Deep charcoal/green, outlined                                                                      | Restart, Next                        |
+| `secondary-raised` | Raised control fill or transparent with a 1px `--color-raised-border`-class outline and mint label | All bars, Preview                    |
+| `ghost`            | Minimal border/fill until hover                                                                    | Small secondary actions              |
+| `icon`             | Square, centred icon                                                                               | Folder, stats, settings, close       |
+| `danger`           | Reserved red treatment for destructive action                                                      | Delete imported exercise (not shown) |
 
 Every settings control — including these secondary buttons — renders on the theme-aware raised surface (§2.1, §11); there is no light popover variant in the current dark application theme. If a light application theme is introduced later it overrides the raised-surface token block only (see §2.1), and the secondary variant maps to the corresponding light-theme control fill and border.
 
@@ -228,12 +228,12 @@ Specify a shared treatment for:
 - Helper text: directly below the relevant control or control group, not separated by unrelated content.
 - Preview actions: a clear indication of what is being previewed, with no ambiguous persistent playback state.
 
-### 4.3 MIDI library modal
+### 4.3 Exercise library modal
 
 **Observed screenshot characteristics:**
 
 - Centred, large dark modal, roughly half the viewport width at desktop.
-- Eyebrow “EXERCISES”, serif title “MIDI library”, and total counts beneath.
+- Eyebrow “EXERCISES”, serif title “Exercise library”, and total counts beneath.
 - Import MIDI action aligned toward the upper right of the content area.
 - Two-tab segmented navigation: **Built-in** and **Your imports**, each displaying a count.
 - Two-column grid of dark bordered exercise cards.
@@ -252,6 +252,33 @@ Specify a shared treatment for:
 - Keep pagination attached to the bottom and preserve navigability if content scrolls.
 - If a single page has fewer cards, keep the footer predictable without creating a huge dead area.
 - Library tab controls should share state styling with other segmented controls.
+
+### 4.3.1 Shared modal shell (required pattern)
+
+All centred application modals — including the Exercise library and Learning
+Paths — **must** render through the shared `ModalShell` component in
+`web/src/modal_shell.rs` and its shared styles in `web/modal.css`. Do not copy
+header, body or footer CSS into a modal-specific stylesheet.
+
+The shell enforces three regions at component level:
+
+- **Fixed header:** title block left (eyebrow, title, optional subtitle) and
+  actions right. Actions are an optional secondary action, the primary action
+  and the close button, in that order. The header never scrolls and is the only
+  place for title-adjacent controls such as Import MIDI, All paths or Exit
+  Pathway.
+- **Scrollable body:** the single scrolling region (`modal-shell-body`).
+  Content clips at the header and footer edges, so cards and headings can
+  never appear under or over the title, header buttons or backdrop. No inner
+  list inside a shell modal may add its own scroll container.
+- **Optional fixed footer:** pinned below the body for a primary continuation
+  action (for example, Practise in a Learning Path).
+
+Modal-specific CSS may set only the modal's width and height; header padding,
+header minimum height, title placement, action alignment, body padding and the
+scroll boundary come from the shell. Learning Paths puts Exit Pathway in the
+same primary-action slot as the Exercise library's Import MIDI, with All paths
+as the secondary action; both modals therefore keep identical header geometry.
 
 ### 4.4 Settings drawer — Sound & drums
 
@@ -388,12 +415,12 @@ Observed labels: **Perfect**, **Good**, **Early**, **Late**, **Missed** with gre
 
 ### 5.1 Distinguish overlays by purpose
 
-| Overlay | Position | Surface | Backdrop | Primary purpose |
-|---|---|---|---|---|
-| Modal | Centred | Dark | Dim + optional blur | Choosing a library exercise |
-| Drawer | Right edge, full-height | Dark raised (`--color-raised-surface`) | Dim + optional blur | Persistent multi-section settings |
-| Popover | Anchored to trigger | Theme-aware raised overlay, no screen dimming | **No full-page modal backdrop** | Fast contextual configuration |
-| Confirmation | Centred, compact | Consistent theme | Dim | Destructive/irreversible confirmation |
+| Overlay      | Position                | Surface                                       | Backdrop                        | Primary purpose                       |
+| ------------ | ----------------------- | --------------------------------------------- | ------------------------------- | ------------------------------------- |
+| Modal        | Centred                 | Dark                                          | Dim + optional blur             | Choosing a library exercise           |
+| Drawer       | Right edge, full-height | Dark raised (`--color-raised-surface`)        | Dim + optional blur             | Persistent multi-section settings     |
+| Popover      | Anchored to trigger     | Theme-aware raised overlay, no screen dimming | **No full-page modal backdrop** | Fast contextual configuration         |
+| Confirmation | Centred, compact        | Consistent theme                              | Dim                             | Destructive/irreversible confirmation |
 
 **Consistency rule:** Popovers should not unexpectedly block the entire screen or use modal behaviour just because they share form fields with settings. Dialogs and drawers should trap focus; nonmodal popovers should use appropriate focus behaviour without trapping the user unnecessarily.
 
@@ -411,12 +438,12 @@ Observed labels: **Perfect**, **Good**, **Early**, **Late**, **Missed** with gre
 
 **Important:** Only desktop screenshots were provided. The following are proposed breakpoints/behaviours for validation, **not observed mobile layouts**.
 
-| Viewport | Suggested behaviour |
-|---|---|
-| ≥ 1200px | Full desktop header, broad musical workspace, horizontal bottom actions + legend, two-column library cards |
-| 768–1199px | More compact header; music retains priority; bottom legend may move below main controls; library stays 2-column only when cards remain readable |
-| 480–767px | Header switches to a clearly designed compact arrangement; library single-column; drawer width nearly full; popovers constrained to screen and may stack form fields |
-| < 480px | Full-width safe-inset overlays, large accessible controls, notation tuned for narrow width, compact actions without horizontal overflow |
+| Viewport   | Suggested behaviour                                                                                                                                                  |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ≥ 1200px   | Full desktop header, broad musical workspace, horizontal bottom actions + legend, two-column library cards                                                           |
+| 768–1199px | More compact header; music retains priority; bottom legend may move below main controls; library stays 2-column only when cards remain readable                      |
+| 480–767px  | Header switches to a clearly designed compact arrangement; library single-column; drawer width nearly full; popovers constrained to screen and may stack form fields |
+| < 480px    | Full-width safe-inset overlays, large accessible controls, notation tuned for narrow width, compact actions without horizontal overflow                              |
 
 Requirements:
 
@@ -436,7 +463,7 @@ Target **WCAG 2.2 AA** for interface controls and text, subject to musical-notat
 
 - Aim for **4.5:1** contrast for normal text and **3:1** for large text and essential graphical control boundaries.
 - Provide persistent `:focus-visible` styling that works on dark and light surfaces.
-- All icon-only buttons need accessible names: “Open MIDI library”, “Open sound settings”, “Close metronome settings”, etc.
+- All icon-only buttons need accessible names: “Open Exercise library”, “Open sound settings”, “Close metronome settings”, etc.
 - All inputs have explicit labels, useful descriptions and validation messages.
 - The metronome and playback affordances must have screen-reader-accessible state labels. Do not announce every rapid beat through a live region.
 - Escape closes the current dismissible overlay, without also triggering unrelated keyboard shortcuts.
@@ -451,18 +478,18 @@ Target **WCAG 2.2 AA** for interface controls and text, subject to musical-notat
 
 Define reusable state tokens/variants across components:
 
-| State | Visual expectation |
-|---|---|
-| Default | Neutral presentation with clear affordance |
-| Hover | Subtle background/border shift; does not move layout |
-| Pressed | Slight darkening or elevation reduction |
+| State         | Visual expectation                                                             |
+| ------------- | ------------------------------------------------------------------------------ |
+| Default       | Neutral presentation with clear affordance                                     |
+| Hover         | Subtle background/border shift; does not move layout                           |
+| Pressed       | Slight darkening or elevation reduction                                        |
 | Focus-visible | Clear 2px-ish accessible outline, separated from component edge where possible |
-| Active/open | Deep teal border or soft accent fill; not merely the hover effect |
-| Selected | Persistent state with label/indicator and appropriate accessible semantics |
-| Disabled | Reduced emphasis **while remaining legible**; no hover or interactive cursor |
-| Loading | Stable button width; spinner/progress that doesn't cause layout shift |
-| Error | Specific inline message; reserved error colour; clear recovery path |
-| Success | Specific confirmation; does not rely solely on green colour |
+| Active/open   | Deep teal border or soft accent fill; not merely the hover effect              |
+| Selected      | Persistent state with label/indicator and appropriate accessible semantics     |
+| Disabled      | Reduced emphasis **while remaining legible**; no hover or interactive cursor   |
+| Loading       | Stable button width; spinner/progress that doesn't cause layout shift          |
+| Error         | Specific inline message; reserved error colour; clear recovery path            |
+| Success       | Specific confirmation; does not rely solely on green colour                    |
 
 ### Operational state examples
 
@@ -500,7 +527,7 @@ These are **proposals**, not claims about implementation bugs.
 
 ### P2 — polish as the product grows
 
-13. Add compact empty, loading and error states to the MIDI library.
+13. Add compact empty, loading and error states to the Exercise library.
 14. Add tooltip and accessible labels to icon-only toolbar actions.
 15. Define visual examples for disabled, paused, countdown and completed states.
 16. Establish reusable chart styles for performance history and scoring using the same tokens without making the UI resemble a generic dashboard.
@@ -533,7 +560,7 @@ AppShell
    └─ TimingLegend
 
 Overlay primitives
-├─ ModalFrame → MidiLibrary
+├─ ModalShell → ExerciseLibrary / LearningPaths
 ├─ DrawerFrame → SoundAndDrumsSettings
 └─ AnchoredPopover
    ├─ PracticeBarsPopover
@@ -594,6 +621,7 @@ Choose the **repository's existing naming style** if it already defines equivale
 - [ ] Main view retains the dark shell, warm notation or dark Highway, centred status/metronome and prominent mint action.
 - [ ] Highway has a stationary centred playhead, moving beat-aligned notes, readable feedback and the shared workspace controls; switching preserves playback.
 - [ ] Library modal retains dark two-column card layout at desktop with stable pagination.
+- [ ] Every centred modal uses the shared `ModalShell` (fixed header, single scrollable body, optional fixed footer); header geometry matches across modals and scrolling content never shows under the title or header actions.
 - [ ] Drawer retains right-side dark presentation and clearly divided sections.
 - [ ] **Every settings surface (drawer, metronome, practice bars, loops, score-file and other configuration popovers) renders on the same theme-aware raised overlay** — thin muted outline, soft restrained shadow, 14–18px popover radius — anchored to its trigger. No legacy white settings popover remains in dark mode; a future light theme maps the overlay tokens to the light surface.
 - [ ] Metronome popover matches §4.7.1: tempo first, central tabular BPM, full-width slider with default affordance, divider, labelled click toggle, two-column count-in/subdivision, full-width timbre and volume.
@@ -631,13 +659,13 @@ Choose the **repository's existing naming style** if it already defines equivale
 
 ## 12. Screenshot reference mapping
 
-| Source image | Interface state | Evidence drawn from it |
-|---|---|---|
-| `Screenshot 2026-11-14 at 13.27.19.png` | MIDI library open | Modal surface, cards, tabs, import, pagination |
-| `Screenshot 2026-11-14 at 13.27.25.png` | Sound & drums drawer | Settings layout, typography, dark controls |
-| `Screenshot 2026-11-14 at 13.27.30.png` | Practice-bars popover | Historical light contextual panel, range selection |
-| `Screenshot 2026-11-14 at 13.27.38.png` | Metronome popover | Historical light forms, two-column layout, anchoring |
-| `Screenshot 2026-11-14 at 13.27.42.png` | Sound & drums drawer (second capture) | Repeat evidence for drawer consistency |
+| Source image                            | Interface state                       | Evidence drawn from it                               |
+| --------------------------------------- | ------------------------------------- | ---------------------------------------------------- |
+| `Screenshot 2026-11-14 at 13.27.19.png` | Exercise library open                 | Modal surface, cards, tabs, import, pagination       |
+| `Screenshot 2026-11-14 at 13.27.25.png` | Sound & drums drawer                  | Settings layout, typography, dark controls           |
+| `Screenshot 2026-11-14 at 13.27.30.png` | Practice-bars popover                 | Historical light contextual panel, range selection   |
+| `Screenshot 2026-11-14 at 13.27.38.png` | Metronome popover                     | Historical light forms, two-column layout, anchoring |
+| `Screenshot 2026-11-14 at 13.27.42.png` | Sound & drums drawer (second capture) | Repeat evidence for drawer consistency               |
 
 > **Historical evidence only.** These November screenshots and the light-popover observations derived from them record the application **before** the v2.0 settings-overlay revision. They are not the approved target: settings popovers now follow the theme-aware raised-surface specification in §2.1, §4.5 and §4.7. Do not treat the light popover surfaces in these images as normative.
 

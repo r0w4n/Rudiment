@@ -6,7 +6,7 @@ need the [exercise library](../README.md#5-choose-an-exercise-and-start-practisi
 
 ## Composition
 
-The canonical MIDI library is the versioned catalogue of 95 tracked exercises:
+The canonical Exercise library is the versioned catalogue of 95 tracked exercises:
 
 - 40 PAS rudiments, presented in the supplied Vic Firth/John Wooton learning
   sequence (`pas_learning_order` in the manifest) with official PAS numbering
@@ -56,7 +56,7 @@ and `npm run dev` regenerate those ignored fixtures deterministically.
 
 ## Library behaviour
 
-The MIDI library is a single unified, vertically scrolling list of built-in
+The Exercise library is a single unified, vertically scrolling list of built-in
 exercises and personal imports. A compact source filter inside the filter panel
 narrows the unified list; there is no pagination and no separate
 built-in/personal/favourites tabs. The filter panel keeps a name/description
