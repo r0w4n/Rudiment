@@ -1,6 +1,7 @@
 /* Shared modal shell (issue 811): required pattern for app modals. The
    header stays fixed above the single scrolling body; an optional footer is
-   fixed below it. Modal-specific files only set width/height. */
+   fixed below it. Modal-specific files set width/height and may style the
+   contents of their own actions/footer; shell geometry stays here. */
 .modal-shell {
   width: min(680px, 100%);
   max-height: min(760px, 90vh);
@@ -85,8 +86,12 @@
     padding: 18px 18px 12px;
     flex-wrap: wrap;
   }
+  /* Keep the heading on its own row and reserve the same title block height
+     at every narrow width, so subtitle/action differences cannot change the
+     shared header geometry. */
   .modal-shell-heading {
-    min-height: 0;
+    flex: 1 1 100%;
+    min-height: 69px;
   }
   .modal-shell-body {
     padding: 12px 18px 18px;

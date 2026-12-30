@@ -1,4 +1,4 @@
-/* Learning paths modal (issue 166): shares the stats-modal shell and the
+/* Learning paths modal (issue 166): uses the shared ModalShell and the
    established dark tokens; the roadmap list scrolls inside the modal only. */
 .learning-paths-modal{width:min(680px,100%)}
 .learning-path-overview{display:flex;flex-direction:column;gap:10px}
@@ -75,7 +75,7 @@
    Issue 761: one scroll region — the modal. No inner list is capped or
    scrollable, and outcome/evidence/skill detail renders on demand behind the
    native <details> disclosures below. */
-.stage-map-modal{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 40px)}
+.stage-map-modal{width:min(760px,calc(100vw - 32px))}
 .stage-map-recommendation,.stage-map-pool-skills{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px;border:1px solid #303b36;border-radius:12px;background:#1a211e;min-width:0}
 .stage-map-recommendation-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .stage-map-recommendation h4,.stage-map-stage h4{margin:0;font:700 16px Manrope;color:#e5ece8;min-width:0;overflow-wrap:anywhere}

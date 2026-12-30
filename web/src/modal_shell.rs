@@ -18,18 +18,19 @@ pub(super) fn ModalShell(
     close_id: &'static str,
     close_label: &'static str,
     close_signal: RwSignal<bool>,
-    pending_import_delete: Option<RwSignal<Option<(String, String)>>>,
+    #[prop(optional)] before_close: Option<Callback<()>>,
     restore_focus: fn(),
-    swallow_shortcuts: bool,
-    inert: Signal<bool>,
+    #[prop(optional)] inert: Option<Signal<bool>>,
     body_id: &'static str,
-    show_footer: Signal<bool>,
+    #[prop(optional)] show_footer: Option<Signal<bool>>,
     #[prop(optional)] footer: Option<AnyView>,
     children: Children,
 ) -> impl IntoView {
+    let inert = inert.unwrap_or_else(|| Signal::derive(|| false));
+    let show_footer = show_footer.unwrap_or_else(|| Signal::derive(|| false));
     let close_button = move || {
-        if let Some(pending) = pending_import_delete {
-            pending.set(None);
+        if let Some(before_close) = before_close {
+            before_close.run(());
         }
         close_signal.set(false);
         restore_focus();
@@ -41,19 +42,6 @@ pub(super) fn ModalShell(
             close_button();
         }
         "Tab" => crate::trap_dialog_tab(&event, &format!("#{id}")),
-        "j" | "J" | "r" | "R"
-            if swallow_shortcuts && !crate::keyboard_targets_form_field(&event) =>
-        {
-            event.prevent_default();
-            event.stop_propagation();
-        }
-        " " if swallow_shortcuts
-            && !crate::keyboard_targets_control(&event)
-            && !crate::keyboard_targets_form_field(&event) =>
-        {
-            event.prevent_default();
-            event.stop_propagation();
-        }
         _ => {}
     };
     view! {

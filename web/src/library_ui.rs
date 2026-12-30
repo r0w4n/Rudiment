@@ -290,7 +290,7 @@ pub(super) struct LibraryDialogInputs {
 
 // The dialog owns the complete markup for the unified list, filter panel and
 // delete confirmation; splitting it would separate reactive closures from the
-// elements they mount.
+// elements they mount. Grouped Copy handles are passed by value on purpose.
 #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(super) fn library_dialog(
     bindings: LibraryBindings,
@@ -323,8 +323,8 @@ pub(super) fn library_dialog(
         selected_import,
     } = inputs;
     let shell_class = Signal::derive(|| "library-modal".to_string());
-    let show_footer = Signal::derive(|| false);
     let inert = Signal::derive(move || pending_import_delete.get().is_some());
+    let before_close = Callback::new(move |()| pending_import_delete.set(None));
     let subtitle=view!{<p>{move || format!("{} built-in · {} personal",browsable_builtin_count(),saved_imports.get().len())}</p>}.into_any();
     let import_action=view!{<button class="library-import" on:click={let callback=choose_cb.clone();let stop=stop_for_import.clone();move |_|{
       stop();
@@ -332,7 +332,7 @@ pub(super) fn library_dialog(
     }}>"Import MIDI"</button>}.into_any();
     view! {
             <div class=move || if library_open.get(){"stats-backdrop library-backdrop"}else{"stats-backdrop library-backdrop hidden"} on:click=move |_|{pending_import_delete.set(None);library_open.set(false);restore_library_focus();}>
-              <ModalShell id="midi-library-dialog" shell_class=shell_class labelled_by="midi-library-title" eyebrow="EXERCISES" title="Exercise library" subtitle=subtitle primary_action=import_action close_id="midi-library-close" close_label="Close exercise library" close_signal=library_open pending_import_delete=Some(pending_import_delete) restore_focus=restore_library_focus swallow_shortcuts=true inert=inert body_id="midi-library-body" show_footer=show_footer>
+              <ModalShell id="midi-library-dialog" shell_class=shell_class labelled_by="midi-library-title" eyebrow="EXERCISES" title="Exercise library" subtitle=subtitle primary_action=import_action close_id="midi-library-close" close_label="Close exercise library" close_signal=library_open before_close=before_close restore_focus=restore_library_focus inert=inert body_id="midi-library-body">
                 <section class="library-current-file" aria-label="Current file information">
                   <div class="library-current-file-heading">
                     <div><span class="eyebrow">"CURRENT FILE"</span><strong>{move || if imported_name.get().is_empty(){exercise.get().title}else{imported_name.get()}}</strong></div>

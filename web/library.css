@@ -1,4 +1,6 @@
 .library-topbar-trigger{position:relative}.library-count{position:absolute;top:-3px;right:-5px;min-width:15px;height:15px;padding:0 3px;display:grid;place-items:center;border:2px solid #111614;border-radius:999px;background:var(--teal);color:#08231c;font:800 7px Manrope,sans-serif;line-height:1}
+/* Issue 811: the Exercise library intentionally uses the shared shell's 680px
+   width so its header geometry matches Learning Paths; only height is local. */
 .library-modal{height:min(650px,90vh);height:min(650px,90dvh)}
 .modal-shell-actions .library-import{padding:0 13px}
 /* Library filters (issue 117): a single bar above the scrolling list so the

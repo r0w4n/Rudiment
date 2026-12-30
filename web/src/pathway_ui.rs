@@ -12,27 +12,10 @@ use lucide_leptos::{Route, Star};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
 use crate::modal_shell::ModalShell;
+use crate::numeric::{saturating_i32, saturating_u64, stage_index_u8};
 use crate::stage_programme::{self, OutcomeEvidenceStatus, RecommendationStatus, StageMapStep};
 use crate::{AdaptiveSplash, Exercise, SessionRecord, learning_paths, load_bundled_from_library};
 use rudiment_core::metadata::SkillTag;
-
-/// Converts a float scroll position to `i32` with Rust's saturating cast rules.
-#[allow(clippy::cast_possible_truncation)]
-fn scroll_offset(value: f64) -> i32 {
-    value as i32
-}
-
-/// Converts countdown seconds to `u64` with Rust's saturating cast rules.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn countdown_seconds(value: f64) -> u64 {
-    value as u64
-}
-
-/// Truncates a catalogue stage index to the `u8` stage id used by the UI.
-#[allow(clippy::cast_possible_truncation)]
-fn stage_index_u8(index: usize) -> u8 {
-    index as u8
-}
 
 pub(super) fn restore_learning_paths_focus() {
     if let Some(button) = web_sys::window()
@@ -127,9 +110,9 @@ fn scroll_modal_element_into_view(element_id: &str) {
         // sections instead (issue 761); small elements keep nearest-style
         // alignment.
         if element_rect.height() > viewport_height || top < scroll_top {
-            modal.set_scroll_top(scroll_offset((top - 8.0).max(0.0).round()));
+            modal.set_scroll_top(saturating_i32((top - 8.0).max(0.0).round()));
         } else if bottom > scroll_top + viewport_height {
-            modal.set_scroll_top(scroll_offset((bottom - viewport_height).round()));
+            modal.set_scroll_top(saturating_i32((bottom - viewport_height).round()));
         }
     });
     if let Some(window) = web_sys::window() {
@@ -201,14 +184,21 @@ fn scroll_stage_map_stage_into_view(stage: u8) {
         // Aligning the recommendation to the top of the viewport keeps the
         // stage's header and first steps visible below it: scroll there so
         // "what to play next" and "where you are" stay on screen together.
-        let recommendation_scroll = scroll_offset((recommendation_top - 8.0).max(0.0).round());
+        let recommendation_scroll = saturating_i32((recommendation_top - 8.0).max(0.0).round());
         if first_step_bottom <= f64::from(recommendation_scroll) + client_height {
             modal.set_scroll_top(recommendation_scroll);
             return;
         }
-        // The section is too tall to share the viewport with the
-        // recommendation: use the shared element scroll, which top-aligns
-        // taller-than-viewport sections.
+        // Fit the first step without scrolling past the stage header, keeping
+        // the recommendation's next action and the stage header visible.
+        let first_step_scroll =
+            saturating_i32((first_step_bottom - client_height).max(0.0).round());
+        let stage_header_limit = saturating_i32((stage_top - 8.0).max(0.0).round());
+        if first_step_scroll <= stage_header_limit {
+            modal.set_scroll_top(first_step_scroll);
+            return;
+        }
+        // The section is too tall to share the viewport: top-align it.
         scroll_modal_element_into_view(&element_id);
     });
     if let Some(window) = web_sys::window() {
@@ -452,7 +442,7 @@ pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
                 <button class="learning-path-next" on:click=move |_|fire()>{format!("Next exercise \u{b7} {next_title}")}</button>
                 <div class="learning-path-advance">
                   {move || path_advance_remaining.get().map(|remaining|view!{
-                    <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",countdown_seconds(remaining.ceil()))}</span>
+                    <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",saturating_u64(remaining.ceil()))}</span>
                   })}
                   {move || {let pause=pause.get_value();let resume=resume.get_value();if path_advance_paused.get(){view!{
                     <button class="learning-path-advance-control" aria-label="Resume automatic advancement" on:click=move |_|resume()>"Resume"</button>
@@ -973,7 +963,9 @@ pub(super) struct PathwayDialogInputs {
 /// The whole conditional Learning Paths dialog: overview of every committed
 /// path, or one path's roadmap.
 // Keeps the conditional overview, detail and stage-map branches in one shell
-// so header actions and footer share the same signals.
+// so header actions and footer share the same signals. The grouped inputs are
+// Copy signal handles, so passing the struct by value keeps the closures
+// self-contained.
 #[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
     let PathwayDialogInputs {
@@ -1001,7 +993,6 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     "learning-paths-modal".to_string()
                 }
             });
-            let inert = Signal::derive(|| false);
             let show_footer = Signal::derive(move || {
                 learning_paths_detail.get()
                     && selected_learning_path.get() != learning_paths::STAGE_JOURNEY_ID
@@ -1043,7 +1034,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
             }} }.into_any();
             view!{
               <div class="stats-backdrop" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}>
-                <ModalShell id="learning-paths-dialog" shell_class=shell_class labelled_by="learning-paths-title" eyebrow="LEARNING PATHS" title="Learning paths" secondary_action=secondary_action primary_action=primary_action close_id="learning-paths-close" close_label="Close learning paths" close_signal=learning_paths_open pending_import_delete=None restore_focus=restore_learning_paths_focus swallow_shortcuts=false inert=inert body_id="learning-paths-body" show_footer=show_footer footer=footer>
+                <ModalShell id="learning-paths-dialog" shell_class=shell_class labelled_by="learning-paths-title" eyebrow="LEARNING PATHS" title="Learning paths" secondary_action=secondary_action primary_action=primary_action close_id="learning-paths-close" close_label="Close learning paths" close_signal=learning_paths_open restore_focus=restore_learning_paths_focus body_id="learning-paths-body" show_footer=show_footer footer=footer>
                   {move || if learning_paths_detail.get(){
                     let path_id=selected_learning_path.get();
                     let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};

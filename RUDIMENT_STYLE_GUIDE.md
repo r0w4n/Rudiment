@@ -243,7 +243,7 @@ Specify a shared treatment for:
 
 **Recommended implementation rules:**
 
-- Desktop max-width approximately **900–960px**, constrained by viewport margins. Screenshot-only estimate; check actual CSS.
+- Desktop width is **680px**, matching the shared modal shell (`web/modal.css`) and Learning Paths; the earlier screenshot-derived 900–960px estimate is superseded by issue 811's parity requirement.
 - Use consistent **24–32px** modal padding and ~12px card gutters.
 - Set a **minimum card height** within each grid row; allow growth with content rather than cropping long names/descriptions.
 - Cards should be keyboard actionable; hover, focus and selected states need distinct treatments.
@@ -255,10 +255,13 @@ Specify a shared treatment for:
 
 ### 4.3.1 Shared modal shell (required pattern)
 
-All centred application modals — including the Exercise library and Learning
-Paths — **must** render through the shared `ModalShell` component in
-`web/src/modal_shell.rs` and its shared styles in `web/modal.css`. Do not copy
-header, body or footer CSS into a modal-specific stylesheet.
+Centred application modals that use the shell — currently the Exercise library
+and Learning Paths — **must** render through the shared `ModalShell` component
+in `web/src/modal_shell.rs` and its shared styles in `web/modal.css`. Do not
+copy header, body or footer CSS into a modal-specific stylesheet. The
+Statistics dialog (`#stats-dialog`) and the session Results dialog
+(`#result-dialog`) are legacy exceptions that still use `.stats-modal`; migrate
+them when their layouts are next revised.
 
 The shell enforces three regions at component level:
 
@@ -274,11 +277,13 @@ The shell enforces three regions at component level:
 - **Optional fixed footer:** pinned below the body for a primary continuation
   action (for example, Practise in a Learning Path).
 
-Modal-specific CSS may set only the modal's width and height; header padding,
-header minimum height, title placement, action alignment, body padding and the
-scroll boundary come from the shell. Learning Paths puts Exit Pathway in the
-same primary-action slot as the Exercise library's Import MIDI, with All paths
-as the secondary action; both modals therefore keep identical header geometry.
+Modal-specific CSS may set the modal's width and height and may style the
+contents of its own header actions and footer (for example Import MIDI or Exit
+Pathway). Header padding, header minimum height, title placement, action
+alignment and spacing, body padding and the scroll boundary come from the
+shell. Learning Paths puts Exit Pathway in the same primary-action slot as the
+Exercise library's Import MIDI, with All paths as the secondary action; both
+modals therefore keep identical header geometry at desktop and narrow widths.
 
 ### 4.4 Settings drawer — Sound & drums
 
@@ -621,7 +626,7 @@ Choose the **repository's existing naming style** if it already defines equivale
 - [ ] Main view retains the dark shell, warm notation or dark Highway, centred status/metronome and prominent mint action.
 - [ ] Highway has a stationary centred playhead, moving beat-aligned notes, readable feedback and the shared workspace controls; switching preserves playback.
 - [ ] Library modal retains dark two-column card layout at desktop with stable pagination.
-- [ ] Every centred modal uses the shared `ModalShell` (fixed header, single scrollable body, optional fixed footer); header geometry matches across modals and scrolling content never shows under the title or header actions.
+- [ ] Migrated centred modals use the shared `ModalShell` (fixed header, single scrollable body, optional fixed footer); header geometry matches across modals and scrolling content never shows under the title or header actions. Statistics and Results remain legacy `.stats-modal` exceptions until migrated.
 - [ ] Drawer retains right-side dark presentation and clearly divided sections.
 - [ ] **Every settings surface (drawer, metronome, practice bars, loops, score-file and other configuration popovers) renders on the same theme-aware raised overlay** — thin muted outline, soft restrained shadow, 14–18px popover radius — anchored to its trigger. No legacy white settings popover remains in dark mode; a future light theme maps the overlay tokens to the light surface.
 - [ ] Metronome popover matches §4.7.1: tempo first, central tabular BPM, full-width slider with default affordance, divider, labelled click toggle, two-column count-in/subdivision, full-width timbre and volume.

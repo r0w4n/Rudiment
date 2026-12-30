@@ -31,6 +31,51 @@ async function shellGeometry(page: import('@playwright/test').Page, selector: st
   }, selector);
 }
 
+type ShellGeometry = NonNullable<Awaited<ReturnType<typeof shellGeometry>>>;
+
+function expectSameHeaderGeometry(library: ShellGeometry, paths: ShellGeometry, context = '') {
+  expect(paths.header, context).toEqual(library.header);
+  // Title text widths differ; its position, line box and alignment match.
+  expect(paths.title!.left, context).toBe(library.title!.left);
+  expect(paths.title!.top, context).toBe(library.title!.top);
+  expect(paths.title!.height, context).toBe(library.title!.height);
+  expect(paths.close, context).toEqual(library.close);
+  // Exit Pathway occupies the same primary-action slot as Import MIDI.
+  expect(paths.primary!.top, context).toBe(library.primary!.top);
+  expect(paths.primary!.right, context).toBe(library.primary!.right);
+  expect(paths.primary!.height, context).toBe(library.primary!.height);
+}
+
+// Mobile dialogs can differ in overall height (the library has a fixed height),
+// so compare header size and internal alignment rather than viewport position.
+function expectSameHeaderLayout(library: ShellGeometry, paths: ShellGeometry, context = '') {
+  expect(paths.header!.width, context).toBe(library.header!.width);
+  expect(paths.header!.height, context).toBe(library.header!.height);
+  const relative = (geometry: ShellGeometry, field: 'title' | 'close' | 'primary') => {
+    const rect = geometry[field]!;
+    const header = geometry.header!;
+    return {
+      left: rect.left - header.left,
+      top: rect.top - header.top,
+      right: header.right - rect.right,
+      bottom: header.bottom - rect.bottom,
+      width: rect.width,
+      height: rect.height,
+    };
+  };
+  const title = (geometry: ShellGeometry) => {
+    const { left, top, height } = relative(geometry, 'title');
+    return { left, top, height };
+  };
+  const primary = (geometry: ShellGeometry) => {
+    const { right, top, height } = relative(geometry, 'primary');
+    return { right, top, height };
+  };
+  expect(title(paths), context).toEqual(title(library));
+  expect(relative(paths, 'close'), context).toEqual(relative(library, 'close'));
+  expect(primary(paths), context).toEqual(primary(library));
+}
+
 test('Exercise library and Learning Paths share identical modal shell header geometry', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await openApp(page);
@@ -57,16 +102,34 @@ test('Exercise library and Learning Paths share identical modal shell header geo
 
   expect(libraryGeometry).not.toBeNull();
   expect(pathsGeometry).not.toBeNull();
-  expect(pathsGeometry!.header).toEqual(libraryGeometry!.header);
-  // Title text widths differ; its position, line box and alignment match.
-  expect(pathsGeometry!.title!.left).toBe(libraryGeometry!.title!.left);
-  expect(pathsGeometry!.title!.top).toBe(libraryGeometry!.title!.top);
-  expect(pathsGeometry!.title!.height).toBe(libraryGeometry!.title!.height);
-  expect(pathsGeometry!.close).toEqual(libraryGeometry!.close);
-  // Exit Pathway occupies the same primary-action slot as Import MIDI.
-  expect(pathsGeometry!.primary!.top).toBe(libraryGeometry!.primary!.top);
-  expect(pathsGeometry!.primary!.right).toBe(libraryGeometry!.primary!.right);
-  expect(pathsGeometry!.primary!.height).toBe(libraryGeometry!.primary!.height);
+  expectSameHeaderGeometry(libraryGeometry!, pathsGeometry!);
+});
+
+test('Exercise library and Learning Paths keep shared header geometry at narrow widths', async ({ page }) => {
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    await openApp(page);
+
+    await page.locator('#midi-library-trigger').click();
+    const library = page.getByRole('dialog', { name: 'Exercise library' });
+    await expect(library).toBeVisible();
+    const libraryGeometry = await shellGeometry(page, '#midi-library-dialog');
+    await page.locator('#midi-library-close').click();
+    await expect(library).toBeHidden();
+
+    await page.locator('#learning-paths-trigger').click();
+    const paths = page.getByRole('dialog', { name: 'Learning paths' });
+    await expect(paths).toBeVisible();
+    await paths.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
+    await expect(page.locator('#learning-path-step-list')).toBeVisible();
+    const pathsGeometry = await shellGeometry(page, '#learning-paths-dialog');
+
+    expect(libraryGeometry, `viewport ${width}`).not.toBeNull();
+    expect(pathsGeometry, `viewport ${width}`).not.toBeNull();
+    expectSameHeaderLayout(libraryGeometry!, pathsGeometry!, `viewport ${width}`);
+    await page.locator('#learning-paths-close').click();
+    await expect(paths).toBeHidden();
+  }
 });
 
 test('scrolling Learning Paths keeps its header fixed and never shows content under the title', async ({ page }) => {
@@ -93,8 +156,10 @@ test('scrolling Learning Paths keeps its header fixed and never shows content un
       const close = document.querySelector('#learning-paths-close')!;
       const back = dialog.querySelector('.learning-path-back')!;
       const exit = dialog.querySelector('.learning-path-exit')!;
+      const footer = dialog.querySelector('.modal-shell-footer')!;
+      const footerButton = dialog.querySelector('.modal-shell-footer .learning-path-continue')!;
       const headerRect = box(header);
-      const aria = [title, close, back, exit].map((element) => {
+      const aria = [title, close, back, exit, footerButton].map((element) => {
         const rect = box(element);
         return element.contains(document.elementFromPoint((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
       });
@@ -104,7 +169,10 @@ test('scrolling Learning Paths keeps its header fixed and never shows content un
         close: box(close),
         back: box(back),
         exit: box(exit),
+        footer: box(footer),
+        footerButton: box(footerButton),
         bodyTop: box(body).top,
+        bodyBottom: box(body).bottom,
         scrollTop: body.scrollTop,
         controlsHit: aria.every(Boolean),
       };
@@ -126,6 +194,11 @@ test('scrolling Learning Paths keeps its header fixed and never shows content un
   expect(after.close).toEqual(before.close);
   expect(after.back).toEqual(before.back);
   expect(after.exit).toEqual(before.exit);
+  // The optional footer stays pinned below the scrolling body.
+  expect(before.footer.bottom - before.footer.top).toBeGreaterThan(0);
+  expect(after.footer).toEqual(before.footer);
+  expect(after.footerButton).toEqual(before.footerButton);
+  expect(after.bodyBottom).toBeLessThanOrEqual(after.footer.top + 1);
   expect(after.controlsHit).toBe(true);
   // The body clips at the fixed header: no visible content can occupy the
   // header band below the title or its buttons.
