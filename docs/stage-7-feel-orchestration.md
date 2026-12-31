@@ -39,14 +39,13 @@ closed/open states, ride pulse preservation, the crash+kick landing without a
 third hand, the complete following groove bar, exact dynamics and equipment
 guidance, lower canonical scores when a required voice is dropped, failing
 mutations (wrong closure voice, hand limb on pedal, third hand at landing,
-missing open hat), and the golden stage-map order.
+missing open hat).
 
 ```sh
 cargo test -p rudiment-web --locked --test exercise_feel_orchestration
-cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
-cargo test -p rudiment-web --locked --test stage_map
+cargo test -p rudiment-web --locked --bin rudiment-web learning_paths
 ```
 
-Expected in this checkout: `exercise_feel_orchestration` 1 passed;
-`stage_programme` 15 passed; `stage_map` 4 passed. Regenerate the matrix with
-`UPDATE_STAGE_MAP=1 cargo test -p rudiment-web --locked --test stage_map`.
+Expected in this checkout: `exercise_feel_orchestration` 1 passed and the
+learning-path tests pass. The stage programme and stage map were removed in
+issue #820; Zero to Hero is now a curated playlist.

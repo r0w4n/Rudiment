@@ -38,10 +38,6 @@ fn manifest() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("manifest.json")).unwrap())
         .unwrap()
 }
-fn stage_map() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap())
-        .unwrap()
-}
 fn profiles() -> AuthoringCatalogue {
     serde_json::from_str(
         &std::fs::read_to_string(exercise_dir().join("authoring-profiles.json")).unwrap(),
@@ -688,97 +684,4 @@ fn stage9_comping_proves_fixed_time_reader_rests_and_wrong_voice_rejection() {
             assert_ne!(name, "syncopation");
         }
     }
-
-    // Stage map: both outcomes covered, four primaries, integrated four-limb
-    // study and explicit returns to reading and control tasks.
-    let map = stage_map();
-    let stage9 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 9)
-        .unwrap();
-    assert_eq!(stage9["unseen_evidence"], false);
-    assert_eq!(stage9["missing_outcomes"], serde_json::json!([]));
-    assert_eq!(
-        stage9["first_teaching_ids"],
-        serde_json::json!([SNARE_DISPLACED])
-    );
-    assert_eq!(
-        stage9["consolidation_application_ids"],
-        serde_json::json!([SNARE_SILENCE, KICK_TRANSFER, COMPLEMENTARY])
-    );
-    let outcomes: BTreeSet<&str> = stage9["observable_outcomes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|o| o["key"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        outcomes,
-        BTreeSet::from(["comping-chart", "coordination-song-form"])
-    );
-    for (id, outcome) in [
-        (SNARE_DISPLACED, "comping-chart"),
-        (SNARE_SILENCE, "comping-chart"),
-        (KICK_TRANSFER, "comping-chart"),
-        (COMPLEMENTARY, "coordination-song-form"),
-    ] {
-        let assignment = map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["id"] == id)
-            .expect("stage 9 assignment");
-        assert_eq!(assignment["stage"], 9);
-        assert_eq!(assignment["disposition"], "primary");
-        assert_eq!(assignment["outcome_key"], outcome);
-        assert_eq!(assignment["family"], "comping-over-time");
-        assert!(assignment["reason"].as_str().is_some_and(|r| !r.is_empty()));
-        assert_ne!(
-            profile(id).role,
-            rudiment_core::authoring::LearningRole::Assessment
-        );
-    }
-    for (key, id, word) in [
-        (
-            "stage-9-l04-reading-foot-return",
-            "l04_reading_foot_transfer",
-            "reading",
-        ),
-        (
-            "stage-9-l04-pedal-control-return",
-            "l04_pedal_foot_independence",
-            "control",
-        ),
-    ] {
-        let revisit = map["revisits"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["occurrence_key"] == key)
-            .unwrap_or_else(|| panic!("missing revisit {key}"));
-        assert_eq!(revisit["id"], id);
-        assert_eq!(revisit["stage"], 9);
-        assert_eq!(revisit["primary_stage"], 6);
-        assert!(
-            revisit["objective"]
-                .as_str()
-                .unwrap()
-                .to_lowercase()
-                .contains(word)
-        );
-        assert!(!revisit["changed_demand"].as_str().unwrap().is_empty());
-    }
-    assert!(
-        map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|a| a["disposition"] == "held_out_probe"
-                && a["id"].as_str().is_some_and(|id| id.starts_with("s09_")))
-            .count()
-            == 0,
-        "no stage 9 assessment probe"
-    );
 }

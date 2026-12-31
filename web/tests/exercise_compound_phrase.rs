@@ -31,10 +31,6 @@ fn manifest() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("manifest.json")).unwrap())
         .unwrap()
 }
-fn stage_map() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap())
-        .unwrap()
-}
 fn profiles() -> AuthoringCatalogue {
     serde_json::from_str(
         &std::fs::read_to_string(exercise_dir().join("authoring-profiles.json")).unwrap(),
@@ -448,48 +444,6 @@ fn stage8_compound_studies_keep_six_eighths_pulses_rests_and_phrase_boundaries()
                 || fallback_text.contains("not a kit backing")
         );
     }
-
-    // Stage map: compound-meter outcomes are primary and equipment cases are
-    // attached; Z05b (#726) added the swing-ride family and published stage 8.
-    let map = stage_map();
-    let stage8 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 8)
-        .unwrap();
-    assert!(
-        stage8["first_teaching_ids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|id| id == PULSE)
-    );
-    for id in [RESTS, KIT] {
-        assert!(
-            stage8["consolidation_application_ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|v| v == id)
-        );
-    }
-    assert_eq!(stage8["unseen_evidence"], false);
-    assert_eq!(stage8["missing_outcomes"], serde_json::json!([]));
-    for id in [PULSE, RESTS, KIT] {
-        let assignment = map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["id"] == id)
-            .expect("stage 8 assignment");
-        assert_eq!(assignment["stage"], 8);
-        assert_eq!(assignment["disposition"], "primary");
-        assert_eq!(assignment["outcome_key"], "compound-meter");
-        assert_eq!(assignment["family"], "compound-pulse-and-phrase");
-    }
-    let map_text = map.to_string();
-    assert!(!map_text.contains("c01_six_eight_pulse_grouping_assessment"));
 
     // No accidental focused-path admissions: weighted skill tags stay below
     // the focused Groove/Limb-independence thresholds (20), and no syncopation

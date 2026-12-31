@@ -348,34 +348,4 @@ fn stage4_bridge_events_profiles_and_velocity_layers() {
         )),
         "foot limb on snare rejected: {errors:?}"
     );
-
-    // Assessment S04 stays excluded from stage 4 teaching lists and dispositions.
-    let map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap(),
-    )
-    .unwrap();
-    let stage4 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 4)
-        .unwrap();
-    for list in ["first_teaching_ids", "consolidation_application_ids"] {
-        assert!(
-            !stage4[list]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|v| v == "s04_eighth_displacement_assessment")
-        );
-    }
-    for id in [A, B, C] {
-        let assigned = map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["id"] == id)
-            .unwrap();
-        assert_eq!(assigned["stage"], 4, "{id} assigned to stage 4");
-    }
 }

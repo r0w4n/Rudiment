@@ -75,12 +75,14 @@ mod groove;
 mod limb_independence;
 mod pas;
 mod syncopation;
+mod zero_to_hero;
 
 use foundations::foundations_definition;
 use groove::groove_definition;
 use limb_independence::limb_independence_definition;
 use pas::pas_definition;
 use syncopation::syncopation_definition;
+use zero_to_hero::zero_to_hero_definition;
 
 /// A declarative, versioned learning path.
 ///
@@ -113,31 +115,12 @@ pub struct PoolView {
     /// final ranking input for composite ordering. It orders the view; it does
     /// not decide membership.
     pub curated_order: Vec<&'static str>,
-    /// Optional binding to the versioned interleaved stage programme (#717).
-    /// Focused paths leave this `None`; the stage map UI resolves the bound
-    /// programme through the same catalogue and history selectors.
-    pub stage_programme: Option<StageProgrammeBinding>,
     /// Authored relative order for each teaching family. Under composite
     /// ordering each listed block sorts at its first entry's difficulty
     /// position, in block order, so an extended variant cannot overtake the
     /// entry it extends when the composite scores them backwards. It orders
     /// the view; it does not decide membership.
     pub family_order: Vec<&'static [&'static str]>,
-}
-
-/// Versioned binding from a canonical pool view to a stage programme.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StageProgrammeBinding {
-    pub key: &'static str,
-    pub version: u16,
-}
-
-/// Stable occurrence role inside the interleaved stage programme.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StageOccurrenceRole {
-    FirstTeaching,
-    ConsolidationApplication,
-    Revisit,
 }
 
 /// Restriction of the pool to a subset of its metadata.
@@ -377,16 +360,8 @@ pub struct PathStep {
     pub exercise_id: &'static str,
     /// Official PAS number when the step is a PAS rudiment.
     pub pas_number: Option<u32>,
-    /// Stable stage key when the step comes from the stage programme.
-    pub stage_key: Option<String>,
-    /// Stable occurrence key when the step comes from the stage programme.
-    pub occurrence_key: Option<String>,
-    /// Occurrence role: first teaching, consolidation or explicit revisit.
-    pub role: Option<StageOccurrenceRole>,
     /// Intended skill taken from the exercise's authored skill weights.
     pub intended_skill: Option<SkillTag>,
-    /// Explicit revisit objective for a revisit occurrence.
-    pub revisit_objective: Option<String>,
 }
 
 /// Best-ever star state of one step (0–3 gold stars; 3 means complete).
@@ -499,8 +474,8 @@ pub enum PathwayError {
 }
 
 const FOUNDATIONS_ID: &str = "foundations";
-/// Stable path-like handle for the published Zero to Hero stage journey.
-/// The five focused paths stay unchanged in [`learning_paths`].
+/// Stable pathway ID of the curated Zero to Hero playlist, kept so existing
+/// progress and saved pathway selections still resolve.
 pub const STAGE_JOURNEY_ID: &str = "zero-to-hero-stages";
 const PAS_ID: &str = "pas-40";
 const SYNCOPATION_ID: &str = "syncopation";
@@ -525,9 +500,8 @@ pub const ALL_EQUIPMENT: [Equipment; 11] = [
 ];
 
 /// Restore a saved pathway identifier only when it still names a current
-/// committed path (including the Zero to Hero stage journey). Retired or
-/// unknown saved identifiers recover safely as `None` instead of breaking
-/// startup or leaving a stale active highlight.
+/// committed path. Retired or unknown saved identifiers recover safely as
+/// `None` instead of breaking startup or leaving a stale active highlight.
 pub fn restore_active_pathway(saved: Option<String>) -> Option<String> {
     saved.filter(|id| path(id).is_some())
 }
@@ -537,6 +511,7 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     static PATHS: std::sync::OnceLock<Vec<LearningPathDefinition>> = std::sync::OnceLock::new();
     PATHS.get_or_init(|| {
         vec![
+            zero_to_hero_definition(),
             foundations_definition(),
             pas_definition(),
             syncopation_definition(),
@@ -546,104 +521,8 @@ pub fn learning_paths() -> &'static [LearningPathDefinition] {
     })
 }
 
-/// The published Zero to Hero stage journey view (stages 0–10). This is a
-/// path-like handle over the canonical catalogue for the existing library,
-/// launch, results and Continue flow; it is not one of the five focused paths.
-pub fn stage_journey_definition() -> &'static LearningPathDefinition {
-    static JOURNEY: std::sync::OnceLock<LearningPathDefinition> = std::sync::OnceLock::new();
-    JOURNEY.get_or_init(|| LearningPathDefinition {
-        id: STAGE_JOURNEY_ID,
-        title: "Zero to Hero",
-        description: "Start from a quarter-note pulse and play through the Zero to Hero stages: subdivisions, rests and feet, backbeat, displacement and dynamics, then phrases and fills, independent systems, contrasting feels and orchestration, compound time and swing, and comping and coordination.",
-        view: crate::stage_programme::stage_programme_pool_view(),
-        stages: vec![
-            LearningStageDefinition {
-                id: "pulse",
-                title: "Pulse",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Rudiments),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "subdivisions",
-                title: "Subdivisions",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Rudiments),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "rests-and-feet",
-                title: "Rests and feet",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Reading),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "backbeat",
-                title: "Backbeat",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "displacement-and-dynamics",
-                title: "Displacement and dynamics",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Syncopation),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "phrases-and-fills",
-                title: "Phrases and fills",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Fills),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "independent-systems",
-                title: "Independent systems",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::LimbIndependence),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "contrasting-feels",
-                title: "Contrasting feels and orchestration",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "compound-time-and-swing",
-                title: "Compound time and swing",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "comping-and-coordination",
-                title: "Comping and coordination",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Groove),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "integrated-performances",
-                title: "Integrated performances",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Fills),
-                focus_exception: None,
-            },
-        ],
-    })
-}
-
-/// A committed focused path or the published Zero to Hero journey by its
-/// stable ID.
+/// A committed learning path (including Zero to Hero) by its stable ID.
 pub fn path(path_id: &str) -> Option<&'static LearningPathDefinition> {
-    if path_id == STAGE_JOURNEY_ID {
-        return Some(stage_journey_definition());
-    }
     learning_paths()
         .iter()
         .find(|candidate| candidate.id == path_id)
@@ -692,7 +571,11 @@ fn view_entries_in(
     let mut entries: Vec<&'static BuiltinRudiment> = catalogue
         .iter()
         .filter(|entry| {
-            !crate::catalogue::is_assessment_only(entry)
+            (!crate::catalogue::is_assessment_only(entry)
+                || view
+                    .curated_order
+                    .iter()
+                    .any(|curated| entry.id == *curated))
                 && view.selection.matches(entry, &view.curated_order)
         })
         .collect();
@@ -833,13 +716,6 @@ fn steps_of_in(
     definition: &LearningPathDefinition,
     catalogue: &'static [BuiltinRudiment],
 ) -> Vec<PathStep> {
-    if definition.id == STAGE_JOURNEY_ID {
-        return crate::stage_programme::resolve_stage_programme(
-            crate::stage_programme::stage_programme(),
-            catalogue,
-        )
-        .expect("committed stage journey resolves");
-    }
     let entries = view_entries_in(&definition.view, catalogue);
     let (stage_indices, _) = assign_stage_indices(&entries, &definition.stages);
     let mut ordered: Vec<(usize, usize, &'static BuiltinRudiment)> = entries
@@ -861,11 +737,7 @@ fn steps_of_in(
             position,
             exercise_id: entry.id.as_str(),
             pas_number: entry.pas_number,
-            stage_key: Some(definition.stages[stage_index].id.to_string()),
-            occurrence_key: None,
-            role: None,
             intended_skill: definition.stages[stage_index].focus_skill,
-            revisit_objective: None,
         })
         .collect()
 }
@@ -1034,16 +906,6 @@ fn step_status_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> StepStatus {
     let stars = best_scored_stars_in(step.exercise_id, history, catalogue);
-    // A revisit asks for the same notes under a changed demand. Base-exercise
-    // mastery does not prove that changed demand was played (issue 779), so a
-    // revisit step is never completed by the primary performance's stars; it
-    // is shown as optional maintenance with the prior best visible.
-    if step.role == Some(StageOccurrenceRole::Revisit) {
-        return match stars {
-            Some(best_stars) if best_stars > 0 => StepStatus::Attempted { best_stars },
-            _ => StepStatus::Unattempted,
-        };
-    }
     match stars {
         Some(stars) if stars >= 3 => StepStatus::Completed,
         Some(best_stars) => StepStatus::Attempted { best_stars },
@@ -1061,15 +923,8 @@ fn progress_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> PathProgress {
     let steps = steps_of_in(definition, catalogue);
-    // Optional revisits are counted once through their primary occurrence
-    // (issue 779): they neither add a second completion nor inflate the
-    // denominator with a step that base mastery cannot complete.
-    let countable: Vec<&PathStep> = steps
-        .iter()
-        .filter(|step| step.role != Some(StageOccurrenceRole::Revisit))
-        .collect();
-    let total_steps = countable.len();
-    let completed_steps = countable
+    let total_steps = steps.len();
+    let completed_steps = steps
         .iter()
         .filter(|step| step_status_in(step, history, catalogue) == StepStatus::Completed)
         .count();
@@ -1106,11 +961,7 @@ fn next_recommended_step_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> Option<PathStep> {
     steps_of_in(definition, catalogue).into_iter().find(|step| {
-        // Optional revisits reference prior mastery instead of becoming the
-        // next required step (issue 779), so they never displace the next
-        // primary exercise.
-        step.role != Some(StageOccurrenceRole::Revisit)
-            && step_status_in(step, history, catalogue) != StepStatus::Completed
+        step_status_in(step, history, catalogue) != StepStatus::Completed
             && catalogue_entry_in(catalogue, step.exercise_id)
                 .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
             && prerequisites_met_in(step.exercise_id, history, catalogue)
@@ -1440,7 +1291,6 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
-                stage_programme: None,
             },
             stages: vec![LearningStageDefinition {
                 id: "fixture-stage",
@@ -1465,7 +1315,6 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: exercise_ids.to_vec(),
-                stage_programme: None,
             },
             stages: vec![LearningStageDefinition {
                 id: "curated-stage",
@@ -1708,7 +1557,6 @@ mod tests {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: Vec::new(),
-            stage_programme: None,
         };
         let entries = view_entries(&view);
         static REST_BOUNDS: [FeatureBound; 1] = [FeatureBound::at_least(
@@ -1805,7 +1653,6 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: Vec::new(),
-                stage_programme: None,
             },
             stages: vec![
                 stage("empty", StageSelector::Features(&EMPTY)),
@@ -1866,6 +1713,8 @@ mod tests {
     include!("learning_paths/checks/foundations.rs");
 
     include!("learning_paths/checks/pas.rs");
+
+    include!("learning_paths/checks/zero_to_hero.rs");
 
     #[test]
     fn unknown_path_ids_and_unknown_exercise_ids_fall_back_deterministically() {
@@ -2214,7 +2063,12 @@ mod tests {
 
     #[test]
     fn stage_ordering_is_consistent_with_each_stage_focus_composite() {
-        for definition in learning_paths() {
+        // Zero to Hero is a frozen curated playlist from the former stage
+        // programme; its stage order is preserved, not difficulty-sorted.
+        for definition in learning_paths()
+            .iter()
+            .filter(|definition| definition.id != STAGE_JOURNEY_ID)
+        {
             let steps = steps_of(definition);
             let mut means: Vec<(&str, f64, Option<&str>)> = Vec::new();
             let mut by_skill: std::collections::BTreeMap<SkillTag, Vec<(Option<&str>, f64)>> =
@@ -2282,7 +2136,6 @@ mod tests {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: foundations::FOUNDATIONS_ORDER.to_vec(),
-            stage_programme: None,
         };
         let entries = view_entries(&view);
         // 43 two-limb entries, the two L03 three-limb systems (#575), the
@@ -2413,7 +2266,6 @@ mod tests {
             }],
             family_order: Vec::new(),
             curated_order: Vec::new(),
-            stage_programme: None,
         };
         let entries = view_entries(&view);
         assert!(
@@ -2437,7 +2289,6 @@ mod tests {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: Vec::new(),
-            stage_programme: None,
         };
         let entries = view_entries(&pinned_only);
         assert_eq!(entries.len(), 1);
@@ -2492,7 +2343,6 @@ mod tests {
                     "f01_singles_quarters",
                     "f01_singles_quarters",
                 ],
-                stage_programme: None,
             },
             stages: vec![stage],
         };
@@ -2557,7 +2407,6 @@ mod tests {
                 excludes: Vec::new(),
                 family_order: Vec::new(),
                 curated_order: Vec::new(),
-                stage_programme: None,
             },
             stages: vec![LearningStageDefinition {
                 id: "empty-stage",
@@ -2915,6 +2764,7 @@ mod tests {
     fn pathway_step_sequences_survive_the_family_split() {
         let actual: Vec<(&str, Vec<(&str, usize)>)> = learning_paths()
             .iter()
+            .filter(|definition| definition.id != STAGE_JOURNEY_ID)
             .map(|definition| {
                 (
                     definition.id,

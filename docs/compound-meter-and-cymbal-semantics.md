@@ -73,5 +73,5 @@ cargo test -p rudiment-web --locked --test cymbal_compound_fixtures
 node --test tests/unit/cymbal-compound.test.mjs
 ```
 
-Expected: 2 Rust tests passed and 4 JS unit tests passed. The 4/4 stage-map and
+Expected: 2 Rust tests passed and 4 JS unit tests passed. The 4/4 stage-order and
 catalogue fixtures are unchanged.

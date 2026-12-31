@@ -57,7 +57,6 @@ pub(super) fn foundations_definition() -> LearningPathDefinition {
             excludes: Vec::new(),
             family_order: Vec::new(),
             curated_order: FOUNDATIONS_ORDER.to_vec(),
-            stage_programme: None,
         },
         stages: vec![
             LearningStageDefinition {

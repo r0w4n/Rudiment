@@ -63,13 +63,13 @@ Three stages, a deliberately curated **30-exercise Foundations subset** (17
 fundamentals + the canonical startup paradiddle + 12 routines), each appearing
 exactly once. The 30-item subset is not the whole non-PAS catalogue: reading,
 limb-system and generated groove studies live in their own focused paths and in
-the cross-path stage map (`web/public/exercises/rudiments/stage-map.json`):
+the cross-path Zero to Hero playlist (`web/src/learning_paths/zero_to_hero.rs`):
 
-| Stage ID                  | Title        | Contents (practice order) |
-| ------------------------- | ------------ | ------------------------- |
-| `foundations-beginner`    | Foundations  | Singles across subdivisions, doubles from eighths to sixteenths (the sixteenth-note doubles bridge before the combined transition), the singles→doubles transition, accent displacement, the canonical `single-paradiddle`, eight-on-a-hand, kick coordination, basic grooves, beginner warm-up. |
-| `foundations-intermediate`| Developing   | The beginner subdivision pyramid as a recap of known subdivisions, triplets, kick at speed, accent displacement sixteenths, accent/ghost control, moving-kick and fill grooves, then the remaining structured pyramids (including the intermediate full pyramids as bridges) and the intermediate warm-up. |
-| `foundations-advanced`    | Advanced     | The three Advanced-labelled capstones: advanced subdivision pyramid, advanced coordination pyramid, advanced warm-up. |
+| Stage ID                   | Title       | Contents (practice order)                                                                                                                                                                                                                                                                                  |
+| -------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `foundations-beginner`     | Foundations | Singles across subdivisions, doubles from eighths to sixteenths (the sixteenth-note doubles bridge before the combined transition), the singles→doubles transition, accent displacement, the canonical `single-paradiddle`, eight-on-a-hand, kick coordination, basic grooves, beginner warm-up.           |
+| `foundations-intermediate` | Developing  | The beginner subdivision pyramid as a recap of known subdivisions, triplets, kick at speed, accent displacement sixteenths, accent/ghost control, moving-kick and fill grooves, then the remaining structured pyramids (including the intermediate full pyramids as bridges) and the intermediate warm-up. |
+| `foundations-advanced`     | Advanced    | The three Advanced-labelled capstones: advanced subdivision pyramid, advanced coordination pyramid, advanced warm-up.                                                                                                                                                                                      |
 
 Ordering is pedagogical, **not** a sort by manifest difficulty: grooves sit
 where they are musically introduced, beginner-labelled pyramids act as
@@ -145,17 +145,17 @@ pool entry weighted at least 20 for the `syncopation` skill tag plus explicit
 PAS pins; ordering is the syncopation composite. Stages are grouped by
 **content**, not by position:
 
-| Stage ID | Title | Content |
-| --- | --- | --- |
-| `syncopation-on-beat-omissions` | On-beat omissions | Quarter-grid two-hand reading where a weak beat (2 or 4) is silent, with no offbeat and no omitted downbeat: the pulse stays on the beat while the player counts through the gap. |
-| `syncopation-strong-beat-omissions` | Strong-beat omissions | Quarter-grid two-hand reading with exactly one silent bar downbeat, no offbeat and no displaced accent. A single omitted downbeat in four bars is intentional; the stage does not require a majority of omitted downbeats or a PAS rudiment. |
-| `syncopation-sparse-offbeats` | Isolated offbeats | Quarter-anchored two-hand reading with one or two isolated eighth offbeats (offbeat share above zero and at most 0.5), no omitted downbeat and no displaced accent. |
-| `syncopation-offbeats` | Offbeat onsets | Mixed on-beat/offbeat two-hand reading (offbeat share 0.5–0.8), no rests, no displaced accents, subdivision at most eighths/sixteenths. |
-| `syncopation-rests` | Rests and ties | Omitted downbeats read on two hands without displaced accents; shallow subdivision so deeper material stays in stage four. |
-| `syncopation-displacement` | Accent displacement | Accents moved off the beat on two hands with the downbeat still present. |
-| `syncopation-sixteenths` | Sixteenth placements | Two-hand sixteenth-note material: rolls, drag figures and other deep-subdivision placements. |
-| `syncopation-mixed-phrases` | Mixed and displaced phrases | Flam, ratamacue and drag phrases combining omitted downbeats with displaced accents. |
-| `syncopation-kit-voices` | Transfer to kit voices | Three- and four-limb material: the groove fundamentals and kit warm-ups, applied across the kit. |
+| Stage ID                            | Title                       | Content                                                                                                                                                                                                                                      |
+| ----------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `syncopation-on-beat-omissions`     | On-beat omissions           | Quarter-grid two-hand reading where a weak beat (2 or 4) is silent, with no offbeat and no omitted downbeat: the pulse stays on the beat while the player counts through the gap.                                                            |
+| `syncopation-strong-beat-omissions` | Strong-beat omissions       | Quarter-grid two-hand reading with exactly one silent bar downbeat, no offbeat and no displaced accent. A single omitted downbeat in four bars is intentional; the stage does not require a majority of omitted downbeats or a PAS rudiment. |
+| `syncopation-sparse-offbeats`       | Isolated offbeats           | Quarter-anchored two-hand reading with one or two isolated eighth offbeats (offbeat share above zero and at most 0.5), no omitted downbeat and no displaced accent.                                                                          |
+| `syncopation-offbeats`              | Offbeat onsets              | Mixed on-beat/offbeat two-hand reading (offbeat share 0.5–0.8), no rests, no displaced accents, subdivision at most eighths/sixteenths.                                                                                                      |
+| `syncopation-rests`                 | Rests and ties              | Omitted downbeats read on two hands without displaced accents; shallow subdivision so deeper material stays in stage four.                                                                                                                   |
+| `syncopation-displacement`          | Accent displacement         | Accents moved off the beat on two hands with the downbeat still present.                                                                                                                                                                     |
+| `syncopation-sixteenths`            | Sixteenth placements        | Two-hand sixteenth-note material: rolls, drag figures and other deep-subdivision placements.                                                                                                                                                 |
+| `syncopation-mixed-phrases`         | Mixed and displaced phrases | Flam, ratamacue and drag phrases combining omitted downbeats with displaced accents.                                                                                                                                                         |
+| `syncopation-kit-voices`            | Transfer to kit voices      | Three- and four-limb material: the groove fundamentals and kit warm-ups, applied across the kit.                                                                                                                                             |
 
 Each stage is a `Features` selector over computed difficulty features, so a
 stage's membership matches its title even when composite order does not follow
@@ -238,15 +238,15 @@ ordering is that skill's composite, and stages are grouped by content. The L03
 three-limb family is listed in `family_order` so the base entry precedes its
 offbeat variant even though the composite scores the variant lower.
 
-| Stage ID | Title | Content |
-| --- | --- | --- |
-| `limb-independence-single-reader` | Single-limb reading | One limb reads a changing quarter line over a fixed quarter-note pulse: no offbeat, simultaneous hits ≥ 0.9, at most two limbs and no subdivision deeper than quarters. The hand reads first; the foot takes the same line as a role transfer. |
-| `limb-independence-ostinato` | On-beat ostinato | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs at a shallow subdivision (≤ 2). |
-| `limb-independence-reading` | Independent reading line | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5) while a simultaneous anchor remains (≥ 0.3), so the hands stop tracking the foot without becoming fully alternating. |
-| `limb-independence-third-limb` | Third alternating limb | The offbeat line spread across three limbs with little simultaneous striking (≤ 0.3), so the second and third limbs alternate independently. |
-| `limb-independence-pyramid` | Coordination pyramids | Sustained three-limb pyramids at a deeper subdivision (≥ 4) with a strong ostinato anchor (≥ 0.9) and a longer reading line than the warm-ups. |
-| `limb-independence-hi-hat-pedal` | Hi-hat pedal coordination | The fourth limb joins as a pedal hi-hat (four independent patterns), still striking together often (simultaneous hits ≥ 0.5). |
-| `limb-independence-advanced-ostinato` | Advanced ostinato | Four independent limbs over a strong repeating anchor (ostinato load ≥ 0.9) with displaced accents (≥ 0.5), so the ostinato survives while the reading line moves against it. |
+| Stage ID                              | Title                     | Content                                                                                                                                                                                                                                        |
+| ------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `limb-independence-single-reader`     | Single-limb reading       | One limb reads a changing quarter line over a fixed quarter-note pulse: no offbeat, simultaneous hits ≥ 0.9, at most two limbs and no subdivision deeper than quarters. The hand reads first; the foot takes the same line as a role transfer. |
+| `limb-independence-ostinato`          | On-beat ostinato          | Foot ostinato under a hand line, on-beat dominant (offbeat share ≤ 0.4) with simultaneous hits (≥ 0.5) on at most three limbs at a shallow subdivision (≤ 2).                                                                                  |
+| `limb-independence-reading`           | Independent reading line  | The same three-limb setup with the reading line moving off the beat (offbeat share ≥ 0.5) while a simultaneous anchor remains (≥ 0.3), so the hands stop tracking the foot without becoming fully alternating.                                 |
+| `limb-independence-third-limb`        | Third alternating limb    | The offbeat line spread across three limbs with little simultaneous striking (≤ 0.3), so the second and third limbs alternate independently.                                                                                                   |
+| `limb-independence-pyramid`           | Coordination pyramids     | Sustained three-limb pyramids at a deeper subdivision (≥ 4) with a strong ostinato anchor (≥ 0.9) and a longer reading line than the warm-ups.                                                                                                 |
+| `limb-independence-hi-hat-pedal`      | Hi-hat pedal coordination | The fourth limb joins as a pedal hi-hat (four independent patterns), still striking together often (simultaneous hits ≥ 0.5).                                                                                                                  |
+| `limb-independence-advanced-ostinato` | Advanced ostinato         | Four independent limbs over a strong repeating anchor (ostinato load ≥ 0.9) with displaced accents (≥ 0.5), so the ostinato survives while the reading line moves against it.                                                                  |
 
 Groove fundamentals are excluded: groove is musical application, not a
 preparatory drill. Each stage adds one principal dimension: a single reader
@@ -305,14 +305,14 @@ pool: selection is every non-PAS entry weighted at least 20 for the `groove`
 skill tag, ordering is that skill's composite within authored family blocks,
 and stages are grouped by content.
 
-| Stage ID | Title | Content |
-| --- | --- | --- |
-| `groove-backbeat` | Backbeat foundation | Quarter-note hi-hat with kick and snare stating the backbeat; all limbs land together (subdivision depth ≤ 1, simultaneous hits ≥ 0.5). |
-| `groove-steady-hat` | Steady hi-hat | Continuous eighth-note hi-hat with the kick still on the beat (subdivision depth ≥ 2, offbeat share ≤ 0.35, at most three limbs, no odd groupings). |
-| `groove-kick-variation` | Kick placement variation | The kick leaves the downbeat while the coincident straight-eighth hat keeps moving across three limbs (offbeat share ≥ 0.35, simultaneous hits ≥ 0.7, subdivision depth ≤ 2), with no dynamic accents yet (accent/ghost contrast ≤ 0.1). |
-| `groove-dynamics` | Snare accents and ghost notes | One-bar accent and ghost-note material (accent/ghost contrast ≥ 0.2, phrase length ≤ 1), the stage where MIDI velocity is assessed. |
-| `groove-fills-and-phrases` | Fills and multi-bar phrases | Straight-grid fills and multi-bar phrases that resolve into the groove without losing the kick pulse (phrase length ≥ 2, no odd groupings). |
-| `groove-contrasting-feels` | Contrasting feels | Sixteenth, triplet-shuffle and four-limb concert feels (subdivision depth ≥ 3), distinguished by canonical `styles:*` tags. |
+| Stage ID                   | Title                         | Content                                                                                                                                                                                                                                  |
+| -------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groove-backbeat`          | Backbeat foundation           | Quarter-note hi-hat with kick and snare stating the backbeat; all limbs land together (subdivision depth ≤ 1, simultaneous hits ≥ 0.5).                                                                                                  |
+| `groove-steady-hat`        | Steady hi-hat                 | Continuous eighth-note hi-hat with the kick still on the beat (subdivision depth ≥ 2, offbeat share ≤ 0.35, at most three limbs, no odd groupings).                                                                                      |
+| `groove-kick-variation`    | Kick placement variation      | The kick leaves the downbeat while the coincident straight-eighth hat keeps moving across three limbs (offbeat share ≥ 0.35, simultaneous hits ≥ 0.7, subdivision depth ≤ 2), with no dynamic accents yet (accent/ghost contrast ≤ 0.1). |
+| `groove-dynamics`          | Snare accents and ghost notes | One-bar accent and ghost-note material (accent/ghost contrast ≥ 0.2, phrase length ≤ 1), the stage where MIDI velocity is assessed.                                                                                                      |
+| `groove-fills-and-phrases` | Fills and multi-bar phrases   | Straight-grid fills and multi-bar phrases that resolve into the groove without losing the kick pulse (phrase length ≥ 2, no odd groupings).                                                                                              |
+| `groove-contrasting-feels` | Contrasting feels             | Sixteenth, triplet-shuffle and four-limb concert feels (subdivision depth ≥ 3), distinguished by canonical `styles:*` tags.                                                                                                              |
 
 Each stage adds one principal dimension: backbeat, then hat independence, then
 kick placement, then snare dynamics, then fill/phrase structure, then
@@ -366,7 +366,7 @@ a new ID.
 ## Completion rule and recommendation
 
 - A step is **complete only at exactly 3 gold stars**, taken from the
-  *best-ever saved* performance result (`max` over history). 0/1/2 stars or
+  _best-ever saved_ performance result (`max` over history). 0/1/2 stars or
   unattempted ⇒ incomplete. A weaker later performance can never erase an
   earlier completion.
 - `next_recommended_step(path_id, history)` returns the **first step in path

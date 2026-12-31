@@ -69,13 +69,13 @@ bar 9 hat dynamic).
 
 ```sh
 cargo test -p rudiment-web --locked --test exercise_performances
-cargo test -p rudiment-web --locked --test stage_map
 cargo test -p rudiment-web --locked --test exercise_comping
 cargo test -p rudiment-web --locked --test difficulty_calibration
 cargo test -p rudiment-web --locked --bin rudiment-web
 ```
 
-Expected: `exercise_performances` 1 passed; `stage_map` 4 passed;
-`exercise_comping` 1 passed; `difficulty_calibration` 4 passed; binary tests
-291 passed, 1 ignored (including the stage 10 complete/interrupted history,
-bypass, incomplete gear, focused-path golden and honest end-state test).
+Historical slice snapshot (before issue #820 removed the stage programme):
+`exercise_performances` 1 passed; `exercise_comping` 1 passed;
+`difficulty_calibration` 4 passed; binary tests were 291 passed, 1 ignored
+(including the stage 10 complete/interrupted history, bypass, incomplete gear,
+focused-path golden and honest end-state test).
