@@ -254,7 +254,7 @@ test('a qualifying three-star result announces success and the actual next exerc
   // naming the actually selected target.
   await expect(announcement).toBeVisible();
   await expect(announcement.locator('.learning-path-announcement-heading')).toHaveText(
-    'Congratulations — three stars!',
+    'Timing complete — three stars!',
   );
   await expect(announcement.locator('.learning-path-announcement-detail')).toHaveText(
     'Moving on to Basic groove - eighths.',
@@ -594,7 +594,7 @@ test('the final step announces pathway completion instead of a nonexistent next 
   // automatic advancement is armed.
   await expect(announcement).toBeVisible();
   await expect(announcement.locator('.learning-path-announcement-heading')).toHaveText(
-    'Congratulations — three stars!',
+    'Timing complete — three stars!',
   );
   await expect(announcement.locator('.learning-path-announcement-detail')).toHaveText(
     'Foundations → Advanced complete — every step earned.',

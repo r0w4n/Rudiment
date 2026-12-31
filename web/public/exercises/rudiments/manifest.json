@@ -1813,7 +1813,7 @@
       "id": "pas01_single_stroke_roll",
       "title": "Single Stroke Roll",
       "description": "PAS 1: Single Stroke Roll. Four-bar fixed-tempo practice arrangement.",
-      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.",
+      "practice_cue": "PAS01_SINGLE_STROKE_ROLL at 60 BPM: Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["rolls", "singles"],
@@ -2056,7 +2056,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS02_SINGLE_STROKE_FOUR at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas03_single_stroke_seven",
@@ -2186,7 +2187,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS03_SINGLE_STROKE_SEVEN at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas04_multiple_bounce_roll",
@@ -2301,7 +2303,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Hand-pulse timing study (scored, optional): only each written pulse landing is timed. Rebound strikes count as extra hits and lower this timing score. This score is not evidence of buzz technique and is not required for PAS or Zero to Hero progress.",
+      "practice_cue": "PAS04_MULTIPLE_BOUNCE_ROLL at 60 BPM: Hand-pulse timing study (scored, optional): only each written pulse landing is timed. Rebound strikes count as extra hits and lower this timing score. This score is not evidence of buzz technique and is not required for PAS or Zero to Hero progress.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Technique lesson (unscored): multiple-bounce drill. Start with relaxed individual buzzes on one hand pulse, then join them with overlapping transitions between hands by sound. No score, saved history, stars or verified buzz quality."
     },
     {
@@ -2426,13 +2428,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS05_TRIPLE_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas06_double_stroke_open_roll",
       "title": "Double Stroke Open Roll",
       "description": "PAS 6: Double Stroke Open Roll. Four-bar fixed-tempo practice arrangement.",
-      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.",
+      "practice_cue": "PAS06_DOUBLE_STROKE_OPEN_ROLL at 60 BPM: Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["rolls", "doubles"],
@@ -2687,7 +2690,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS07_FIVE_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas08_six_stroke_roll",
@@ -2816,7 +2820,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS08_SIX_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: successive accents fall in the same hand across the join. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas09_seven_stroke_roll",
@@ -2951,7 +2956,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS09_SEVEN_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas10_nine_stroke_roll",
@@ -3098,7 +3104,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS10_NINE_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas11_ten_stroke_roll",
@@ -3251,7 +3258,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS11_TEN_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas12_eleven_stroke_roll",
@@ -3410,7 +3418,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS12_ELEVEN_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas13_thirteen_stroke_roll",
@@ -3581,7 +3590,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS13_THIRTEEN_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas14_fifteen_stroke_roll",
@@ -3764,7 +3774,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS14_FIFTEEN_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas15_seventeen_stroke_roll",
@@ -3959,7 +3970,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS15_SEVENTEEN_STROKE_ROLL at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: alternating singles at the written pulse; listen for even hand balance and no accent drift. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas16_single_paradiddle",
@@ -4099,7 +4111,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS16_SINGLE_PARADIDDLE at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: the double stroke closes each group; listen for the rebound and release. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas17_double_paradiddle",
@@ -4263,7 +4276,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS17_DOUBLE_PARADIDDLE at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: the double stroke closes each group; listen for the rebound and release. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas18_triple_paradiddle",
@@ -4451,7 +4465,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS18_TRIPLE_PARADIDDLE at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Family note: the double stroke closes each group; listen for the rebound and release. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas19_single_paradiddle_diddle",
@@ -4615,7 +4630,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS19_SINGLE_PARADIDDLE_DIDDLE at 60 BPM: Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: the mirrored transition creates three consecutive lefts at sixteenth spacing (ticks 480, 600, 720); teach same-lead repetition first or label this transition. Family note: the double stroke closes each group; listen for the rebound and release. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas20_flam",
@@ -4711,7 +4727,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS20_FLAM at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -4842,7 +4858,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS21_FLAM_ACCENT at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Displaced note: groups of three over straight eighth-note pulses in 4/4; flam accents land on the and of 1 and on 3; teach compound pulse first. Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -4961,7 +4977,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS22_FLAM_TAP at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5086,7 +5102,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS23_FLAMACUE at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5229,7 +5245,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS24_FLAM_PARADIDDLE at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5372,7 +5388,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS25_SINGLE_FLAMMED_MILL at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5539,7 +5555,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS26_FLAM_PARADIDDLE_DIDDLE at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5682,7 +5698,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS27_PATAFLAFLA at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5813,7 +5829,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS28_SWISS_ARMY_TRIPLET at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: two groups per lead. Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5956,7 +5972,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS29_INVERTED_FLAM_TAP at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6075,7 +6091,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS30_FLAM_DRAG at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Displaced note: groups of three split the middle pulse; do not count evenly spaced contacts. Family note: broadened attack; both hands land almost together as one thicker principal stroke. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6172,7 +6188,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS31_DRAG at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6279,7 +6295,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS32_SINGLE_DRAG_TAP at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6392,7 +6408,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS33_DOUBLE_DRAG_TAP at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6505,7 +6521,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS34_LESSON_25 at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6628,7 +6644,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS35 at 60 BPM: measured opening double. Two separate measured strokes at the start; stars assess measured timing only. Listen for two even attacks, not a grace. Optional checklist (not scored): even second stroke, accent placement. Family note: even soft double leading into the principal; listen for the two relaxed strokes."
     },
     {
       "id": "pas36_drag_paradiddle_1",
@@ -6752,7 +6769,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS36_DRAG_PARADIDDLE_1 at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6883,7 +6900,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS37_DRAG_PARADIDDLE_2 at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -7002,7 +7019,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS38_SINGLE_RATAMACUE at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -7127,7 +7144,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS39_DOUBLE_RATAMACUE at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -7258,7 +7275,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "PAS40_TRIPLE_RATAMACUE at 60 BPM: Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Family note: even soft double leading into the principal; listen for the two relaxed strokes. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {

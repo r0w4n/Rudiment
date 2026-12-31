@@ -47,7 +47,7 @@
         let pas30 = catalogue.iter().find(|entry| entry.id == "pas30_flam_drag").unwrap();
         assert!(pas30.description.contains("timing study"));
         let pas35 = catalogue.iter().find(|entry| entry.id == "pas35_single_dragadiddle").unwrap();
-        assert!(pas35.practice_cue.is_none(), "PAS35 measured opening double is not a grace timing study");
+        assert!(pas35.practice_cue.is_some(), "PAS35 has a measured-opening practice note");
     }
 
     #[test]
