@@ -434,25 +434,26 @@
     }
 
     #[test]
-    fn pas04_guidance_is_visible_and_rebound_inputs_are_unscored_only_in_the_drill() {
-        // Issue 713: PAS04 is a scored hand-pulse timing exercise, clearly
-        // distinguished from F02, with an explicit multiple-bounce cue and a
-        // stated timing proxy. Extra rebound strikes are genuinely penalised
-        // by the canonical scorer, so an unscored technique drill must exist.
+    fn pas04_lesson_leads_with_unscored_buzz_and_timing_is_separate() {
         let entry = builtin_catalogue()
             .iter()
             .find(|item| item.id == "pas04_multiple_bounce_roll")
             .expect("PAS04 is catalogued");
-        let cue = entry.practice_cue.as_deref().expect("PAS04 practice cue");
-        assert!(cue.contains("On each hand pulse"));
-        assert!(cue.contains("multiple-bounce"));
-        assert!(cue.contains("Timing proxy"));
-        assert!(cue.contains("Rebound count and quality are not measured"));
-        assert!(entry.description.contains("F02 Singles - eighths"));
-        assert!(entry.description.contains("only the landing of each hand pulse"));
-        let drill = entry.unscored_drill.as_deref().expect("unscored drill cue");
-        assert!(drill.contains("Technique drill (unscored)"));
-        assert!(drill.contains("not scored"));
+        assert!(entry.technique_lesson);
+        assert_eq!(entry.title, "Multiple Bounce Roll — Hand-pulse timing");
+        let lesson = entry.unscored_drill.as_deref().expect("PAS04 technique lesson");
+        assert!(lesson.contains("Technique lesson (unscored)"));
+        assert!(lesson.contains("relaxed individual buzzes"));
+        assert!(lesson.contains("overlapping transitions between hands by sound"));
+        assert!(lesson.contains("No score"));
+        assert!(lesson.contains("verified buzz quality"));
+        let cue = entry.practice_cue.as_deref().expect("PAS04 timing cue");
+        assert!(cue.contains("Hand-pulse timing study"));
+        assert!(cue.contains("not evidence of buzz technique"));
+        assert!(!cue.contains("before play"));
+        assert!(!cue.contains("regardless of how many rebounds follow"));
+        assert!(!cue.contains("work rebounds freely"));
+        assert!(entry.description.contains("unscored buzz-technique lesson"));
 
         let path = format!(
             "{}/public/exercises/rudiments/pas04_multiple_bounce_roll.mid",
@@ -473,18 +474,9 @@
                 raw_channel: Some(9),
             })
             .collect();
-        let clean_summary = rudiment_core::score_session(
-            &exercise.hits,
-            &clean,
-            60.0,
-            0.0,
-            0.0,
-        );
-        assert_eq!(clean_summary.extras, 0);
+        let clean_summary =
+            rudiment_core::score_session(&exercise.hits, &clean, 60.0, 0.0, 0.0);
         assert_eq!(clean_summary.score, Some(100.0));
-
-        // Extra rebound inputs (within the region between hand pulses) are
-        // classified as extras and lower the canonical score.
         let mut rebound = clean.clone();
         for hit in &exercise.hits {
             rebound.push(rudiment_core::ObservedHit {
@@ -500,11 +492,8 @@
         rebound.sort_by(|left, right| left.timestamp_ms.total_cmp(&right.timestamp_ms));
         let rebound_summary =
             rudiment_core::score_session(&exercise.hits, &rebound, 60.0, 0.0, 0.0);
-        assert!(rebound_summary.extras > 0, "extra rebounds are extras");
-        assert!(
-            rebound_summary.score.unwrap() < clean_summary.score.unwrap(),
-            "extra rebounds penalise the scored hand-pulse run"
-        );
+        assert!(rebound_summary.extras > 0);
+        assert!(rebound_summary.score.unwrap() < clean_summary.score.unwrap());
         assert_eq!(entry.pas_number, Some(4));
         assert_eq!(entry.pas_learning_order, Some(2));
     }

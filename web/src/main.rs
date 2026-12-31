@@ -86,6 +86,7 @@ mod progress;
 mod records;
 mod settings;
 mod startup_session;
+mod technique_lesson;
 mod tempo_controls;
 mod warm_up;
 // Crate-root aliases for the extracted modules. Existing paths such as
@@ -991,6 +992,7 @@ fn App() -> impl IntoView {
     // the transport and notation run normally, but strikes are not scored,
     // no result is shown and no session history is saved.
     let technique_drill = RwSignal::new(false);
+    let technique_practised = RwSignal::new(technique_lesson::load_practised());
     let highway = RwSignal::new(saved_highway_mode());
     let notation_dark = RwSignal::new(saved_notation_theme());
     let loops = RwSignal::new(1u8);
@@ -6681,35 +6683,17 @@ fn App() -> impl IntoView {
         }
       }>
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
-        {move || {
-          let id = exercise.get().id;
-          builtin_catalogue().iter().find(|entry| entry.id == id).and_then(|entry| entry.practice_cue.as_ref().map(|cue| (entry.title.clone(), cue.clone(), entry.unscored_drill.clone()))).map(|(title, cue, drill)| {
-            let start = start_drill_view;
-            let drill_text = drill.clone();
-            view! {
-              <aside class="exercise-guidance" aria-label="Exercise guidance">
-                <div>
-                  <span class="eyebrow">"PRACTICE NOTE"</span>
-                  <strong>{title}</strong>
-                  <p>{cue}</p>
-                  {drill_text.map(|text| view!{<p class="technique-drill-note" role="status">{text}</p>})}
-                  <Show when=move || technique_drill.get()>
-                    <p class="technique-drill-active" role="status">"Technique drill active — hits are not scored and no result is saved."</p>
-                  </Show>
-                </div>
-                {drill.map(|_| view! {
-                  <button id="technique-drill-start" type="button" disabled=move || adaptive_mode.get() || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
-                    let start = start.get_value();
-                    technique_drill.set(true);
-                    observed.set(vec![]);
-                    result.set(None);
-                    start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()), false));
-                  }>"Start technique drill (unscored)"</button>
-                })}
-              </aside>
-            }
-          })
-        }}
+        {technique_lesson::guidance_view(technique_lesson::GuidanceInputs {
+          exercise,
+          technique_drill,
+          technique_practised,
+          adaptive_mode,
+          phase,
+          observed,
+          result,
+          count_in,
+          start_drill: start_drill_view,
+        })}
 
           {move || history_read_error.get().map(|message| view! {
             <div class="history-read-error" role="alert">
@@ -6996,6 +6980,7 @@ fn App() -> impl IntoView {
           learning_path_origin,
           pending_path_load,
           touch_pathway,
+          technique_practised,
         })}
 
         <aside id="settings-dialog" class=move || if settings_open.get(){"settings-drawer open"}else{"settings-drawer"} role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-hidden=move || (!settings_open.get()).to_string() inert=move || !settings_open.get() on:keydown=move |event:web_sys::KeyboardEvent|{

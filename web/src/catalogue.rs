@@ -28,7 +28,6 @@ impl Difficulty {
         }
     }
 }
-
 pub(super) fn parse_difficulty_label(label: &str) -> Option<Difficulty> {
     match label {
         "Beginner" => Some(Difficulty::Beginner),
@@ -37,7 +36,6 @@ pub(super) fn parse_difficulty_label(label: &str) -> Option<Difficulty> {
         _ => None,
     }
 }
-
 /// One built-in catalogue entry, loaded from the authoritative versioned
 /// manifest (`web/public/exercises/rudiments/manifest.json`, issue 116) instead
 /// of a hand-maintained Rust list. Metadata beyond the library facets is kept
@@ -70,8 +68,8 @@ pub(super) struct BuiltinRudiment {
     pub(super) pas_learning_order: Option<u32>,
     pub(super) practice_cue: Option<String>,
     pub(super) unscored_drill: Option<String>,
+    pub(super) technique_lesson: bool,
 }
-
 /// Intermediate deserialisation shape; `difficulty` is validated separately so
 /// unknown levels can never silently demote an entry.
 #[derive(Debug, Deserialize)]
@@ -79,7 +77,6 @@ pub(super) struct BuiltinRudiment {
 struct CatalogueManifestFile {
     exercises: Vec<CatalogueEntryFile>,
 }
-
 #[derive(Debug, Deserialize)]
 struct CatalogueEntryFile {
     id: String,
@@ -120,6 +117,8 @@ struct CatalogueEntryFile {
     practice_cue: Option<String>,
     #[serde(default)]
     unscored_drill: Option<String>,
+    #[serde(default)]
+    technique_lesson: bool,
 }
 
 /// The single authoritative built-in catalogue: parsed once from the embedded
@@ -200,6 +199,7 @@ pub(super) fn builtin_catalogue() -> &'static [BuiltinRudiment] {
                     pas_learning_order: entry.pas_learning_order,
                     practice_cue: entry.practice_cue,
                     unscored_drill: entry.unscored_drill,
+                    technique_lesson: entry.technique_lesson,
                 }
             })
             .collect();

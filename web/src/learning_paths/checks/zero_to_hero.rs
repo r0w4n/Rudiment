@@ -102,8 +102,8 @@ fn zero_to_hero_progress_and_continue_match_foundations_behaviour() {
         .collect();
     let progress = path_progress(STAGE_JOURNEY_ID, &history).unwrap();
     assert_eq!(progress.completed_steps, 5);
-    assert_eq!(progress.total_steps, 123);
-    assert_eq!(progress.percent, 100.0 * 5.0 / 123.0);
+    assert_eq!(progress.total_steps, 122);
+    assert_eq!(progress.percent, 100.0 * 5.0 / 122.0);
     assert_eq!(
         next_recommended_step(STAGE_JOURNEY_ID, &history)
             .expect("next step remains")

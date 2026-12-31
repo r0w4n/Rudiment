@@ -20,10 +20,8 @@
 //! the same ordered view. One exercise can therefore serve several pathways,
 //! and its mastery is stored once per exercise and shared everywhere.
 //!
-//! The Foundations and PAS 40 pathways are migrated views. Their resolved
-//! stage membership and order are pinned by golden tests to the sequences the
-//! previous hand-maintained definitions produced, so migration is not
-//! learner-visible.
+//! Pathways are views; resolved stage membership and order are pinned by golden
+//! tests to their previous sequences, so migration is not learner-visible.
 //!
 //! # Completion rule
 //!
@@ -373,6 +371,8 @@ pub enum StepStatus {
     Attempted { best_stars: u8 },
     /// The best-ever saved result earned exactly 3 gold stars.
     Completed,
+    /// An optional unscored technique lesson; timing records do not complete it.
+    Optional { practised: bool },
 }
 
 /// Aggregate progress of one path over the locally saved history.
@@ -895,8 +895,26 @@ fn prerequisites_met_in(
     })
 }
 
+fn is_technique_lesson_in(exercise_id: &str, catalogue: &'static [BuiltinRudiment]) -> bool {
+    catalogue_entry_in(catalogue, exercise_id).is_some_and(|entry| entry.technique_lesson)
+}
+
 /// Status of one resolved step against the saved history.
 pub fn step_status(step: &PathStep, history: &[SessionRecord]) -> StepStatus {
+    step_status_with_practice(step, history, &std::collections::BTreeSet::new())
+}
+
+/// Status including explicit device-local technique-lesson practice markers.
+pub fn step_status_with_practice(
+    step: &PathStep,
+    history: &[SessionRecord],
+    practised: &std::collections::BTreeSet<String>,
+) -> StepStatus {
+    if is_technique_lesson_in(step.exercise_id, builtin_catalogue()) {
+        return StepStatus::Optional {
+            practised: practised.contains(step.exercise_id),
+        };
+    }
     step_status_in(step, history, builtin_catalogue())
 }
 
@@ -905,6 +923,9 @@ fn step_status_in(
     history: &[SessionRecord],
     catalogue: &'static [BuiltinRudiment],
 ) -> StepStatus {
+    if is_technique_lesson_in(step.exercise_id, catalogue) {
+        return StepStatus::Optional { practised: false };
+    }
     let stars = best_scored_stars_in(step.exercise_id, history, catalogue);
     match stars {
         Some(stars) if stars >= 3 => StepStatus::Completed,
@@ -923,8 +944,12 @@ fn progress_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> PathProgress {
     let steps = steps_of_in(definition, catalogue);
-    let total_steps = steps.len();
-    let completed_steps = steps
+    let required: Vec<&PathStep> = steps
+        .iter()
+        .filter(|step| !is_technique_lesson_in(step.exercise_id, catalogue))
+        .collect();
+    let total_steps = required.len();
+    let completed_steps = required
         .iter()
         .filter(|step| step_status_in(step, history, catalogue) == StepStatus::Completed)
         .count();
@@ -961,7 +986,8 @@ fn next_recommended_step_of_in(
     catalogue: &'static [BuiltinRudiment],
 ) -> Option<PathStep> {
     steps_of_in(definition, catalogue).into_iter().find(|step| {
-        step_status_in(step, history, catalogue) != StepStatus::Completed
+        !is_technique_lesson_in(step.exercise_id, catalogue)
+            && step_status_in(step, history, catalogue) != StepStatus::Completed
             && catalogue_entry_in(catalogue, step.exercise_id)
                 .is_some_and(|entry| equipment_satisfied(&entry.metadata.equipment, available))
             && prerequisites_met_in(step.exercise_id, history, catalogue)
@@ -1199,7 +1225,6 @@ fn validate_pathway_in(
                 });
             }
         }
-
         let (_, ungrouped) = assign_stage_indices(&entries, &definition.stages);
         for index in ungrouped {
             errors.push(PathwayError::UngroupedExercise {
@@ -1214,13 +1239,11 @@ fn validate_pathway_in(
         Err(errors)
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::CANONICAL_PARADIDDLE_HASH;
     use rudiment_core::{SessionSummary, performance_rating};
-
     fn summary(score: f64) -> SessionSummary {
         SessionSummary {
             score: Some(score),
@@ -1239,7 +1262,6 @@ mod tests {
             results: vec![],
         }
     }
-
     fn record(id: &str, exercise_id: &str, score: f64) -> SessionRecord {
         SessionRecord {
             id: id.into(),
@@ -1259,13 +1281,11 @@ mod tests {
             mode: crate::AppMode::Performance,
         }
     }
-
     /// Scores map linearly onto the existing gold-star tiers of
     /// `performance_rating`: >=50 → 1, >=75 → 2, >=95 with a clean sheet → 3.
     fn stars_for_score(score: f64) -> u8 {
         performance_rating(&summary(score)).stars
     }
-
     /// A deliberately minimal view: the rule matches nothing and pins supply
     /// the members, which exercises pins and shared mastery independently of
     /// the committed pathways.
@@ -1301,7 +1321,6 @@ mod tests {
             }],
         }
     }
-
     /// A view whose membership comes exclusively from its curated order.
     fn curated_fixture(id: &'static str, exercise_ids: &[&'static str]) -> LearningPathDefinition {
         LearningPathDefinition {
@@ -1325,7 +1344,6 @@ mod tests {
             }],
         }
     }
-
     /// Synthetic non-PAS specialists inserted around the legacy entries. They
     /// are test-only records, never additions to the shipped catalogue.
     const SYNTHETIC_SPECIALIST_IDS: [&str; 3] = [
@@ -1333,7 +1351,6 @@ mod tests {
         "specialist-within-legacy",
         "specialist-after-legacy",
     ];
-
     fn synthetic_specialist(id: &'static str) -> BuiltinRudiment {
         let mut entry = catalogue_entry("single-paradiddle")
             .expect("startup paradiddle is catalogued")
@@ -1356,7 +1373,6 @@ mod tests {
         entry.authoring_profile = Some(synthetic_specialist_profile(id));
         entry
     }
-
     /// A valid authoring profile for a test-only specialist. It annotates an
     /// ID that already exists in the test catalogue; it never adds one.
     fn synthetic_specialist_profile(
@@ -1458,7 +1474,6 @@ mod tests {
             ],
         }
     }
-
     /// The real catalogue plus three synthetic specialists inserted before,
     /// within and after the legacy entries. Reusable across pathway tests so
     /// they all exercise the same view and stage logic as production.
@@ -1482,7 +1497,6 @@ mod tests {
             entries
         })
     }
-
     /// The order the previous hand-maintained PNAS grouping produced. It is
     /// reimplemented from the manifest here so the golden test does not depend
     /// on the new view machinery.
@@ -1510,7 +1524,6 @@ mod tests {
         }
         ordered
     }
-
     #[test]
     fn both_paths_resolve_against_the_catalogue_without_unknown_or_duplicate_ids() {
         for definition in learning_paths() {
@@ -1540,14 +1553,11 @@ mod tests {
             }
         }
     }
-
     #[test]
     fn committed_pathway_views_are_valid() {
         validate_pathways().expect("committed views are valid");
     }
-
     include!("learning_paths/checks/syncopation.rs");
-
     #[test]
     fn feature_stage_selector_claims_by_content_and_leaves_the_rest() {
         let view = PoolView {
@@ -1590,7 +1600,6 @@ mod tests {
             let expected = if omitted >= 0.5 { 0 } else { 1 };
             assert_eq!(assigned[index], expected, "{}", entry.id);
         }
-
         // A bound no entry satisfies leaves everything for the later stage.
         static IMPOSSIBLE: [FeatureBound; 1] = [FeatureBound::at_least(
             DifficultyFeature::OffbeatOnsetShare,
@@ -1616,7 +1625,6 @@ mod tests {
         assert!(ungrouped.is_empty());
         assert!(assigned.iter().all(|stage| *stage == 1));
     }
-
     #[test]
     fn feature_stage_bounds_are_validated() {
         static EMPTY: [FeatureBound; 0] = [];
@@ -1673,7 +1681,6 @@ mod tests {
             );
         }
     }
-
     /// The exact pre-migration Foundations sequence, copied from the previous
     /// hand-maintained definition. Duplicated on purpose: the golden test must
     /// not compare the new view with its own production constant.
@@ -1709,13 +1716,10 @@ mod tests {
         "w08_advanced_coordination_pyramid",
         "w12_advanced_warmup",
     ];
-
     include!("learning_paths/checks/foundations.rs");
-
     include!("learning_paths/checks/pas.rs");
-
+    include!("learning_paths/checks/technique_lesson.rs");
     include!("learning_paths/checks/zero_to_hero.rs");
-
     #[test]
     fn unknown_path_ids_and_unknown_exercise_ids_fall_back_deterministically() {
         assert!(path("no-such-path").is_none());
@@ -1725,7 +1729,6 @@ mod tests {
         assert!(next_recommended_step("no-such-path", &[]).is_none());
         assert_eq!(best_gold_stars("retired_exercise", &[]), 0);
     }
-
     #[test]
     fn initial_user_sees_every_step_unattempted_and_starts_at_the_first_step() {
         let steps = path_steps(FOUNDATIONS_ID).unwrap();
@@ -1740,7 +1743,6 @@ mod tests {
         assert_eq!(progress.completed_steps, 0);
         assert_eq!(progress.percent, 0.0);
         assert!(!path_complete(FOUNDATIONS_ID, &[]));
-
         let pas = path_steps(PAS_ID).unwrap();
         assert_eq!(
             next_recommended_step(PAS_ID, &[]).map(|step| step.position),
@@ -1748,7 +1750,6 @@ mod tests {
         );
         assert_eq!(pas.first().unwrap().exercise_id, "pas01_single_stroke_roll");
     }
-
     #[test]
     fn best_gold_stars_follow_the_existing_star_tiers() {
         assert_eq!(stars_for_score(10.0), 0);
@@ -1756,7 +1757,6 @@ mod tests {
         assert_eq!(stars_for_score(80.0), 2);
         assert_eq!(stars_for_score(99.0), 3);
     }
-
     #[test]
     fn session_identity_prefers_hash_and_falls_back_to_exercise_id() {
         let mut left = record("left", "exercise-a", 80.0);
@@ -1778,7 +1778,6 @@ mod tests {
             "empty identities never match"
         );
     }
-
     #[test]
     fn best_rating_eligibility_is_scored_and_current_version_only() {
         let mut session = record("r1", "f01_singles_quarters", 80.0);
@@ -1795,7 +1794,6 @@ mod tests {
             "retired scoring versions are not comparable"
         );
     }
-
     #[test]
     fn explicitly_imported_practice_is_not_performance_evidence() {
         // Issue 780: a current-format record that explicitly says practice

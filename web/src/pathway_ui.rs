@@ -120,18 +120,8 @@ fn scroll_learning_path_step_into_view(position: usize) {
     scroll_modal_element_into_view(&format!("learning-path-step-{position}"));
 }
 
-/// Brings a stage section into view inside the modal after it has rendered,
-/// without scrolling the page behind. The modal is the single scroll region
-/// (issue 761), so the section itself never scrolls separately. When the
-/// recommendation block, the section's header and its first steps fit in one
-/// viewport, the modal aligns to the recommendation so the learner sees both
-/// what to play next and where they are at a glance; a section too tall to
-/// share the viewport with the recommendation falls back to the shared
-/// helper, which top-aligns it rather than hiding its header behind its own
-/// tail.
-/// Installs the roadmap's two watchers: bring the next recommended step into
-/// view whenever a roadmap opens or changes, and return to the overview when
-/// the modal closes.
+/// Installs the roadmap's watchers: scroll the next recommendation into view
+/// and return to the overview when the modal closes (single scroll region, #761).
 pub(super) fn install_roadmap_effects(
     learning_paths_open: RwSignal<bool>,
     learning_paths_detail: RwSignal<bool>,
@@ -359,6 +349,7 @@ pub(super) struct PathwayDialogInputs {
     pub(super) learning_path_origin: RwSignal<Option<String>>,
     pub(super) pending_path_load: RwSignal<Option<String>>,
     pub(super) touch_pathway: StoredValue<Rc<dyn Fn()>, LocalStorage>,
+    pub(super) technique_practised: RwSignal<std::collections::BTreeSet<String>>,
 }
 
 /// The whole conditional Learning Paths dialog: overview of every committed
@@ -380,6 +371,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
         learning_path_origin,
         pending_path_load,
         touch_pathway,
+        technique_practised,
     } = inputs;
     move || {
         if learning_paths_open.get() {
@@ -425,8 +417,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     let path_id=selected_learning_path.get();
                     let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
                     let history_value=history.get();
-                    // Issue 180: the exercise currently loaded in the workspace is
-                    // marked in the roadmap when it belongs to this pathway.
+                    let practised=technique_practised.get();
                     let current_exercise_id=exercise.get().id;
                     let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
                     let next=learning_paths::next_recommended_step(&path_id,&history_value);
@@ -445,14 +436,17 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                 <h4>{stage_title}</h4>
                                 {steps.iter().filter(|step|step.stage_index==stage_index).filter_map(|step|{
                                   let entry=learning_paths::catalogue_entry(step.exercise_id)?;
-                                  let status=learning_paths::step_status(step,&history_value);
+                                  let status=learning_paths::step_status_with_practice(step,&history_value,&practised);
                                   let recommended=next.as_ref().is_some_and(|next|next.position==step.position);
                                   let is_current=step.exercise_id==current_exercise_id;
                                   let step_id=format!("learning-path-step-{}",step.position);
-                                  let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,learning_paths::StepStatus::Unattempted=>0};
+                                  let optional=matches!(status,learning_paths::StepStatus::Optional{..});
+                                  let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,learning_paths::StepStatus::Unattempted|learning_paths::StepStatus::Optional{..}=>0};
                                   let class=match status{
                                     learning_paths::StepStatus::Completed=>"learning-path-step completed",
                                     learning_paths::StepStatus::Attempted{..}=>"learning-path-step in-progress",
+                                    learning_paths::StepStatus::Optional{practised:true}=>"learning-path-step optional practised",
+                                    learning_paths::StepStatus::Optional{practised:false}=>"learning-path-step optional",
                                     learning_paths::StepStatus::Unattempted=>"learning-path-step",
                                   };
                                   let class=if recommended{format!("{class} recommended")}else{class.to_string()};
@@ -460,12 +454,16 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                   let status_label=match status{
                                     learning_paths::StepStatus::Completed=>"Completed",
                                     learning_paths::StepStatus::Attempted{..}=>"In progress",
+                                    learning_paths::StepStatus::Optional{practised:true}=>"Practised · unscored",
+                                    learning_paths::StepStatus::Optional{practised:false}=>"Optional · unscored",
                                     learning_paths::StepStatus::Unattempted=>"Not attempted",
                                   };
                                   let meta=match step.pas_number{Some(number)=>format!("\u{b7} PAS {number}"),None=>String::new()};
                                   let label=match status{
                                     learning_paths::StepStatus::Completed=>format!("{}: completed, best result 3 of 3 gold stars",entry.title),
                                     learning_paths::StepStatus::Attempted{best_stars}=>format!("{}: in progress, best result {best_stars} of 3 gold stars",entry.title),
+                                    learning_paths::StepStatus::Optional{practised:true}=>format!("{}: optional unscored technique lesson, practised; buzz technique is not verified",entry.title),
+                                    learning_paths::StepStatus::Optional{practised:false}=>format!("{}: optional unscored technique lesson, not practised yet; buzz technique is not verified",entry.title),
                                     learning_paths::StepStatus::Unattempted=>format!("{}: not attempted",entry.title),
                                   };
                                   let label=if recommended{format!("{label}, up next")}else{label};
@@ -479,9 +477,11 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                         {if is_current{view!{<span class="learning-path-current" aria-hidden="true">"Current"</span>}.into_any()}else{().into_any()}}
                                       </span>
                                       <small>{format!("{}{}",entry.difficulty.label(),if meta.is_empty(){String::new()}else{format!(" {meta}")})}</small>
-                                      <span class="learning-path-stars" aria-hidden="true">
-                                        {(0..3).map(|index|view!{<Star size=13 fill=if index<stars{"currentColor"}else{"none"}/>}).collect_view()}
-                                      </span>
+                                      {if optional{().into_any()}else{view!{
+                                        <span class="learning-path-stars" aria-hidden="true">
+                                          {(0..3).map(|index|view!{<Star size=13 fill=if index<stars{"currentColor"}else{"none"}/>}).collect_view()}
+                                        </span>
+                                      }.into_any()}}
                                       <span class="learning-path-status">{status_label}</span>
                                     </button>
                                   })}).collect_view()}
