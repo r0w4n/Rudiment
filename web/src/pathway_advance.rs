@@ -93,7 +93,7 @@ impl AdaptiveSplash {
     /// transitions. The destination is the actually selected next step.
     pub(super) fn path_advance(next_title: &str) -> Self {
         Self {
-            heading: "Congratulations \u{2014} three stars!".into(),
+            heading: "Timing complete \u{2014} three stars!".into(),
             detail: format!("Moving on to {next_title}."),
         }
     }
@@ -103,7 +103,7 @@ impl AdaptiveSplash {
     /// path is starting.
     pub(super) fn path_complete(path_title: &str) -> Self {
         Self {
-            heading: "Congratulations \u{2014} three stars!".into(),
+            heading: "Timing complete \u{2014} three stars!".into(),
             detail: format!("{path_title} complete \u{2014} every step earned."),
         }
     }

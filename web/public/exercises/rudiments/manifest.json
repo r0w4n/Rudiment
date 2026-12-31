@@ -2056,7 +2056,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas03_single_stroke_seven",
@@ -2186,7 +2187,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas04_multiple_bounce_roll",
@@ -2426,7 +2428,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas06_double_stroke_open_roll",
@@ -2687,7 +2690,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas08_six_stroke_roll",
@@ -2816,7 +2820,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas09_seven_stroke_roll",
@@ -2951,7 +2956,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas10_nine_stroke_roll",
@@ -3098,7 +3104,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas11_ten_stroke_roll",
@@ -3251,7 +3258,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas12_eleven_stroke_roll",
@@ -3410,7 +3418,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas13_thirteen_stroke_roll",
@@ -3581,7 +3590,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas14_fifteen_stroke_roll",
@@ -3764,7 +3774,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas15_seventeen_stroke_roll",
@@ -3959,7 +3970,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas16_single_paradiddle",
@@ -4099,7 +4111,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas17_double_paradiddle",
@@ -4263,7 +4276,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas18_triple_paradiddle",
@@ -4451,7 +4465,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas19_single_paradiddle_diddle",
@@ -4615,7 +4630,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
     },
     {
       "id": "pas20_flam",

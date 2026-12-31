@@ -216,17 +216,20 @@ pub(super) fn is_white_mastery_from(
 
 pub(super) fn achievement_copy(session: &SessionRecord) -> (&'static str, &'static str) {
     if session.mastery() {
-        ("Mastered!", "Every expected note landed cleanly.")
+        (
+            "Timing complete!",
+            "Every expected note landed cleanly. Timing only; sticking and dynamics are not verified.",
+        )
     } else {
         match session.stars() {
             3 => (
-                "Exercise complete!",
-                "Strong work — keep refining the details.",
+                "Timing complete!",
+                "Strong timing work — sticking and dynamics are not verified.",
             ),
-            2 => ("Good job!", "You're on the right track. Keep it up!"),
+            2 => ("Good timing.", "You're on the right track. Keep it up!"),
             1 => (
                 "Good start!",
-                "Keep building consistency one run at a time.",
+                "Keep building timing consistency one run at a time.",
             ),
             _ => ("Keep going!", "Every focused attempt moves you forward."),
         }
