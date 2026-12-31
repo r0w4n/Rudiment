@@ -376,6 +376,7 @@ and parameters free to evolve through evidence and practical feedback.
 
 Useful documentation:
 
+- [AGENTS.md](AGENTS.md) — agent roles, merge authority and working agreements
 - [QA.md](QA.md) — test commands, prerequisites and QA gates
 - [TESTING.md](TESTING.md) — what is (and is not) verified, including hardware
 - [PERFORMANCE.md](PERFORMANCE.md) — real-browser profiling and budgets
