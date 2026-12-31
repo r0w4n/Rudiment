@@ -4,6 +4,7 @@ use lucide_leptos::{
     ChartGantt, ChartNoAxesCombined, ListMusic, Pause, Pencil, Play, Plus, RotateCcw,
     Settings as SettingsIcon, Star, TrendingUp, UserRound, X,
 };
+use numeric::{count_as_f64, saturating_usize};
 #[cfg(test)]
 use rudiment_core::learning::{
     BarRange, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
@@ -49,7 +50,6 @@ use std::{
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-
 mod calibration;
 mod catalogue;
 mod coach_advance;
@@ -77,6 +77,8 @@ mod library_filters;
 mod library_ui;
 mod live_feedback;
 mod midi;
+mod modal_shell;
+mod numeric;
 mod pathway_advance;
 mod pathway_ui;
 mod presentation;
@@ -88,7 +90,6 @@ mod stage_programme;
 mod startup_session;
 mod tempo_controls;
 mod warm_up;
-
 // Crate-root aliases for the extracted modules. Existing paths such as
 // `crate::Difficulty` (learning paths, warm-up) and `crate::Favourites`
 // (warm-up) keep resolving, and sibling modules reach catalogue metadata
@@ -292,8 +293,9 @@ fn auto_reset_toggle_available(phase: &str, adaptive_session_active: bool) -> bo
 fn result_dismiss_deadline() -> f64 {
     web_sys::window()
         .and_then(|window| window.performance())
-        .map(|performance| performance.now() + RESULT_DISMISS_GRACE_MS)
-        .unwrap_or(Date::now() + RESULT_DISMISS_GRACE_MS)
+        .map_or(Date::now() + RESULT_DISMISS_GRACE_MS, |performance| {
+            performance.now() + RESULT_DISMISS_GRACE_MS
+        })
 }
 const SCORING_DELIVERY_GRACE_MS: f64 = 32.0;
 const SCORING_TAIL_MS: f64 = 2.0 * DEFAULT_MATCH_MS + SCORING_DELIVERY_GRACE_MS + 2.0;
@@ -640,8 +642,7 @@ struct AdaptiveSplash {
 fn performance_now_ms() -> f64 {
     web_sys::window()
         .and_then(|window| window.performance())
-        .map(|performance| performance.now())
-        .unwrap_or(0.0)
+        .map_or(0.0, |performance| performance.now())
 }
 
 /// Issue 764: synchronous startup hint from the boot mirror that storage.mjs
@@ -960,7 +961,7 @@ fn App() -> impl IntoView {
     // selected grid, so a fractional bar (3/8, 5/16) cannot move its anchors
     // when the subdivision changes and leaves an empty trailing cell instead.
     let metronome_cells =
-        Memo::new(move |_| beats_per_bar(&exercise.get()).ceil().max(1.0) as usize);
+        Memo::new(move |_| saturating_usize(beats_per_bar(&exercise.get()).ceil().max(1.0)));
     // The pattern editor edits the beats that actually have a light group and
     // therefore a main click; fractional metres (5/16) can reserve a trailing
     // strip cell without a group, which must not become an edit-only beat.
@@ -1104,8 +1105,9 @@ fn App() -> impl IntoView {
     let displayed_bar = Memo::new(move |_| {
         let sequence = bar_sequence.get();
         let beat: f64 = progress.get();
-        (sequence.display_beat(beat.max(sequence.origin())) / sequence.bar_beats()).floor() as usize
-            + 1
+        saturating_usize(
+            (sequence.display_beat(beat.max(sequence.origin())) / sequence.bar_beats()).floor(),
+        ) + 1
     });
     let timeline_beat = RwSignal::new(-1.0);
     let run_start_ms = RwSignal::new(0.0);
@@ -1540,7 +1542,7 @@ fn App() -> impl IntoView {
         let outcome = cal_finish_session
             .borrow()
             .as_ref()
-            .map(|session| session.outcome())
+            .map(calibration::CalibrationSession::outcome)
             .unwrap_or_default();
         calibration_targets.set(Vec::new());
         *cal_finish_session.borrow_mut() = None;
@@ -1635,7 +1637,7 @@ fn App() -> impl IntoView {
             // Count-in beats lead the first practice cue by one beat each;
             // their timers only refresh the visible countdown.
             for beat in 0..CAL_COUNT_IN_BEATS {
-                let delay = first_cue - (CAL_COUNT_IN_BEATS - beat) as f64 * CAL_BEAT_MS - now;
+                let delay = first_cue - count_as_f64(CAL_COUNT_IN_BEATS - beat) * CAL_BEAT_MS - now;
                 let timer_epoch = pending_epoch.clone();
                 schedule_calibration_timer(&pending_timers, delay, move || {
                     if timer_epoch.get() != epoch {
@@ -2218,7 +2220,7 @@ fn App() -> impl IntoView {
             let range_start = sequence.origin();
             let repetition = Repetition::from_loops(loops.get_untracked());
             let configured_loops = repetition.transport_loops(CONTINUOUS_LOOP_CHUNK);
-            let total = range_start + sequence.length() * configured_loops as f64;
+            let total = range_start + sequence.length() * f64::from(configured_loops);
             let repeat_enabled = repeat_bar_until_good.get_untracked();
             let (segment_start, segment_end) = if repeat_enabled {
                 repeat_bar_segment(offset, bar_beats, total)
@@ -2230,7 +2232,7 @@ fn App() -> impl IntoView {
             // the old boundary, even when the assessment covered many bars.
             let filler_sequence = BarSequence::new(
                 &current_exercise,
-                &[(range_start / bar_beats).floor() as usize],
+                &[saturating_usize((range_start / bar_beats).floor())],
             );
             let filler_sequence = filler_sequence.with_origin(segment_end);
             let filler_sequence_for_handoff = Arc::new(filler_sequence);
@@ -2284,8 +2286,7 @@ fn App() -> impl IntoView {
                 .iter()
                 .take_while(|change| change.beat <= segment_end + 0.000_001)
                 .last()
-                .map(|change| change.bpm)
-                .unwrap_or(current_exercise.tempo_bpm);
+                .map_or(current_exercise.tempo_bpm, |change| change.bpm);
             let final_effective_bpm =
                 final_source_bpm * bpm.get_untracked() / current_exercise.tempo_bpm.max(1.0);
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
@@ -2418,8 +2419,7 @@ fn App() -> impl IntoView {
                     let score_tempo_map = runtime_tempo_map.get_untracked();
                     let scoring_bpm = score_tempo_map
                         .first()
-                        .map(|change| change.bpm)
-                        .unwrap_or(bpm.get_untracked());
+                        .map_or(bpm.get_untracked(), |change| change.bpm);
                     // Retained previous attempt ledger (issue 158): drive the
                     // attempt that handed off across the boundary on the same
                     // transport frames. Its event frontier advances here, its
@@ -2551,7 +2551,7 @@ fn App() -> impl IntoView {
                     let mut origin_rebased = false;
                     if let Some(previous_start) = paused_run_start_ms.get_untracked() {
                         observed.update(|hits| {
-                            rebase_hits_for_resume(hits, previous_start, session_start)
+                            rebase_hits_for_resume(hits, previous_start, session_start);
                         });
                         if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
                             scorer.rebase_origin(session_start);
@@ -2575,7 +2575,7 @@ fn App() -> impl IntoView {
                     {
                         let previous_start = run_start_ms.get_untracked();
                         observed.update(|hits| {
-                            rebase_hits_for_resume(hits, previous_start, session_start)
+                            rebase_hits_for_resume(hits, previous_start, session_start);
                         });
                         if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
                             scorer.rebase_origin(session_start);
@@ -2599,7 +2599,7 @@ fn App() -> impl IntoView {
                         {
                             let previous_origin = scorer_origin.unwrap_or(next_origin);
                             observed.update(|hits| {
-                                rebase_hits_for_resume(hits, previous_origin, next_origin)
+                                rebase_hits_for_resume(hits, previous_origin, next_origin);
                             });
                             if let Some(scorer) = scoring_for_frame.borrow_mut().as_mut() {
                                 scorer.rebase_origin(next_origin);
@@ -2609,7 +2609,7 @@ fn App() -> impl IntoView {
                             // same timeline as the scorer.
                             if repeat_enabled && origin_set.get() {
                                 practice_origin_ms.update(|canonical| {
-                                    *canonical += next_origin - previous_origin
+                                    *canonical += next_origin - previous_origin;
                                 });
                             }
                             count_in_rebased = true;
@@ -2646,7 +2646,7 @@ fn App() -> impl IntoView {
                     // The run origin is constant during a run: skip the signal
                     // write when unchanged so the 30 Hz tick does not churn
                     // reactivity on devices with a tight frame budget.
-                    if run_start_ms.get_untracked() != frame_origin {
+                    if run_start_ms.get_untracked().to_bits() != frame_origin.to_bits() {
                         run_start_ms.set(frame_origin);
                     }
                     // A continuation run (issue 127) is live slightly before its
@@ -2702,7 +2702,7 @@ fn App() -> impl IntoView {
                         let scoring_result = {
                             let mut scoring = scoring_for_frame.borrow_mut();
                             let scorer = scoring.as_mut().expect("scorer initialized above");
-                            scorer.advance_event_time(watermark).and_then(|_| {
+                            scorer.advance_event_time(watermark).and_then(|()| {
                                 let revision = scorer.revision();
                                 if revision == last_scoring_revision.get() {
                                     Ok(None)
@@ -2762,7 +2762,9 @@ fn App() -> impl IntoView {
                                 // presentation work for this frame.
                                 if !deferred_filler_bar {
                                     presenter_frame.merge(update, |visible| {
-                                        if !repeat_enabled {
+                                        if repeat_enabled {
+                                            false
+                                        } else {
                                             let iteration = visible_loop_index.get_untracked();
                                             let before = visible.len();
                                             visible.retain(|judgement| {
@@ -2771,8 +2773,6 @@ fn App() -> impl IntoView {
                                                     .is_none_or(|value| value == iteration)
                                             });
                                             before != visible.len()
-                                        } else {
-                                            false
                                         }
                                     });
                                 }
@@ -3841,7 +3841,7 @@ fn App() -> impl IntoView {
         });
     });
     let start_fresh_request = coach_followup_request;
-    let start_fresh_from_followup = move |_| {
+    let start_fresh_from_followup = move |()| {
         start_fresh_request.set(start_fresh_request.get_untracked().wrapping_add(1));
         coach_followup_context.set(None);
         coach_followup.set(None);
@@ -3957,10 +3957,7 @@ fn App() -> impl IntoView {
                 value.bpm(),
             );
             runtime_tempo_map.set(retimed.clone());
-            let scoring_bpm = retimed
-                .first()
-                .map(|change| change.bpm)
-                .unwrap_or(value.bpm());
+            let scoring_bpm = retimed.first().map_or(value.bpm(), |change| change.bpm);
             if let Some(scorer) = scoring_for_tempo.borrow_mut().as_mut() {
                 scorer.retime(scoring_bpm, &retimed);
             }
@@ -4044,7 +4041,7 @@ fn App() -> impl IntoView {
                 let current_phase = adaptive_controller_for_start
                     .borrow()
                     .as_ref()
-                    .map(|controller| controller.phase());
+                    .map(coach_session::AdaptiveSession::phase);
                 if !adaptive_session_active.get_untracked()
                     || matches!(
                         current_phase,
@@ -4523,20 +4520,18 @@ fn App() -> impl IntoView {
                     // Issue 286: hits never drive the visible ordinals — the
                     // audio-scheduled cue timers own those. Hits only update
                     // the session's own matching bookkeeping.
-                    CalibrationHit::Practice { .. } => {}
+                    CalibrationHit::Practice { .. } | CalibrationHit::Extra => {}
                     CalibrationHit::Measured { .. } => {
                         let measured_matched = calibration_session
                             .borrow()
                             .as_ref()
-                            .map(|session| session.measured_matched())
-                            .unwrap_or(0);
+                            .map_or(0, calibration::CalibrationSession::measured_matched);
                         // Every measured beat consumed: finalise immediately
                         // instead of waiting for the window timers.
                         if measured_matched == CAL_MEASURED_BEATS {
                             cal_finish(epoch);
                         }
                     }
-                    CalibrationHit::Extra => {}
                 }
                 return;
             }
@@ -4585,8 +4580,7 @@ fn App() -> impl IntoView {
             let tempo_map = runtime_tempo_map.get_untracked();
             let scoring_bpm = tempo_map
                 .first()
-                .map(|change| change.bpm)
-                .unwrap_or(bpm.get_untracked());
+                .map_or(bpm.get_untracked(), |change| change.bpm);
             let sequence = bar_sequence.get_untracked();
             // Boundary routing (issue 158): attribute the hit by its
             // authoritative calibrated event time and expected identity.
@@ -4663,76 +4657,75 @@ fn App() -> impl IntoView {
             if technique_drill_for_hit.get_untracked() {
                 return;
             }
-            let scoring_result = match drain_routed {
-                Some(pair) => pair,
-                None => {
-                    if phase_now != "running" {
-                        if !matches!(phase_now.as_str(), "count_in" | "starting") {
-                            return;
-                        }
-                        // The first downbeat may be struck slightly early,
-                        // before the next animation frame changes count-in
-                        // to running.
-                        let first_beat = if repeat_bar_until_good.get_untracked() {
-                            active_segment_start.get_untracked()
-                        } else {
-                            bar_sequence.get_untracked().origin()
-                        };
-                        let first_hit_ms = run_start_ms.get_untracked()
-                            + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
-                            + latency_ms.get_untracked();
-                        if !count_in_hit_is_scorable(
-                            scoring_for_hit.borrow().is_some(),
-                            timestamp,
-                            first_hit_ms,
-                        ) {
-                            return;
-                        }
-                        phase.set("running".into());
-                    }
-                    let mut scoring = scoring_for_hit.borrow_mut();
-                    let Some(scorer) = scoring.as_mut() else {
-                        import_error.set(Some(
-                            "Scoring was not ready for this strike; restart the attempt.".into(),
-                        ));
-                        phase.set("error".into());
-                        stop_audio();
+            let scoring_result = if let Some(pair) = drain_routed {
+                pair
+            } else {
+                if phase_now != "running" {
+                    if !matches!(phase_now.as_str(), "count_in" | "starting") {
                         return;
+                    }
+                    // The first downbeat may be struck slightly early,
+                    // before the next animation frame changes count-in
+                    // to running.
+                    let first_beat = if repeat_bar_until_good.get_untracked() {
+                        active_segment_start.get_untracked()
+                    } else {
+                        bar_sequence.get_untracked().origin()
                     };
-                    (
-                        {
-                            let observed = scorer.observe(event.clone(), calibrated_ms);
-                            match &observed {
-                                Ok(DeliveryOutcome::Recovered {
-                                    event_ms,
-                                    watermark_ms,
-                                }) => {
-                                    delivery = Some(DeliveryNote {
-                                        recovered: true,
-                                        event_ms: *event_ms,
-                                        watermark_ms: *watermark_ms,
-                                        instrument: instrument_key(instrument),
-                                    });
-                                }
-                                Ok(DeliveryOutcome::Quarantined {
-                                    event_ms,
-                                    watermark_ms,
-                                }) => {
-                                    delivery = Some(DeliveryNote {
-                                        recovered: false,
-                                        event_ms: *event_ms,
-                                        watermark_ms: *watermark_ms,
-                                        instrument: instrument_key(instrument),
-                                    });
-                                }
-                                _ => {}
-                            }
-                            observed.and_then(|_| scorer.take_feedback_update())
-                        },
-                        None,
-                        active_gap_now,
-                    )
+                    let first_hit_ms = run_start_ms.get_untracked()
+                        + elapsed_ms_at_beat(first_beat, scoring_bpm, &tempo_map)
+                        + latency_ms.get_untracked();
+                    if !count_in_hit_is_scorable(
+                        scoring_for_hit.borrow().is_some(),
+                        timestamp,
+                        first_hit_ms,
+                    ) {
+                        return;
+                    }
+                    phase.set("running".into());
                 }
+                let mut scoring = scoring_for_hit.borrow_mut();
+                let Some(scorer) = scoring.as_mut() else {
+                    import_error.set(Some(
+                        "Scoring was not ready for this strike; restart the attempt.".into(),
+                    ));
+                    phase.set("error".into());
+                    stop_audio();
+                    return;
+                };
+                (
+                    {
+                        let observed = scorer.observe(event.clone(), calibrated_ms);
+                        match &observed {
+                            Ok(DeliveryOutcome::Recovered {
+                                event_ms,
+                                watermark_ms,
+                            }) => {
+                                delivery = Some(DeliveryNote {
+                                    recovered: true,
+                                    event_ms: *event_ms,
+                                    watermark_ms: *watermark_ms,
+                                    instrument: instrument_key(instrument),
+                                });
+                            }
+                            Ok(DeliveryOutcome::Quarantined {
+                                event_ms,
+                                watermark_ms,
+                            }) => {
+                                delivery = Some(DeliveryNote {
+                                    recovered: false,
+                                    event_ms: *event_ms,
+                                    watermark_ms: *watermark_ms,
+                                    instrument: instrument_key(instrument),
+                                });
+                            }
+                            _ => {}
+                        }
+                        observed.and_then(|_| scorer.take_feedback_update())
+                    },
+                    None,
+                    active_gap_now,
+                )
             };
             if let Some(note) = delivery {
                 // Issue 376/416: the attempt continues, but the recovered or
@@ -4797,15 +4790,15 @@ fn App() -> impl IntoView {
                         return;
                     }
                     presenter_hit.merge(update, |visible| {
-                        if !repeat_bar_until_good.get_untracked() {
+                        if repeat_bar_until_good.get_untracked() {
+                            false
+                        } else {
                             let iteration = visible_loop_index.get_untracked();
                             let before = visible.len();
                             visible.retain(|judgement| {
                                 judgement.iteration.is_none_or(|value| value == iteration)
                             });
                             before != visible.len()
-                        } else {
-                            false
                         }
                     });
                 }
@@ -5184,8 +5177,10 @@ fn App() -> impl IntoView {
                                 let url =
                                     format!("public/exercises/rudiments/{}.mid", step.exercise_id);
                                 let title = learning_paths::catalogue_entry(step.exercise_id)
-                                    .map(|entry| entry.title.clone())
-                                    .unwrap_or_else(|| step.exercise_id.to_string());
+                                    .map_or_else(
+                                        || step.exercise_id.to_string(),
+                                        |entry| entry.title.clone(),
+                                    );
                                 startup_session_loading.set(true);
                                 load_bundled_from_library(
                                     &url,
@@ -5253,8 +5248,7 @@ fn App() -> impl IntoView {
                     pending_startup_path_load.set(Some(exercise_id.to_string()));
                     let url = format!("public/exercises/rudiments/{exercise_id}.mid");
                     let title = learning_paths::catalogue_entry(exercise_id)
-                        .map(|entry| entry.title.clone())
-                        .unwrap_or_else(|| exercise_id.to_string());
+                        .map_or_else(|| exercise_id.to_string(), |entry| entry.title.clone());
                     load_bundled_from_library(&url, &format!("{title}.mid"), exercise_id);
                 }
                 startup_session::StartupSession::ExistingDefault => {
@@ -5322,7 +5316,7 @@ fn App() -> impl IntoView {
                         .as_deref()
                         .is_some_and(|id| last.as_deref().is_some_and(|previous| previous != id));
                     if event.selected_id.is_some() {
-                        *last = event.selected_id.clone();
+                        (*last).clone_from(&event.selected_id);
                     }
                     changed
                 };
@@ -5363,10 +5357,10 @@ fn App() -> impl IntoView {
                     }
                     if let Some(id) = event.selected_id {
                         let port = event.ports.iter().find(|port| port.id == id);
-                        midi_status.set(
-                            port.map(|port| format!("{} · connected", port.name))
-                                .unwrap_or_else(|| "Connected".into()),
-                        );
+                        midi_status.set(port.map_or_else(
+                            || "Connected".into(),
+                            |port| format!("{} · connected", port.name),
+                        ));
                     } else if event.disconnected_id.is_some() {
                         midi_status.set("Drums disconnected — reconnecting when available".into());
                     } else if event.permission.as_deref() == Some("unsupported") {
@@ -5473,8 +5467,7 @@ fn App() -> impl IntoView {
                 event.timestamp.unwrap_or_else(|| {
                     web_sys::window()
                         .and_then(|window| window.performance())
-                        .map(|performance| performance.now())
-                        .unwrap_or(0.0)
+                        .map_or(0.0, |performance| performance.now())
                 }),
                 instrument,
                 articulation,
@@ -5611,11 +5604,12 @@ fn App() -> impl IntoView {
                         items.sort_by_key(|item| item.name.to_lowercase());
                         saved_imports.set(items);
                     }
-                    Err(error) => import_error
-                        .set(Some(format!("Saved MIDI library could not load: {error}"))),
+                    Err(error) => import_error.set(Some(format!(
+                        "Saved exercise library could not load: {error}"
+                    ))),
                 },
                 Err(error) => import_error.set(Some(format!(
-                    "Saved MIDI library storage failed: {}",
+                    "Saved exercise library storage failed: {}",
                     error.as_string().unwrap_or_else(|| format!("{error:?}"))
                 ))),
             }
@@ -5750,7 +5744,7 @@ fn App() -> impl IntoView {
                     profile_registry.set(registry);
                 }
                 Err(error) => {
-                    profile_error.set(Some(format!("Player profiles could not be read: {error}")))
+                    profile_error.set(Some(format!("Player profiles could not be read: {error}")));
                 }
             },
             Err(error) => profile_error.set(Some(format!(
@@ -5827,7 +5821,7 @@ fn App() -> impl IntoView {
                             && baseline
                                 .$field
                                 .as_ref()
-                                .is_none_or(|previous| previous == &$signal)
+                                .is_none_or(|previous| (*previous).eq(&$signal))
                     };
                 }
                 let has_explicit_learning_path = saved.has_explicit_learning_path();
@@ -6372,10 +6366,9 @@ fn App() -> impl IntoView {
         {
             return;
         }
-        let typing = target
-            .as_ref()
-            .map(|element| matches!(element.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"))
-            .unwrap_or(false);
+        let typing = target.as_ref().is_some_and(|element| {
+            matches!(element.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA")
+        });
         if typing {
             return;
         }
@@ -6440,8 +6433,9 @@ fn App() -> impl IntoView {
         }
         let hidden = web_sys::window()
             .and_then(|window| window.document())
-            .map(|document| document.visibility_state() == web_sys::VisibilityState::Hidden)
-            .unwrap_or(false);
+            .is_some_and(|document| {
+                document.visibility_state() == web_sys::VisibilityState::Hidden
+            });
         // Background policy: pause when the page is hidden. On returning, also
         // recover a run the OS froze mid-flight. Mobile browsers suspend the
         // output AudioContext in the background, and the transport clock
@@ -6613,7 +6607,7 @@ fn App() -> impl IntoView {
           <fieldset class="onboarding-display">
             <legend>"Practice display"</legend>
             <div class="onboarding-display-options">
-              <button type="button" class=move || if !highway.get(){"active"}else{""} aria-pressed=move || (!highway.get()).to_string() on:click=move |_|{highway.set(false);save_highway_mode(false);}>
+              <button type="button" class=move || if highway.get() {""} else {"active"} aria-pressed=move || (!highway.get()).to_string() on:click=move |_|{highway.set(false);save_highway_mode(false);}>
                 <strong>"Notation"</strong>
                 <span>"A written drum score, like sheet music"</span>
               </button>
@@ -6767,8 +6761,8 @@ fn App() -> impl IntoView {
                             // The denominator is the SELECTED grid, not this
                             // group's length: a partial group still represents
                             // a whole beat, so its lights keep their positions.
-                            let grid=subdivision.get().max(1) as f64;
-                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",step as f64/grid))}else{None};
+                            let grid=f64::from(subdivision.get().max(1));
+                            let offset=if step>0{Some(format!("--metronome-sub-offset:{}",count_as_f64(step)/grid))}else{None};
                             view!{
                               <i class={if step==0 {"visual-metronome-beat"} else {"visual-metronome-subdivision"}} style=offset>
                                 <span class="visual-metronome-glow"></span>
@@ -6813,7 +6807,7 @@ fn App() -> impl IntoView {
                     <small>{move || {let bars=selected_bars.get();if bars.is_empty(){"All bars · Performance when played once".into()}else{format!("{} selected · Practice",bars.iter().map(|bar|format!("{}",bar+1)).collect::<Vec<_>>().join(", "))}}}</small>
                   </div>
                 </div>
-                <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin())-sequence.origin())/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({:.4})",fraction)}></i></div>
+                <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin())-sequence.origin())/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({fraction:.4})")}></i></div>
                 <div class=move || if context_popup.get()==Some(ContextPopup::Loops){"loop-control open"}else{"loop-control"}>
                   <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
                   <div id="loop-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Loops){"bar-selection-popover loop-selection-popover"}else{"bar-selection-popover loop-selection-popover hidden"} role="dialog" aria-label="Loop count">
@@ -6842,15 +6836,15 @@ fn App() -> impl IntoView {
                     <div class="summary-score"><strong>{move || display_score(displayed_result.get().and_then(|session|session.summary.score))}</strong><span>"/ 100"</span></div>
                     <div class="summary-run">
                       <span class="summary-run-label">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up feedback"}else{"This run"}}</span>
-                      <div class=move || displayed_result.get().map(|session| if session.mastery(){"summary-run-stars mastery"}else{"summary-run-stars"}).unwrap_or("summary-run-stars") role="img" aria-label=move || displayed_result.get().map(|session|{if session.mastery(){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",session.stars())}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map(|session|session.stars()).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
+                      <div class=move || displayed_result.get().map_or("summary-run-stars", |session| if session.mastery(){"summary-run-stars mastery"}else{"summary-run-stars"}) role="img" aria-label=move || displayed_result.get().map(|session|{if session.mastery(){"This run: mastery, three white stars".into()}else{format!("This run: {} of 3 gold stars",session.stars())}}).unwrap_or_default()>{move || {let stars=displayed_result.get().map_or(0, |session|session.stars());(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
                     </div>
                     <div class=move || if warm_up_active.get() && historical_result.get().is_none(){"summary-best hidden"}else{"summary-best"}>
-                      <span class="summary-best-label">{move || displayed_result.get().map(|session|format!("Best at {:.0} BPM",session.bpm)).unwrap_or_else(||"Best achievement".into())}</span>
-                      <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map(|best|best.stars).unwrap_or(0);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
-                      <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best at this tempo · {:.0} / 100",score),None=>"No saved result at this tempo".into()}).unwrap_or_default()}</span>
+                      <span class="summary-best-label">{move || displayed_result.get().map_or_else(||"Best achievement".into(), |session|format!("Best at {:.0} BPM",session.bpm))}</span>
+                      <div class=move || if displayed_best.get().is_some_and(|best|best.mastery){"summary-stars mastery"}else{"summary-stars"} role="img" aria-label=move || displayed_best.get().map(|best|{if best.mastery{"Best achievement: mastery, three white stars".into()}else if best.stars>0{format!("Best achievement: {} of 3 gold stars",best.stars)}else{"Best achievement: none yet".to_string()}}).unwrap_or_default()>{move || {let stars=displayed_best.get().map_or(0, |best|best.stars);(0..3).map(|index|view!{<span aria-hidden="true"><Star size=38 fill=if index<stars{"currentColor"}else{"none"}/></span>}).collect_view()}}</div>
+                      <span class="summary-best-score">{move || displayed_best.get().map(|best|match best.score{Some(score)=>format!("Personal best at this tempo · {score:.0} / 100"),None=>"No saved result at this tempo".into()}).unwrap_or_default()}</span>
                     </div>
-                    <strong class="summary-classification">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up complete"}else{displayed_result.get().map(|session|achievement_copy(&session).0).unwrap_or("")}}</strong>
-                    <p>{move || if warm_up_active.get() && historical_result.get().is_none(){"Keep practising the familiar patterns when you are ready."}else{displayed_result.get().map(|session|achievement_copy(&session).1).unwrap_or("")}}</p>
+                    <strong class="summary-classification">{move || if warm_up_active.get() && historical_result.get().is_none(){"Warm-up complete"}else{displayed_result.get().map_or("", |session|achievement_copy(&session).0)}}</strong>
+                    <p>{move || if warm_up_active.get() && historical_result.get().is_none(){"Keep practising the familiar patterns when you are ready."}else{displayed_result.get().map_or("", |session|achievement_copy(&session).1)}}</p>
                     {move || history_write_error.get().map(|message|view!{<p class="history-write-error" role="alert">{message}</p>})}
                     <span class=move || if !warm_up_active.get()&&historical_result.get().is_none()&&displayed_result.get().is_some_and(|session|is_new_high_score(&session,&history.get())){"new-high-score"}else{"new-high-score hidden"}>"↗ New high score"</span>
                   </section>
@@ -6870,17 +6864,17 @@ fn App() -> impl IntoView {
                 </div>
                 <section class="summary-card progress-card">
                   <h3>"Your Progress"</h3><p>"Session score over time"</p>
-                  {move || displayed_result.get().map(|session|{let warm_up=warm_up_active.get() && historical_result.get().is_none();let entries=if warm_up{warm_up_progress_entries(&session,&warm_up_sessions.get())}else{progress_entries(&session,&history.get())};let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));let comparison_text=if warm_up{let sessions=warm_up_sessions.get();sessions.iter().find(|record|record.id==session.id).map(|record|warm_up_comparison(record,&sessions))}else{None};view!{
+                  {move || displayed_result.get().map_or_else(||().into_any(), |session|{let warm_up=warm_up_active.get() && historical_result.get().is_none();let entries=if warm_up{warm_up_progress_entries(&session,&warm_up_sessions.get())}else{progress_entries(&session,&history.get())};let scores=entries.iter().map(|(_,score)|*score).collect::<Vec<_>>();let points=progress_chart_points(&scores);let selected=entries.iter().position(|(id,_)|id==&session.id);let line=points.iter().map(|(x,y)|format!("{x:.1},{y:.1}")).collect::<Vec<_>>().join(" ");let latest=selected.and_then(|index|points.get(index).copied().zip(scores.get(index).copied()));let comparison_text=if warm_up{let sessions=warm_up_sessions.get();sessions.iter().find(|record|record.id==session.id).map(|record|warm_up_comparison(record,&sessions))}else{None};view!{
                     <svg class="progress-chart" viewBox="0 0 760 190" preserveAspectRatio="none" role="img" aria-label=format!("Scores for {} sessions through the selected session",scores.len())>
                       <title>{format!("{} scores for this exercise through the selected session",scores.len())}</title>
-                      {[100_u8,75,50,25,0].into_iter().map(|value|{let y=146.0-132.0*value as f64/100.0;view!{<g class="progress-grid"><line x1="48" y1=y.to_string() x2="712" y2=y.to_string()/><text x="36" y=(y+4.0).to_string()>{value}</text></g>}}).collect_view()}
+                      {[100_u8,75,50,25,0].into_iter().map(|value|{let y=146.0-132.0*f64::from(value)/100.0;view!{<g class="progress-grid"><line x1="48" y1=y.to_string() x2="712" y2=y.to_string()/><text x="36" y=(y+4.0).to_string()>{value}</text></g>}}).collect_view()}
                       <polyline class="progress-line" points=line/>
                       {points.iter().enumerate().map(|(index,(x,y))|view!{<g><circle class=if Some(index)==selected{"progress-point latest"}else{"progress-point"} data-session-id=entries[index].0.clone() data-score=entries[index].1.to_string() cx=x.to_string() cy=y.to_string() r=if Some(index)==selected{"5"}else{"3"}/><line class="progress-session-tick" x1=x.to_string() y1="156" x2=x.to_string() y2="166" vector-effect="non-scaling-stroke"/></g>}).collect_view()}
                       {latest.map(|((x,y),score)|{let label_x=(x-22.0).clamp(4.0,712.0);let label_y=(y-31.0).max(1.0);view!{<g class="progress-latest-label"><rect x=label_x.to_string() y=label_y.to_string() width="44" height="22" rx="6"/><text x=(label_x+22.0).to_string() y=(label_y+15.0).to_string()>{format!("{score:.0}")}</text></g>}})}
                       <text class="progress-axis-label" x="380" y="188">"Session"</text>
                     </svg>
                     {comparison_text.map(|text| view!{<p class="warm-up-comparison" role="status">{text}</p>})}
-                  }.into_any()}).unwrap_or_else(||().into_any())}
+                  }.into_any()})}
                 </section>
                 {pathway_ui::pathway_result(pathway_ui::PathwayResultInputs {
                   displayed_result,
@@ -6975,14 +6969,14 @@ fn App() -> impl IntoView {
                 </div>
                 <div class="stats-overview">
                   <article><span>"SESSIONS"</span><strong>{move || history.get().len()}</strong></article>
-                  <article><span>"PERSONAL BEST"</span><strong>{move || display_score(history.get().iter().filter_map(|session|session.summary.score).max_by(|left,right|left.total_cmp(right)))}</strong></article>
-                  <article><span>"AVERAGE SCORE"</span><strong>{move || {let scores=history.get().iter().filter_map(|session|session.summary.score).collect::<Vec<_>>();if scores.is_empty(){"—".into()}else{format!("{:.1}%",scores.iter().sum::<f64>()/scores.len() as f64)}}}</strong></article>
+                  <article><span>"PERSONAL BEST"</span><strong>{move || display_score(history.get().iter().filter_map(|session|session.summary.score).max_by(f64::total_cmp))}</strong></article>
+                  <article><span>"AVERAGE SCORE"</span><strong>{move || {let scores=history.get().iter().filter_map(|session|session.summary.score).collect::<Vec<_>>();if scores.is_empty(){"—".into()}else{format!("{:.1}%",scores.iter().sum::<f64>()/count_as_f64(scores.len()))}}}</strong></article>
                   <article><span>"PERFECT HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().0).sum::<usize>()}</strong></article>
                   <article><span>"GOOD HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().1).sum::<usize>()}</strong></article>
                   <article><span>"EARLY HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().2).sum::<usize>()}</strong></article>
                   <article><span>"LATE HITS"</span><strong>{move || history.get().iter().map(|session|session.timing_counts().3).sum::<usize>()}</strong></article>
                   <article><span>"MISSED NOTES"</span><strong>{move || history.get().iter().map(|session|session.summary.missed).sum::<usize>()}</strong></article>
-                  <article class="practice-time-card"><span>"PRACTICE TIME"</span><strong>{move || practice_time_ms.get().map(format_practice_time).unwrap_or_else(||"—".into())}</strong></article>
+                  <article class="practice-time-card"><span>"PRACTICE TIME"</span><strong>{move || practice_time_ms.get().map_or_else(||"—".into(), format_practice_time)}</strong></article>
                 </div>
                 <p class="practice-time-help">"Practice time is recorded on this device during playback; older sessions have no recorded duration."</p>
                 <p class=move || if incomplete_history.get()!=0{"practice-time-help"}else{"practice-time-help hidden"} role="status">{move || format!("{} incomplete historical record(s) could not be displayed.",incomplete_history.get())}</p>
@@ -7035,18 +7029,18 @@ fn App() -> impl IntoView {
             <section id="players-settings"><h3>"Players"</h3>
               {move || {
                 let registry=profile_registry.get();
-                if !registry.multi_user {
-                  view!{
-                    <p class="help">"Rudiment is set up for one player. Enable multi-user mode so everyone on this device gets their own progress, settings and history. MIDI setup stays shared."</p>
-                    <button id="enable-multi-user" on:click=move |_|{profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Enable));}>"Enable multi-user"</button>
-                  }.into_any()
-                } else {
+                if registry.multi_user {
                   let active_name=registry.active_id.as_deref().and_then(|id|registry.profiles.iter().find(|profile|profile.id==id)).map(|profile|profile.name.clone());
                   view!{
                     <p class="help">{match active_name{Some(name)=>format!("Playing as {name}. "),None=>String::new()}}"Each player has separate progress, settings and history. MIDI configuration is shared by everyone. Add, rename or delete players from the player chooser."</p>
                     <div class="button-row">
                       <button id="switch-user" on:click=move |_|{profile_error.set(None);profile_prompt.set(None);settings_open.set(false);profile_picker_open.set(true);}>"Switch user"</button>
                     </div>
+                  }.into_any()
+                } else {
+                  view!{
+                    <p class="help">"Rudiment is set up for one player. Enable multi-user mode so everyone on this device gets their own progress, settings and history. MIDI setup stays shared."</p>
+                    <button id="enable-multi-user" on:click=move |_|{profile_name.set(String::new());profile_prompt.set(Some(ProfilePrompt::Enable));}>"Enable multi-user"</button>
                   }.into_any()
                 }
               }}
@@ -7090,7 +7084,7 @@ fn App() -> impl IntoView {
                 }
               });
             }>"Import JSON"</button><button class="danger" on:click=move |_|{pending_clear_history.set(true);}>"Clear history"</button><button class="danger" disabled=move || coach_history_forgetting.get() on:click=forget_coach_outcomes>"Forget Coach history"</button></div>{move || history_import_status.get().map(|status| view!{<p class="help" role="status">{status}</p>})}<button class="wide-button" on:click=move |_|{pending_reset_settings.set(true);}>"Reset settings & mappings"</button></section>
-            <details id="diagnostics-settings" class="settings-diagnostics" prop:open=move || diagnostics_open.get() on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).map(|details|details.open()).unwrap_or(false);diagnostics_open.set(open);}><summary>"Diagnostics"</summary>
+            <details id="diagnostics-settings" class="settings-diagnostics" prop:open=move || diagnostics_open.get() on:toggle=move |event|{let open=event.target().and_then(|target|target.dyn_into::<web_sys::HtmlDetailsElement>().ok()).is_some_and(|details|details.open());diagnostics_open.set(open);}><summary>"Diagnostics"</summary>
               <p class="help">{format!("Session-only diagnostic switches for investigating playhead smoothness. They are never saved with your settings, and reloading the page restores normal operation. The ?playhead-debug=1, visual-hits, metronome-animation and highway-disable URL parameters still work and these toggles reflect them. Bridge build: {}.", bridge_build())}</p>
               <label class="toggle-row"><span>"Reference playhead overlay + trace"<small>"Blue wall-clock comparison line. It adds a moving overlay of its own, so enable Performance counters alone when you want undisturbed measurements. Export the full trace from a tethered console with rudiment.exportPlayheadDebugCsv()."</small></span><input type="checkbox" aria-label="Reference playhead overlay" prop:checked=move || diagnostic_reference_overlay.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_reference_overlay.set(value);set_diagnostic("referenceOverlay",value);}/></label>
               <label class="toggle-row"><span>"Visual hit feedback"<small>"Notehead colours, accuracy halos and unmatched-strike markers. Scoring itself is unaffected."</small></span><input type="checkbox" aria-label="Visual hit feedback" prop:checked=move || diagnostic_visual_feedback.get() on:change=move |event|{let value=event_target_checked(&event);diagnostic_visual_feedback.set(value);set_diagnostic("visualFeedback",value);}/></label>
@@ -7576,7 +7570,7 @@ mod tests {
                 (Instrument::Kick, 36, 0.0, -24.0),
                 (Instrument::ClosedHat, 42, 1.0, 1.0),
             ] {
-                let note_beat = beat as f64 * 2.0 + offset;
+                let note_beat = f64::from(beat) * 2.0 + offset;
                 trend.observe_update(
                     &[ScoringFeedback {
                         result: HitResult {
@@ -7863,7 +7857,7 @@ mod tests {
     // Native measurement of the actual live matcher, not the browser callback.
     // Deliberately opt-in; use a release build for meaningful timings.
     #[test]
-    #[ignore]
+    #[ignore = "manual live-matcher scoring benchmark"]
     fn scoring_study_live_matcher_benchmark() {
         use std::time::Instant;
         for (count, spacing, gap) in [
@@ -7882,8 +7876,8 @@ mod tests {
             let expected: Vec<_> = (0..count)
                 .map(|i| ExpectedHit {
                     id: format!("n{i}-loop{}", i / 16 + 1),
-                    beat: i as f64 * spacing / 1000.0,
-                    notation_beat: i as f64 * spacing / 1000.0,
+                    beat: count_as_f64(i) * spacing / 1000.0,
+                    notation_beat: count_as_f64(i) * spacing / 1000.0,
                     ..template.clone()
                 })
                 .collect();
@@ -7902,7 +7896,7 @@ mod tests {
                 if gap && i == count / 4 {
                     continue;
                 }
-                let hit = observed_at(i as f64 * spacing + 5.0);
+                let hit = observed_at(count_as_f64(i) * spacing + 5.0);
                 let start = Instant::now();
                 std::hint::black_box(live_judgement_for_hit(
                     &expected,
@@ -7913,8 +7907,9 @@ mod tests {
                 samples.push(start.elapsed().as_secs_f64() * 1000.0);
             }
             samples.sort_by(f64::total_cmp);
-            let p =
-                |fraction: f64| samples[((samples.len() - 1) as f64 * fraction).ceil() as usize];
+            let p = |fraction: f64| {
+                samples[saturating_usize((count_as_f64(samples.len() - 1) * fraction).ceil())]
+            };
             println!(
                 "live count={count} spacing_ms={spacing:.2} gap={gap} p50_ms={:.4} p95_ms={:.4} p99_ms={:.4} max_ms={:.4}",
                 p(0.5),
@@ -7982,7 +7977,7 @@ mod tests {
         assert_eq!(
             changed
                 .iter()
-                .find(|change| change.beat == 4.0)
+                .find(|change| (change.beat - 4.0).abs() < f64::EPSILON)
                 .unwrap()
                 .bpm,
             120.0
@@ -8000,7 +7995,7 @@ mod tests {
         let original = scaled_tempo_map(&exercise, 1, 60.0);
         let origin = 5_000.0;
         let retimed = retime_tempo_map(&original, &exercise, &sequence, 1, 4.0, 120.0);
-        let bpm = retimed.first().map(|change| change.bpm).unwrap_or(120.0);
+        let bpm = retimed.first().map_or(120.0, |change| change.bpm);
         let mut scorer =
             IncrementalScorer::new(&[], 60.0, origin, ScoringConfig::default(), &original);
         scorer.retime(bpm, &retimed);
@@ -8514,7 +8509,7 @@ mod tests {
         fn seam_expected(id: &str, beat: f64) -> ExpectedHit {
             ExpectedHit {
                 id: id.into(),
-                tick: (beat * 480.0).round() as u64,
+                tick: crate::numeric::saturating_u64((beat * 480.0).round()),
                 beat,
                 notation_beat: beat,
                 raw_duration_ticks: Some(120),
@@ -8837,9 +8832,9 @@ mod timing_trend_lifecycle_tests {
             trend.observe_update(
                 &[feedback_at(
                     Judgement::Late,
-                    Some(10.0 + index as f64 * 4.0),
+                    Some(10.0 + f64::from(index) * 4.0),
                     true,
-                    index as f64,
+                    f64::from(index),
                 )],
                 false,
             );
@@ -8850,9 +8845,9 @@ mod timing_trend_lifecycle_tests {
             trend.observe_update(
                 &[feedback_at(
                     Judgement::Late,
-                    Some(10.0 + index as f64 * 4.0),
+                    Some(10.0 + f64::from(index) * 4.0),
                     true,
-                    index as f64,
+                    f64::from(index),
                 )],
                 false,
             );
@@ -8870,7 +8865,12 @@ mod timing_trend_lifecycle_tests {
         let trend = TimingTrendHandle::new();
         for index in 0..12 {
             trend.observe_update(
-                &[feedback_at(Judgement::Late, Some(30.0), true, index as f64)],
+                &[feedback_at(
+                    Judgement::Late,
+                    Some(30.0),
+                    true,
+                    f64::from(index),
+                )],
                 false,
             );
         }
@@ -8885,9 +8885,9 @@ mod timing_trend_lifecycle_tests {
                 trend.observe_update(
                     &[feedback_at(
                         Judgement::Late,
-                        Some(10.0 + index as f64 * 4.0),
+                        Some(10.0 + f64::from(index) * 4.0),
                         true,
-                        index as f64,
+                        f64::from(index),
                     )],
                     false,
                 );

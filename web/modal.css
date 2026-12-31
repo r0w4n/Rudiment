@@ -1,0 +1,158 @@
+/* Shared modal shell (issue 811): required pattern for app modals. The
+   header stays fixed above the single scrolling body; an optional footer is
+   fixed below it. Modal-specific files set width/height and may style the
+   contents of their own actions/footer; shell geometry stays here. */
+.modal-shell {
+  width: min(680px, 100%);
+  max-height: min(760px, 90vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #35443c;
+  border-radius: 18px;
+  background: #151b18;
+  box-shadow: 0 30px 90px #0008;
+}
+.modal-shell-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 104px;
+  padding: 20px 24px 14px;
+  border-bottom: 1px solid #26322d;
+  background: #151b18;
+}
+.modal-shell-heading {
+  min-width: 0;
+  min-height: 69px;
+}
+.modal-shell-heading h2 {
+  margin: 4px 0 0;
+  font: 700 24px Manrope;
+}
+.modal-shell-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.modal-shell-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.modal-shell-actions > button {
+  height: 38px;
+  border: 1px solid #3a4741;
+  border-radius: 10px;
+  background: #1d2420;
+  color: #d4ddd8;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.modal-shell-actions > button:hover,
+.modal-shell-actions > button:focus-visible {
+  border-color: #65b49e;
+  color: #d8eee6;
+}
+.modal-shell-close {
+  width: 38px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+}
+/* Keep the shared close-button chrome used by the legacy modals. */
+.modal-shell-actions > .modal-shell-close {
+  border-color: var(--line);
+}
+.modal-shell-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 24px 24px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.modal-shell-footer {
+  flex: 0 0 auto;
+  padding: 12px 24px 20px;
+  border-top: 1px solid #2a3731;
+  background: #151b18;
+}
+@media (max-width: 600px) {
+  .modal-shell-header {
+    min-height: 0;
+    padding: 18px 18px 12px;
+    flex-wrap: wrap;
+  }
+  /* Keep the heading on its own row and reserve the same title block height
+     at every narrow width, so subtitle/action differences cannot change the
+     shared header geometry. */
+  .modal-shell-heading {
+    flex: 1 1 100%;
+    min-height: 69px;
+  }
+  .modal-shell-body {
+    padding: 12px 18px 18px;
+  }
+  .modal-shell-footer {
+    padding: 10px 18px 16px;
+  }
+}
+@media (max-width: 420px) {
+  .modal-shell-header {
+    padding: 14px 14px 10px;
+  }
+  /* Three header actions (secondary, primary, close) must fit inside the
+     narrow content box without overflowing the right padding. */
+  .modal-shell-actions {
+    gap: 6px;
+  }
+  .modal-shell-body {
+    padding: 10px 14px 14px;
+  }
+  .modal-shell-footer {
+    padding: 8px 14px 12px;
+  }
+}
+/* Leave room for the body at short viewport heights (including 320×180
+   at 400% zoom) while keeping the shared header and footer fixed. */
+@media (max-height: 360px) {
+  .stats-backdrop:has(> .modal-shell) {
+    padding-block: 3dvh;
+  }
+  .modal-shell {
+    max-height: 94dvh;
+  }
+  .modal-shell-header {
+    gap: 4px 12px;
+    min-height: 0;
+    padding-block: 4px;
+  }
+  .modal-shell-heading {
+    /* Reserve the same three lines even when there is no subtitle. */
+    min-height: 50px;
+  }
+  .modal-shell-heading .eyebrow {
+    display: block;
+    line-height: 12px;
+  }
+  .modal-shell-heading h2 {
+    margin: 0;
+    font-size: 20px;
+    line-height: 24px;
+  }
+  .modal-shell-heading p {
+    margin: 0;
+    line-height: 14px;
+  }
+  .modal-shell-body,
+  .modal-shell-footer {
+    padding-block: 4px;
+  }
+}

@@ -8,14 +8,13 @@
 use std::rc::Rc;
 
 use leptos::prelude::*;
-use lucide_leptos::{Route, Star, X};
+use lucide_leptos::{Route, Star};
 use wasm_bindgen::{JsCast, prelude::Closure};
 
+use crate::modal_shell::ModalShell;
+use crate::numeric::{saturating_i32, saturating_u64, stage_index_u8};
 use crate::stage_programme::{self, OutcomeEvidenceStatus, RecommendationStatus, StageMapStep};
-use crate::{
-    AdaptiveSplash, Exercise, SessionRecord, learning_paths, load_bundled_from_library,
-    trap_dialog_tab,
-};
+use crate::{AdaptiveSplash, Exercise, SessionRecord, learning_paths, load_bundled_from_library};
 use rudiment_core::metadata::SkillTag;
 
 pub(super) fn restore_learning_paths_focus() {
@@ -68,8 +67,7 @@ pub(super) fn load_bundled_path_step(
     learning_stage_index.set(stage_index);
     let url = format!("public/exercises/rudiments/{exercise_id}.mid");
     let title = learning_paths::catalogue_entry(exercise_id)
-        .map(|entry| entry.title.clone())
-        .unwrap_or_else(|| exercise_id.to_string());
+        .map_or_else(|| exercise_id.to_string(), |entry| entry.title.clone());
     let display_name = format!("{title}.mid");
     load_bundled_from_library(&url, &display_name, exercise_id);
 }
@@ -89,7 +87,7 @@ fn scroll_modal_element_into_view(element_id: &str) {
             return;
         };
         let Some(modal) = document
-            .get_element_by_id("learning-paths-dialog")
+            .get_element_by_id("learning-paths-body")
             .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
         else {
             return;
@@ -102,8 +100,8 @@ fn scroll_modal_element_into_view(element_id: &str) {
         };
         let modal_rect = modal.get_bounding_client_rect();
         let element_rect = element.get_bounding_client_rect();
-        let scroll_top = modal.scroll_top() as f64;
-        let viewport_height = modal.client_height() as f64;
+        let scroll_top = f64::from(modal.scroll_top());
+        let viewport_height = f64::from(modal.client_height());
         let top = element_rect.top() - modal_rect.top() + scroll_top;
         let bottom = top + element_rect.height();
         // A section taller than the modal (a whole stage) can never fit
@@ -112,9 +110,9 @@ fn scroll_modal_element_into_view(element_id: &str) {
         // sections instead (issue 761); small elements keep nearest-style
         // alignment.
         if element_rect.height() > viewport_height || top < scroll_top {
-            modal.set_scroll_top((top - 8.0).max(0.0).round() as i32);
+            modal.set_scroll_top(saturating_i32((top - 8.0).max(0.0).round()));
         } else if bottom > scroll_top + viewport_height {
-            modal.set_scroll_top((bottom - viewport_height).round() as i32);
+            modal.set_scroll_top(saturating_i32((bottom - viewport_height).round()));
         }
     });
     if let Some(window) = web_sys::window() {
@@ -143,7 +141,7 @@ fn scroll_stage_map_stage_into_view(stage: u8) {
             return;
         };
         let Some(modal) = document
-            .get_element_by_id("learning-paths-dialog")
+            .get_element_by_id("learning-paths-body")
             .and_then(|element| element.dyn_into::<web_sys::Element>().ok())
         else {
             return;
@@ -165,8 +163,8 @@ fn scroll_stage_map_stage_into_view(stage: u8) {
             return;
         };
         let modal_rect = modal.get_bounding_client_rect();
-        let scroll_top = modal.scroll_top() as f64;
-        let client_height = modal.client_height() as f64;
+        let scroll_top = f64::from(modal.scroll_top());
+        let client_height = f64::from(modal.client_height());
         let to_content_top = |rect: &web_sys::DomRect| rect.top() - modal_rect.top() + scroll_top;
         let recommendation_rect = recommendation.get_bounding_client_rect();
         let recommendation_top = to_content_top(&recommendation_rect);
@@ -186,14 +184,21 @@ fn scroll_stage_map_stage_into_view(stage: u8) {
         // Aligning the recommendation to the top of the viewport keeps the
         // stage's header and first steps visible below it: scroll there so
         // "what to play next" and "where you are" stay on screen together.
-        let recommendation_scroll = (recommendation_top - 8.0).max(0.0).round() as i32;
-        if first_step_bottom <= recommendation_scroll as f64 + client_height {
+        let recommendation_scroll = saturating_i32((recommendation_top - 8.0).max(0.0).round());
+        if first_step_bottom <= f64::from(recommendation_scroll) + client_height {
             modal.set_scroll_top(recommendation_scroll);
             return;
         }
-        // The section is too tall to share the viewport with the
-        // recommendation: use the shared element scroll, which top-aligns
-        // taller-than-viewport sections.
+        // Fit the first step without scrolling past the stage header, keeping
+        // the recommendation's next action and the stage header visible.
+        let first_step_scroll =
+            saturating_i32((first_step_bottom - client_height).max(0.0).round());
+        let stage_header_limit = saturating_i32((stage_top - 8.0).max(0.0).round());
+        if first_step_scroll <= stage_header_limit {
+            modal.set_scroll_top(first_step_scroll);
+            return;
+        }
+        // The section is too tall to share the viewport: top-align it.
         scroll_modal_element_into_view(&element_id);
     });
     if let Some(window) = web_sys::window() {
@@ -222,7 +227,7 @@ pub(super) fn install_roadmap_effects(
             if path_id == learning_paths::STAGE_JOURNEY_ID {
                 let target = focused_stage.get_untracked().or_else(|| {
                     learning_paths::next_recommended_step(&path_id, &history.get_untracked())
-                        .map(|step| step.stage_index as u8)
+                        .map(|step| stage_index_u8(step.stage_index))
                 });
                 if let Some(stage) = target {
                     scroll_stage_map_stage_into_view(stage);
@@ -256,7 +261,7 @@ pub(super) fn pathway_trigger(
     learning_paths_detail: RwSignal<bool>,
 ) -> impl IntoView {
     view! {
-      <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning Paths".to_string()) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map(|definition|format!("Learning paths · following {}",definition.title)).unwrap_or_else(||"Learning paths".to_string()) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() aria-pressed=move || active_pathway.get().is_some().to_string() on:click=move |_|{
+      <button id="learning-paths-trigger" class=move || if active_pathway.get().is_some(){"stats-trigger pathway-active"}else{"stats-trigger"} type="button" aria-label=move || active_pathway.get().as_deref().and_then(learning_paths::path).map_or_else(||"Learning Paths".to_string(), |definition|format!("Learning paths · following {}",definition.title)) title=move || active_pathway.get().as_deref().and_then(learning_paths::path).map_or_else(||"Learning paths".to_string(), |definition|format!("Learning paths · following {}",definition.title)) aria-haspopup="dialog" aria-expanded=move || learning_paths_open.get().to_string() aria-pressed=move || active_pathway.get().is_some().to_string() on:click=move |_|{
         // Issue 180: while a pathway is active, the highlighted trigger
         // reopens that pathway's roadmap directly; without one it opens the
         // overview as before.
@@ -322,6 +327,9 @@ pub(super) struct PathwayResultInputs {
 /// performance. It never replaces the result cards and never forces a new
 /// exercise; historical results opened from the statistics dialog keep their
 /// own view.
+// Renders the full conditional result fragment in one place so the countdown,
+// advance controls and path context stay aligned.
+#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
     let PathwayResultInputs {
         displayed_result,
@@ -375,15 +383,16 @@ pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
                     steps
                         .iter()
                         .find(|step| step.exercise_id == session.exercise_id.as_str())
-                        .map(|step| step.stage_index as u8)
+                        .map(|step| stage_index_u8(step.stage_index))
                 })
             })
         } else {
             None
         };
         let make_return = move || {
-            journey_stage
-                .map(|stage| {
+            journey_stage.map_or_else(
+                || ().into_any(),
+                |stage| {
                     let cancel_for_return = cancel.get_value();
                     let return_path = path_id.clone();
                     view! {
@@ -399,8 +408,8 @@ pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
                       }>{format!("Back to stage map \u{b7} Stage {stage}")}</button>
                     }
                     .into_any()
-                })
-                .unwrap_or_else(|| ().into_any())
+                },
+            )
         };
         // Issue 181: the progression action - and the visible
         // automatic-advancement countdown beside it - belongs to a
@@ -410,9 +419,10 @@ pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
         if session.stars() == 3
             && let Some(next_step) = next
         {
-            let next_title = learning_paths::catalogue_entry(next_step.exercise_id)
-                .map(|entry| entry.title.clone())
-                .unwrap_or_else(|| next_step.exercise_id.to_string());
+            let next_title = learning_paths::catalogue_entry(next_step.exercise_id).map_or_else(
+                || next_step.exercise_id.to_string(),
+                |entry| entry.title.clone(),
+            );
             let fire = fire.get_value();
             let cancel = cancel.get_value();
             view! {
@@ -432,7 +442,7 @@ pub(super) fn pathway_result(inputs: PathwayResultInputs) -> impl IntoView {
                 <button class="learning-path-next" on:click=move |_|fire()>{format!("Next exercise \u{b7} {next_title}")}</button>
                 <div class="learning-path-advance">
                   {move || path_advance_remaining.get().map(|remaining|view!{
-                    <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",remaining.ceil() as u64)}</span>
+                    <span class="learning-path-advance-countdown" role="timer">{format!("Advancing automatically in {} s",saturating_u64(remaining.ceil()))}</span>
                   })}
                   {move || {let pause=pause.get_value();let resume=resume.get_value();if path_advance_paused.get(){view!{
                     <button class="learning-path-advance-control" aria-label="Resume automatic advancement" on:click=move |_|resume()>"Resume"</button>
@@ -530,27 +540,24 @@ fn outcome_status_slug(status: OutcomeEvidenceStatus) -> &'static str {
 /// the other pathways' sections — header, progress, steps — with outcome,
 /// skill, equipment and advisory detail behind explicit `<details>`
 /// disclosures instead of everything rendered up front.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn stage_map_detail(
     definition: &'static learning_paths::LearningPathDefinition,
-    history_value: Vec<SessionRecord>,
-    current_exercise_id: String,
-    active: bool,
+    history_value: &[SessionRecord],
+    current_exercise_id: &str,
     focused_stage: Option<u8>,
     learning_paths_open: RwSignal<bool>,
     learning_paths_detail: RwSignal<bool>,
     pending_path_load: RwSignal<Option<String>>,
     active_pathway: RwSignal<Option<String>>,
-    learning_path_origin: RwSignal<Option<String>>,
     learning_stage_index: RwSignal<Option<u8>>,
-    touch_pathway: StoredValue<Rc<dyn Fn()>, LocalStorage>,
 ) -> impl IntoView {
     let view = stage_programme::stage_map_view(
         stage_programme::stage_programme(),
-        &history_value,
+        history_value,
         &learning_paths::ALL_EQUIPMENT,
     );
-    let progress_text = learning_paths::path_progress(definition.id, &history_value)
+    let progress_text = learning_paths::path_progress(definition.id, history_value)
         .map(|progress| {
             format!(
                 "{} of {} completed \u{b7} {:.0}% complete",
@@ -558,8 +565,7 @@ fn stage_map_detail(
             )
         })
         .unwrap_or_default();
-    let complete = learning_paths::path_complete(definition.id, &history_value);
-    let exit_title = definition.title;
+    let complete = learning_paths::path_complete(definition.id, history_value);
     let recommendation = &view.recommendation;
     let rec_status_label = recommendation_status_label(recommendation.status);
     let rec_status_slug = recommendation_status_slug(recommendation.status);
@@ -585,8 +591,7 @@ fn stage_map_detail(
                     }
                     let attempted = outcome.attempted_ids.contains(id);
                     let title = learning_paths::catalogue_entry(id)
-                        .map(|entry| entry.title.clone())
-                        .unwrap_or_else(|| id.clone());
+                        .map_or_else(|| id.clone(), |entry| entry.title.clone());
                     items.push(format!(
                         "Stage {} outcome {}: {} ({}).",
                         stage.stage,
@@ -606,14 +611,11 @@ fn stage_map_detail(
 
     let recommended_view = recommendation
         .recommendation
-        .clone()
-        .map(|rec_step| {
-            let title = learning_paths::catalogue_entry(rec_step.step.exercise_id)
-                .map(|entry| entry.title.clone())
-                .unwrap_or_else(|| rec_step.step.exercise_id.to_string());
+        .clone().map_or_else(|| ().into_any(), |rec_step| {
+            let title = learning_paths::catalogue_entry(rec_step.step.exercise_id).map_or_else(|| rec_step.step.exercise_id.to_string(), |entry| entry.title.clone());
             let load_path = rec_step.step.path_id;
             let load_exercise = rec_step.step.exercise_id;
-            let stage_index = Some(rec_step.step.stage_index as u8);
+            let stage_index = Some(stage_index_u8(rec_step.step.stage_index));
             let outcome = rec_step
                 .outcome_key
                 .clone()
@@ -627,19 +629,15 @@ fn stage_map_detail(
               </div>
             }
             .into_any()
-        })
-        .unwrap_or_else(|| ().into_any());
+        });
 
     let override_view = recommendation
         .override_launch
-        .clone()
-        .map(|launch| {
-            let title = learning_paths::catalogue_entry(launch.step.exercise_id)
-                .map(|entry| entry.title.clone())
-                .unwrap_or_else(|| launch.step.exercise_id.to_string());
+        .clone().map_or_else(|| ().into_any(), |launch| {
+            let title = learning_paths::catalogue_entry(launch.step.exercise_id).map_or_else(|| launch.step.exercise_id.to_string(), |entry| entry.title.clone());
             let load_path = launch.step.path_id;
             let load_exercise = launch.step.exercise_id;
-            let stage_index = Some(launch.step.stage_index as u8);
+            let stage_index = Some(stage_index_u8(launch.step.stage_index));
             let advisory = if launch.advisory_reasons.is_empty() {
                 "Start anyway if you want to try this step early; no completion is recorded until you play.".to_string()
             } else {
@@ -652,8 +650,7 @@ fn stage_map_detail(
               </div>
             }
             .into_any()
-        })
-        .unwrap_or_else(|| ().into_any());
+        });
 
     let stages_view = view
         .stages
@@ -681,7 +678,7 @@ fn stage_map_detail(
             let is_current = stage
                 .steps
                 .iter()
-                .any(|step| step.step.exercise_id == current_exercise_id.as_str());
+                .any(|step| step.step.exercise_id == current_exercise_id);
             let stage_class = format!(
                 "stage-map-stage{}{}",
                 if focused { " focused" } else { "" },
@@ -705,9 +702,7 @@ fn stage_map_detail(
                         .filter(|id| !outcome.completed_ids.contains(id))
                         .map(|id| {
                             let attempted = outcome.attempted_ids.contains(id);
-                            let title = learning_paths::catalogue_entry(id)
-                                .map(|entry| entry.title.clone())
-                                .unwrap_or_else(|| id.clone());
+                            let title = learning_paths::catalogue_entry(id).map_or_else(|| id.clone(), |entry| entry.title.clone());
                             format!(
                                 "{} ({})",
                                 title,
@@ -788,7 +783,7 @@ fn stage_map_detail(
                     } else {
                         "not-started"
                     };
-                    let step_class = format!("stage-map-step {}", status_slug);
+                    let step_class = format!("stage-map-step {status_slug}");
                     let role = step.role_label;
                     let override_label = if step.override_required {
                         "Advisory override available"
@@ -835,7 +830,7 @@ fn stage_map_detail(
                     };
                     let load_path = step.step.path_id;
                     let load_exercise = step.step.exercise_id;
-                    let stage_index = Some(step.step.stage_index as u8);
+                    let stage_index = Some(stage_index_u8(step.step.stage_index));
                     let aria_label = if step.override_required {
                         format!("Start anyway \u{b7} {title} \u{b7} advisory override")
                     } else {
@@ -849,7 +844,7 @@ fn stage_map_detail(
                             <strong>{title.clone()}</strong>
                             <span class=format!("stage-map-status {}", status_slug)>{status_label}</span>
                           </div>
-                          <small>{format!("{} \u{b7} {override_label}", role)}</small>
+                          <small>{format!("{role} \u{b7} {override_label}")}</small>
                           // Issue 761: the step card stays scannable (title,
                           // status, role, launch); the supporting detail is
                           // an explicit on-demand disclosure.
@@ -873,7 +868,7 @@ fn stage_map_detail(
             view! {
               <section id=format!("stage-map-stage-{stage_number}") class=stage_class aria-labelledby=format!("stage-map-stage-title-{stage_number}") aria-current=if focused { "true" } else { "false" }>
                 <header class="stage-map-stage-head">
-                  <h4 id=format!("stage-map-stage-title-{stage_number}")>{format!("Stage {} \u{b7} {}", stage_number, stage_title)}</h4>
+                  <h4 id=format!("stage-map-stage-title-{stage_number}")>{format!("Stage {stage_number} \u{b7} {stage_title}")}</h4>
                   <span class=format!("stage-map-status {}", stage_slug)>{stage_status}</span>
                 </header>
                 <p class="stage-map-stage-progress">{primary_progress}</p>
@@ -912,18 +907,6 @@ fn stage_map_detail(
 
     view! {
       <div class="learning-path-detail stage-map-detail">
-        <div class="learning-path-detail-head">
-          <button class="learning-path-back" type="button" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
-          {if active {
-            view! { <button class="learning-path-exit" type="button" aria-label=format!("Exit Pathway \u{b7} {exit_title}") on:click=move |_|{
-              touch_pathway.get_value()();
-              active_pathway.set(None);
-              learning_path_origin.set(None);
-              learning_paths_detail.set(false);
-              focus_learning_paths_close();
-            }>"Exit Pathway"</button> }.into_any()
-          } else { ().into_any() }}
-        </div>
         <h3>{definition.title}</h3>
         <p class="learning-path-progress" role="status">{progress_text}</p>
         {if complete { view! { <p class="learning-path-complete" role="status">"Every published stage is complete. Later stages stay unavailable until published; replay any step to maintain it."</p> }.into_any() } else { ().into_any() }}
@@ -979,6 +962,11 @@ pub(super) struct PathwayDialogInputs {
 
 /// The whole conditional Learning Paths dialog: overview of every committed
 /// path, or one path's roadmap.
+// Keeps the conditional overview, detail and stage-map branches in one shell
+// so header actions and footer share the same signals. The grouped inputs are
+// Copy signal handles, so passing the struct by value keeps the closures
+// self-contained.
+#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
 pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
     let PathwayDialogInputs {
         learning_paths_open,
@@ -996,19 +984,57 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
     } = inputs;
     move || {
         if learning_paths_open.get() {
+            let shell_class = Signal::derive(move || {
+                if learning_paths_detail.get()
+                    && selected_learning_path.get() == learning_paths::STAGE_JOURNEY_ID
+                {
+                    "learning-paths-modal stage-map-modal".to_string()
+                } else {
+                    "learning-paths-modal".to_string()
+                }
+            });
+            let show_footer = Signal::derive(move || {
+                learning_paths_detail.get()
+                    && selected_learning_path.get() != learning_paths::STAGE_JOURNEY_ID
+            });
+            let secondary_action=view!{ {move || if learning_paths_detail.get(){
+              view!{<button class="learning-path-back" type="button" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>}.into_any()
+            }else{().into_any()}} }.into_any();
+            let primary_action=view!{ {move || {
+              let path_id=selected_learning_path.get();
+              if learning_paths_detail.get() && active_pathway.get().as_deref()==Some(path_id.as_str()){
+                let exit_title=learning_paths::path(&path_id).map(|definition|definition.title).unwrap_or_default();
+                view!{<button class="learning-path-exit" type="button" aria-label=format!("Exit Pathway \u{b7} {exit_title}") on:click=move |_|{
+                  touch_pathway.get_value()();
+                  active_pathway.set(None);
+                  learning_path_origin.set(None);
+                  learning_paths_detail.set(false);
+                  focus_learning_paths_close();
+                }>"Exit Pathway"</button>}.into_any()
+              }else{().into_any()}
+            }} }.into_any();
+            let footer=view!{ {move || {
+              if !show_footer.get(){return ().into_any()}
+              let path_id=selected_learning_path.get();
+              let history_value=history.get();
+              let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
+              let next=learning_paths::next_recommended_step(&path_id,&history_value);
+              if let Some(next_step)=next{
+                let load_path=next_step.path_id;
+                let load_exercise=next_step.exercise_id;
+                let load_stage=stage_index_u8(next_step.stage_index);
+                let title=learning_paths::catalogue_entry(next_step.exercise_id).map_or_else(||next_step.exercise_id.to_string(), |entry|entry.title.clone());
+                view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,Some(load_stage),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index)>{format!("Practise {title}")}</button>}.into_any()
+              }else if let Some(first)=steps.first(){
+                let load_path=first.path_id;
+                let load_exercise=first.exercise_id;
+                let load_stage=stage_index_u8(first.stage_index);
+                view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,Some(load_stage),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index)>"Replay from the start"</button>}.into_any()
+              }else{().into_any()}
+            }} }.into_any();
             view!{
               <div class="stats-backdrop" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}>
-                <section id="learning-paths-dialog" class=move || if learning_paths_detail.get() && selected_learning_path.get()==learning_paths::STAGE_JOURNEY_ID{"stats-modal learning-paths-modal stage-map-modal"}else{"stats-modal learning-paths-modal"} role="dialog" aria-modal="true" aria-labelledby="learning-paths-title" on:click=|event|event.stop_propagation() on:keydown=move |event:web_sys::KeyboardEvent|{
-                  match event.key().as_str(){
-                    "Escape"=>{event.prevent_default();learning_paths_open.set(false);restore_learning_paths_focus();},
-                    "Tab"=>trap_dialog_tab(&event,"#learning-paths-dialog"),
-                    _=>{},
-                  }
-                }>
-                  <div class="stats-modal-header">
-                    <div><span class="eyebrow">"LEARNING PATHS"</span><h2 id="learning-paths-title">"Learning paths"</h2></div>
-                    <button id="learning-paths-close" autofocus=true aria-label="Close learning paths" on:click=move |_|{learning_paths_open.set(false);restore_learning_paths_focus();}><X size=20/></button>
-                  </div>
+                <ModalShell id="learning-paths-dialog" shell_class=shell_class labelled_by="learning-paths-title" eyebrow="LEARNING PATHS" title="Learning paths" secondary_action=secondary_action primary_action=primary_action close_id="learning-paths-close" close_label="Close learning paths" close_signal=learning_paths_open restore_focus=restore_learning_paths_focus body_id="learning-paths-body" show_footer=show_footer footer=footer>
                   {move || if learning_paths_detail.get(){
                     let path_id=selected_learning_path.get();
                     let Some(definition)=learning_paths::path(&path_id) else {return ().into_any()};
@@ -1017,8 +1043,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     // marked in the roadmap when it belongs to this pathway.
                     let current_exercise_id=exercise.get().id;
                     if path_id==learning_paths::STAGE_JOURNEY_ID{
-                      let active=active_pathway.get().as_deref()==Some(path_id.as_str());
-                      return stage_map_detail(definition,history_value,current_exercise_id.to_string(),active,focused_stage.get(),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_path_origin,learning_stage_index,touch_pathway).into_any();
+                      return stage_map_detail(definition,&history_value,&current_exercise_id,focused_stage.get(),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index).into_any();
                     }
                     let steps=learning_paths::path_steps(&path_id).unwrap_or_default();
                     let next=learning_paths::next_recommended_step(&path_id,&history_value);
@@ -1026,28 +1051,6 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                     let progress=learning_paths::path_progress(&path_id,&history_value);
                     view!{
                       <div class="learning-path-detail">
-                        <div class="learning-path-detail-head">
-                          <button class="learning-path-back" aria-label="Back to all paths" on:click=move |_|learning_paths_detail.set(false)>"\u{2190} All paths"</button>
-                          {if active_pathway.get().as_deref()==Some(path_id.as_str()){
-                            // Issue 180: the unambiguous exit action. It clears the
-                            // active pathway context (highlight, direct roadmap
-                            // reopen and result-dialog context) and returns to
-                            // standalone practice; saved pathway progress in the
-                            // performance history is never touched.
-                            // Issue 561: exiting keeps the Learning Paths modal
-                            // open and returns to its overview so another path
-                            // can be browsed or chosen immediately. Focus stays
-                            // inside the still-open dialog.
-                            let exit_title=definition.title;
-                            view!{<button class="learning-path-exit" aria-label=format!("Exit Pathway · {exit_title}") on:click=move |_|{
-                              touch_pathway.get_value()();
-                              active_pathway.set(None);
-                              learning_path_origin.set(None);
-                              learning_paths_detail.set(false);
-                              focus_learning_paths_close();
-                            }>"Exit Pathway"</button>}.into_any()
-                          }else{().into_any()}}
-                        </div>
                         <h3>{definition.title}</h3>
                         <p class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</p>
                         {if complete{view!{<p class="learning-path-complete" role="status">"Every step in this path has earned three gold stars. Replay any step to improve, or start again from the top."</p>}.into_any()}else{().into_any()}}
@@ -1063,11 +1066,11 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                   let recommended=next.as_ref().is_some_and(|next|next.position==step.position);
                                   let is_current=step.exercise_id==current_exercise_id;
                                   let step_id=format!("learning-path-step-{}",step.position);
-                                  let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,_=>0};
+                                  let stars=match status{learning_paths::StepStatus::Attempted{best_stars}=>best_stars,learning_paths::StepStatus::Completed=>3,learning_paths::StepStatus::Unattempted=>0};
                                   let class=match status{
                                     learning_paths::StepStatus::Completed=>"learning-path-step completed",
                                     learning_paths::StepStatus::Attempted{..}=>"learning-path-step in-progress",
-                                    _=>"learning-path-step",
+                                    learning_paths::StepStatus::Unattempted=>"learning-path-step",
                                   };
                                   let class=if recommended{format!("{class} recommended")}else{class.to_string()};
                                   let class=if is_current{format!("{class} current")}else{class};
@@ -1077,7 +1080,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                   }else{match status{
                                     learning_paths::StepStatus::Completed=>"Completed",
                                     learning_paths::StepStatus::Attempted{..}=>"In progress",
-                                    _=>"Not attempted",
+                                    learning_paths::StepStatus::Unattempted=>"Not attempted",
                                   }};
                                   let meta=match step.pas_number{Some(number)=>format!("\u{b7} PAS {number}"),None=>String::new()};
                                   let label=if revisit{
@@ -1085,13 +1088,13 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                                   }else{match status{
                                     learning_paths::StepStatus::Completed=>format!("{}: completed, best result 3 of 3 gold stars",entry.title),
                                     learning_paths::StepStatus::Attempted{best_stars}=>format!("{}: in progress, best result {best_stars} of 3 gold stars",entry.title),
-                                    _=>format!("{}: not attempted",entry.title),
+                                    learning_paths::StepStatus::Unattempted=>format!("{}: not attempted",entry.title),
                                   }};
                                   let label=if recommended{format!("{label}, up next")}else{label};
                                   let label=if is_current{format!("{label}, currently loaded in the workspace")}else{label};
                                   let load_exercise=step.exercise_id;
                                   let load_path=step.path_id;
-                                  let load_stage=step.stage_index as u8;
+                                  let load_stage=stage_index_u8(step.stage_index);
                                   Some(view!{
                                     <button id=step_id class=class type="button" aria-current=if recommended{"true"}else{"false"} aria-label=label.clone() title=label.clone() on:click=move |_|load_bundled_path_step(load_path,load_exercise,Some(load_stage),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index)>
                                       <span class="learning-path-step-head"><strong>{entry.title.clone()}</strong>
@@ -1109,20 +1112,6 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                             }
                           }).collect_view()}
                         </div>
-                        <footer class="learning-path-footer">
-                          {if let Some(next_step)=next{
-                            let load_path=next_step.path_id;
-                            let load_exercise=next_step.exercise_id;
-                            let load_stage=next_step.stage_index as u8;
-                            let title=learning_paths::catalogue_entry(next_step.exercise_id).map(|entry|entry.title.clone()).unwrap_or_else(||next_step.exercise_id.to_string());
-                            view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,Some(load_stage),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index)>{format!("Practise {title}")}</button>}.into_any()
-                          }else if let Some(first)=steps.first(){
-                            let load_path=first.path_id;
-                            let load_exercise=first.exercise_id;
-                            let load_stage=first.stage_index as u8;
-                            view!{<button class="primary learning-path-continue" on:click=move |_|load_bundled_path_step(load_path,load_exercise,Some(load_stage),learning_paths_open,learning_paths_detail,pending_path_load,active_pathway,learning_stage_index)>"Replay from the start"</button>}.into_any()
-                          }else{().into_any()}}
-                        </footer>
                       </div>
                     }.into_any()
                   }else{
@@ -1138,7 +1127,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                               <p>{definition.description}</p>
                               <div class="learning-path-card-meta">
                                 {move || {let progress=learning_paths::path_progress(path_id,&history.get());view!{<span class="learning-path-progress" role="status">{progress.map(|progress|format!("{} of {} completed \u{b7} {:.0}% complete",progress.completed_steps,progress.total_steps,progress.percent)).unwrap_or_default()}</span>}.into_any()}}
-                                {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map(|progress|progress.percent).unwrap_or(0.0);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{:.0}%",percent)></i></span>}.into_any()}}
+                                {move || {let percent=learning_paths::path_progress(path_id,&history.get()).map_or(0.0, |progress|progress.percent);view!{<span class="learning-path-bar" aria-hidden="true"><i style=move || format!("width:{percent:.0}%")></i></span>}.into_any()}}
                               </div>
                               <button class="learning-path-continue" aria-label=format!("Continue {}",definition.title) on:click=move |_|{touch_pathway.get_value()();selected_learning_path.set(path_id.to_string());selected_learning_path_saved.set(true);active_pathway.set(Some(path_id.to_string()));focused_stage.set(None);learning_paths_detail.set(true);}>"Continue"</button>
                             </article>
@@ -1147,7 +1136,7 @@ pub(super) fn pathway_dialog(inputs: PathwayDialogInputs) -> impl IntoView {
                       </div>
                     }.into_any()
                   }}
-                </section>
+                </ModalShell>
               </div>
             }.into_any()
         } else {

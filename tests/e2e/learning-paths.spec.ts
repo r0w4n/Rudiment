@@ -154,11 +154,11 @@ async function openFoundationsRoadmap(page: import('@playwright/test').Page) {
 }
 
 async function scrollState(page: import('@playwright/test').Page) {
-  // Issue 761: the modal is the single scroll region, so the recommended
-  // step must be inside the modal's own viewport and the page behind it must
-  // never move.
+  // Issue 811: the shared shell body is the single scroll region, so the
+  // recommended step must be inside the body's visible viewport (below the
+  // fixed header) and the page behind it must never move.
   return page.evaluate(() => {
-    const modal = document.getElementById('learning-paths-dialog');
+    const modal = document.getElementById('learning-paths-body');
     const list = document.getElementById('learning-path-step-list');
     if (!modal || !list) return null;
     const step = list.querySelector<HTMLElement>('.learning-path-step.recommended');

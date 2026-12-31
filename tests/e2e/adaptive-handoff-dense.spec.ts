@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 
 // Issue 158 (PR #170 revision): a real-app end-to-end proof that a complete
 // on-time sixteenth-note bar survives the seamless adaptive handoff.
@@ -125,10 +125,10 @@ async function configureCountIn(page: Page, bars: '0' | '1') {
 
 const disableCountIn = (page: Page) => configureCountIn(page, '0');
 
-// Import a generated SMF through the MIDI library; the import selects itself.
+// Import a generated SMF through the Exercise library; the import selects itself.
 async function importMidi(page: Page, name: string, buffer: Buffer) {
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
   await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
@@ -315,7 +315,12 @@ async function playDenseAttempts(page: Page, attempts: number): Promise<number[]
       new Promise<number[][]>((resolve) => {
         const runtime = window as unknown as {
           __denseInput: { dispatch: (data: number[], timestamp?: number) => void };
-          rudiment: { audioDiagnostics(): { metronomeClickSchedule: { beat: number; performanceTime: number }[]; transportBpm: number } };
+          rudiment: {
+            audioDiagnostics(): {
+              metronomeClickSchedule: { beat: number; performanceTime: number }[];
+              transportBpm: number;
+            };
+          };
         };
         const waitForTime = (target: number) =>
           new Promise<void>((resolveWait) => {
@@ -331,9 +336,7 @@ async function playDenseAttempts(page: Page, attempts: number): Promise<number[]
             const downbeat = await new Promise<number>((resolveBeat) => {
               const check = () => {
                 const clicks = runtime.rudiment.audioDiagnostics().metronomeClickSchedule;
-                const next = clicks.find(
-                  (click) => click.beat === 0 && click.performanceTime > performance.now() + 20,
-                );
+                const next = clicks.find((click) => click.beat === 0 && click.performanceTime > performance.now() + 20);
                 if (next) resolveBeat(next.performanceTime);
                 else requestAnimationFrame(check);
               };
@@ -385,8 +388,6 @@ async function installBeatRecorder(page: Page) {
     }, 40);
   });
 }
-
-
 
 // Keeps playing complete dense attempts until the learning policy announces a
 // tempo advance, then reports when the announcement landed relative to the
@@ -562,8 +563,24 @@ test('the scoring-tail deadline rejects a late announcement the successor bounda
   // attempt at 60 BPM. An announcement at 7100 ms is 3100 ms after the
   // earning end - late - but the old "lastDownbeat + 4000" boundary (the
   // following attempt's end) made it -900 ms and passed.
-  const earning: AttemptRecord = { attempt: 1, downbeat: 0, bpm: 60, settledBpm: 60, barMs: 4_000, notes: NOTES_PER_BAR, end: 4_000 };
-  const following: AttemptRecord = { attempt: 2, downbeat: 4_000, bpm: 60, settledBpm: 60, barMs: 4_000, notes: NOTES_PER_BAR, end: 8_000 };
+  const earning: AttemptRecord = {
+    attempt: 1,
+    downbeat: 0,
+    bpm: 60,
+    settledBpm: 60,
+    barMs: 4_000,
+    notes: NOTES_PER_BAR,
+    end: 4_000,
+  };
+  const following: AttemptRecord = {
+    attempt: 2,
+    downbeat: 4_000,
+    bpm: 60,
+    settledBpm: 60,
+    barMs: 4_000,
+    notes: NOTES_PER_BAR,
+    end: 8_000,
+  };
   const log = [earning, following];
   expect(7_100 - following.end).toBe(-900);
   expect(7_100 - (attributeEarningAttempt(log, 7_100)?.end ?? Number.NaN)).toBe(3_100);
@@ -589,12 +606,17 @@ function describeOffenders(outcome: HandoffOutcome): string {
     const nearby = dispatches
       .filter((dispatch) => dispatch.at > offender.at - 1_500 && dispatch.at < offender.at + 250)
       .slice(-4)
-      .map((dispatch) => `#${dispatch.attempt}/${dispatch.index}@onset ${dispatch.onset.toFixed(0)} sent ${dispatch.at.toFixed(0)}`);
+      .map(
+        (dispatch) =>
+          `#${dispatch.attempt}/${dispatch.index}@onset ${dispatch.onset.toFixed(0)} sent ${dispatch.at.toFixed(0)}`,
+      );
     return [
       `${offender.judgement} on bar ${offender.bar} beat ${offender.beat} (${offender.label}) seen at ${offender.at.toFixed(0)}`,
       `  run: ${offender.run ? `bpm ${offender.run.bpm}, transport beat ${offender.run.beat}, active ${offender.run.active}, origin ${offender.run.originMs?.toFixed(0) ?? 'n/a'}, correction ${offender.run.correctionMs.toFixed(0)} ms${offender.run.provisional ? ' (provisional)' : ''}` : 'unavailable'}`,
       `  status: ${offender.status}`,
-      nearby.length ? `  nearby dispatches: ${nearby.join(' | ')}` : '  nearby dispatches: none (no strike was dispatched near this judgement)',
+      nearby.length
+        ? `  nearby dispatches: ${nearby.join(' | ')}`
+        : '  nearby dispatches: none (no strike was dispatched near this judgement)',
     ].join('\n');
   });
   return [
@@ -673,10 +695,15 @@ test('a configured count-in successor follows the drained handoff decision', asy
   const outcome = await outcomePromise;
   expectFinishWithinScoringTail(outcome);
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
-  const sawCountInLead = await page.evaluate(({ end, next }) => {
-    const log = (window as unknown as { __beatLog?: BeatSample[] }).__beatLog ?? [];
-    return log.some(entry => entry.active && entry.beat !== null && entry.beat < -0.5 && entry.t > end && entry.t < next);
-  }, { end: outcome.attemptsLog[0].end, next: outcome.attemptsLog[1].downbeat });
+  const sawCountInLead = await page.evaluate(
+    ({ end, next }) => {
+      const log = (window as unknown as { __beatLog?: BeatSample[] }).__beatLog ?? [];
+      return log.some(
+        (entry) => entry.active && entry.beat !== null && entry.beat < -0.5 && entry.t > end && entry.t < next,
+      );
+    },
+    { end: outcome.attemptsLog[0].end, next: outcome.attemptsLog[1].downbeat },
+  );
   expect(sawCountInLead, 'the decided successor starts with its configured count-in').toBe(true);
   await expect(page.getByRole('button', { name: 'Retry Coach check' })).toBeVisible();
 });
@@ -736,9 +763,7 @@ test('the focused bar repeats seamlessly and keeps a late final hit in its outgo
               return;
             }
             const clicks = runtime.rudiment.audioDiagnostics().metronomeClickSchedule;
-            const next = clicks.find(
-              (click) => click.beat === 0 && click.performanceTime > performance.now() + 20,
-            );
+            const next = clicks.find((click) => click.beat === 0 && click.performanceTime > performance.now() + 20);
             if (next) resolveBeat(next.performanceTime);
             else requestAnimationFrame(check);
           };

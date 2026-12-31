@@ -198,24 +198,34 @@ test('settings drawer remains scrollable and closable at narrow and zoomed sizes
 test('library controls remain reachable in a very short viewport', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 180 });
   await openApp(page);
-  await page.getByRole('button', { name: 'MIDI library' }).click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  await page.getByRole('button', { name: 'Exercise library' }).click();
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
+  const header = library.locator('.modal-shell-header');
+  const body = library.locator('.modal-shell-body');
+  const close = library.getByRole('button', { name: 'Close exercise library' });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  const headerBefore = await header.boundingBox();
+  await expect(body).toHaveCSS('overflow-y', 'auto');
   const card = library.locator('.library-load').first();
   await card.scrollIntoViewIfNeeded();
   await expect(card).toBeInViewport();
-  // Pagination controls are gone; the filter bar and close control remain reachable.
-  await expect(library.locator('.library-page')).toContainText('Roll');
-  await expect(library.getByRole('button', { name: FILTERS_TOGGLE })).toBeAttached();
-  const close = library.getByRole('button', { name: 'Close MIDI library' });
-  await close.scrollIntoViewIfNeeded();
-  await expect(close).toBeInViewport();
+  const filters = library.getByRole('button', { name: FILTERS_TOGGLE });
+  await filters.scrollIntoViewIfNeeded();
+  await expect(filters).toBeInViewport();
+  const lastCard = library.locator('.library-load').last();
+  await lastCard.scrollIntoViewIfNeeded();
+  await expect(lastCard).toBeInViewport();
+  expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect(await library.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(await header.boundingBox()).toEqual(headerBefore);
+  await expect(close).toBeInViewport({ ratio: 1 });
   await close.click();
   await expect(library).toBeHidden();
 });
 
 test('practice workspace and score feedback pass automated WCAG checks', async ({ page }) => {
   await openApp(page);
-  await page.getByRole('button', { name: /MIDI library/ }).click();
+  await page.getByRole('button', { name: /Exercise library/ }).click();
   await page
     .locator('.bundled-entry .library-load')
     .filter({ has: page.locator('strong', { hasText: /^Singles - eighths$/ }) })
@@ -241,7 +251,7 @@ test('library, settings, and statistics dialogs pass axe and manage focus', asyn
   await expect(page.locator('.score-note').first()).toBeVisible();
 
   for (const dialog of [
-    { open: 'MIDI library', name: 'MIDI library' },
+    { open: 'Exercise library', name: 'Exercise library' },
     { open: 'Open settings', name: 'Sound & drums' },
     { open: 'Stats', name: 'Performance history' },
   ]) {
@@ -260,7 +270,7 @@ test('library, settings, and statistics dialogs pass axe and manage focus', asyn
 test('library delete confirmation passes axe and restores focus on cancel', async ({ page }) => {
   await openApp(page);
   const libraryTrigger = page.locator('#midi-library-trigger');
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   const chooserPromise = page.waitForEvent('filechooser');
   await libraryTrigger.click();
   await library.getByRole('button', { name: 'Import MIDI' }).click();

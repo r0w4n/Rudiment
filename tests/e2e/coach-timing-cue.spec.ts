@@ -46,7 +46,7 @@ function longSnareMidi(bars = 16, mixedVoiceEighths = false): Buffer {
 
 async function importLongExercise(page: import('@playwright/test').Page, bars = 16, mixedVoiceEighths = false) {
   await page.locator('#midi-library-trigger').click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await library.getByRole('button', { name: 'Import MIDI' }).click();
   await (
@@ -326,7 +326,7 @@ test('Coach cue and live text clear when another exercise loads', async ({ page 
     timeout: 15_000,
   });
   await page.locator('#midi-library-trigger').click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   await library.locator('.library-card.bundled-entry .library-load').first().click();
   await expect(library).toHaveCount(0);
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');

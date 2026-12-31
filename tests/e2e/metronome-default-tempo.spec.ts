@@ -33,20 +33,30 @@ async function setTempoViaInput(page: Page, bpmInput: import('@playwright/test')
 // via getComputedStyle (it echoes the input width), so values outside the
 // plausible thumb range fall back to the 18px inset the marker CSS assumes;
 // the tolerance absorbs the remaining thumb-metric variance.
-async function expectTickAtRatio(page: Page, slider: import('@playwright/test').Locator, defaultBpm: number, tolerancePx = 6) {
+async function expectTickAtRatio(
+  page: Page,
+  slider: import('@playwright/test').Locator,
+  defaultBpm: number,
+  tolerancePx = 6,
+) {
   const ratio = (defaultBpm - TEMPO_MIN) / (TEMPO_MAX - TEMPO_MIN);
-  const info = await page.evaluate(([sliderSelector]) => {
-    const slider = document.querySelector<HTMLInputElement>(sliderSelector)!;
-    const tick = slider.closest('.tempo-slider-wrap')!.querySelector<HTMLElement>('.tempo-default-tick')!;
-    const parsed = parseFloat(getComputedStyle(slider, '::-webkit-slider-thumb').width);
-    const thumb = parsed && parsed >= 8 && parsed <= 40 ? parsed : 18;
-    const sliderBox = slider.getBoundingClientRect();
-    const tickBox = tick.getBoundingClientRect();
-    return { sliderX: sliderBox.x, sliderWidth: sliderBox.width, thumb, tickX: tickBox.x + tickBox.width / 2 };
-  }, ['#metronome-popover input.tempo-slider']);
+  const info = await page.evaluate(
+    ([sliderSelector]) => {
+      const slider = document.querySelector<HTMLInputElement>(sliderSelector)!;
+      const tick = slider.closest('.tempo-slider-wrap')!.querySelector<HTMLElement>('.tempo-default-tick')!;
+      const parsed = parseFloat(getComputedStyle(slider, '::-webkit-slider-thumb').width);
+      const thumb = parsed && parsed >= 8 && parsed <= 40 ? parsed : 18;
+      const sliderBox = slider.getBoundingClientRect();
+      const tickBox = tick.getBoundingClientRect();
+      return { sliderX: sliderBox.x, sliderWidth: sliderBox.width, thumb, tickX: tickBox.x + tickBox.width / 2 };
+    },
+    ['#metronome-popover input.tempo-slider'],
+  );
   const expected = info.sliderX + info.thumb / 2 + ratio * (info.sliderWidth - info.thumb);
-  expect(Math.abs(info.tickX - expected), `tick centre ${info.tickX} vs expected ${expected} for ${defaultBpm} BPM (${JSON.stringify(info)})`)
-    .toBeLessThanOrEqual(tolerancePx);
+  expect(
+    Math.abs(info.tickX - expected),
+    `tick centre ${info.tickX} vs expected ${expected} for ${defaultBpm} BPM (${JSON.stringify(info)})`,
+  ).toBeLessThanOrEqual(tolerancePx);
 }
 
 // Minimal SMF: 4 bars of 4/4 quarter notes (snare, channel 10) at 120 BPM, so
@@ -63,7 +73,10 @@ function fourBarMidiAt120(): Buffer {
     if (value < 128) return [value];
     const bytes = [value & 0x7f];
     let rest = value >> 7;
-    while (rest > 0) { bytes.unshift((rest & 0x7f) | 0x80); rest >>= 7; }
+    while (rest > 0) {
+      bytes.unshift((rest & 0x7f) | 0x80);
+      rest >>= 7;
+    }
     return bytes;
   };
   const track: number[] = [];
@@ -86,7 +99,7 @@ function fourBarMidiAt120(): Buffer {
 
 async function importMidiAt120(page: Page) {
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   await expect(libraryDialog).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
@@ -150,18 +163,19 @@ test('the default tempo control keeps its button appearance in both states', asy
   await page.goto('/');
   const { slider, bpmInput, defaultReset } = await openMetronomePopover(page);
 
-  const readControl = () => defaultReset.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      tag: element.tagName,
-      borderStyle: style.borderStyle,
-      borderWidth: style.borderWidth,
-      background: style.backgroundColor,
-      decoration: style.textDecorationLine,
-      cursor: style.cursor,
-      height: element.getBoundingClientRect().height,
-    };
-  });
+  const readControl = () =>
+    defaultReset.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return {
+        tag: element.tagName,
+        borderStyle: style.borderStyle,
+        borderWidth: style.borderWidth,
+        background: style.backgroundColor,
+        decoration: style.textDecorationLine,
+        cursor: style.cursor,
+        height: element.getBoundingClientRect().height,
+      };
+    });
 
   // At the default: still a real button, not a plain label, and subdued
   // because there is nothing to reset.
@@ -188,7 +202,10 @@ test('the default tempo control keeps its button appearance in both states', asy
     expect(control.decoration).not.toContain('underline');
     expect(control.cursor).toBe('pointer');
   }
-  expect(Math.abs(awayFromDefault.height - atDefault.height), 'button height must not change with the state').toBeLessThan(0.5);
+  expect(
+    Math.abs(awayFromDefault.height - atDefault.height),
+    'button height must not change with the state',
+  ).toBeLessThan(0.5);
 
   // Keyboard activation restores the default, and activating it again while
   // already at the default is harmless.
@@ -226,8 +243,10 @@ test('switching exercises updates the default marker and label, including import
   // again; the tempo is derived from the exercise, never from the practice
   // tempo or a hard-coded value.
   await page.evaluate(() =>
-    (window as unknown as { rudiment: { loadBundledFromLibrary: (...args: unknown[]) => Promise<void> } })
-      .rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'));
+    (
+      window as unknown as { rudiment: { loadBundledFromLibrary: (...args: unknown[]) => Promise<void> } }
+    ).rudiment.loadBundledFromLibrary('public/exercises/rudiments/pas20_flam.mid', 'Flam'),
+  );
   // Loading an exercise closes the metronome pop-up; reopen it and check the
   // freshly derived default.
   let reopened = await openMetronomePopover(page);

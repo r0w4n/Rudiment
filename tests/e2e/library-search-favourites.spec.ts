@@ -78,8 +78,8 @@ async function seedFavourites(page: import('@playwright/test').Page) {
 }
 
 async function openLibrary(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: /MIDI library/ }).click();
-  const library = page.getByRole('dialog', { name: 'MIDI library' });
+  await page.getByRole('button', { name: /Exercise library/ }).click();
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
   await expect(library).toBeVisible();
   return library;
 }
@@ -383,7 +383,7 @@ test('cancelling an import deletion keeps the favourite, saved bytes and selecti
   await expect(deleteDialog).toHaveCount(0);
 
   // Closing and reopening the library must not resurrect the cancelled dialog.
-  await library.getByRole('button', { name: 'Close MIDI library' }).click();
+  await library.getByRole('button', { name: 'Close exercise library' }).click();
   library = await openLibrary(page);
   await expect(page.getByRole('alertdialog', { name: 'Delete MIDI file?' })).toHaveCount(0);
   // The favourite is unchanged and the saved import's bytes are still stored.

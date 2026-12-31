@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, setCountIn} from './fixtures';
+import { test, expect, setCountIn } from './fixtures';
 
 // Issue 162: adaptive training must count the production scorer's
 // wrong-instrument results before rewarding a clean pass. The scorer emits
@@ -126,20 +126,13 @@ async function installMidiHarness(page: Page) {
         rudiment?: { audioDiagnostics(): AudioDiagnostics };
         __continuityInput?: { dispatch: (data: number[], timestamp?: number) => void };
       };
-      if (
-        runtime.__hitMode === 'kicks' &&
-        runtime.rudiment?.audioDiagnostics &&
-        runtime.__continuityInput
-      ) {
+      if (runtime.__hitMode === 'kicks' && runtime.rudiment?.audioDiagnostics && runtime.__continuityInput) {
         const now = performance.now();
-        const due = runtime
-          .rudiment.audioDiagnostics()
+        const due = runtime.rudiment
+          .audioDiagnostics()
           .metronomeClickSchedule.filter(
             (entry) =>
-              Number.isInteger(entry.beat) &&
-              entry.beat >= 0 &&
-              entry.beat < 4 &&
-              entry.performanceTime <= now,
+              Number.isInteger(entry.beat) && entry.beat >= 0 && entry.beat < 4 && entry.performanceTime <= now,
           )
           .sort((a, b) => a.performanceTime - b.performanceTime);
         for (const entry of due) {
@@ -158,26 +151,18 @@ async function installMidiHarness(page: Page) {
 }
 
 async function statusSeen(page: Page): Promise<string[]> {
-  return page.evaluate(
-    () => (window as unknown as { __adaptiveStatusSeen: string[] }).__adaptiveStatusSeen,
-  );
+  return page.evaluate(() => (window as unknown as { __adaptiveStatusSeen: string[] }).__adaptiveStatusSeen);
 }
 
 // Waits until the recorded adaptive status history contains an entry matching
 // `predicate` and returns that entry.
-async function waitForStatus(
-  page: Page,
-  predicate: (status: string) => boolean,
-  timeout: number,
-): Promise<string> {
+async function waitForStatus(page: Page, predicate: (status: string) => boolean, timeout: number): Promise<string> {
   const deadline = Date.now() + timeout;
   for (;;) {
     const found = (await statusSeen(page)).find(predicate);
     if (found !== undefined) return found;
     if (Date.now() > deadline) {
-      throw new Error(
-        `timed out waiting for an adaptive status; observed:\n${(await statusSeen(page)).join('\n')}`,
-      );
+      throw new Error(`timed out waiting for an adaptive status; observed:\n${(await statusSeen(page)).join('\n')}`);
     }
     await page.waitForTimeout(250);
   }
@@ -189,18 +174,20 @@ test('wrong-instrument hits block the adaptive clean pass and never advance the 
   await page.goto('/');
   await page.waitForFunction(
     () =>
-      typeof (window as unknown as { __continuityInput: { onmidimessage: unknown } })
-        .__continuityInput.onmidimessage === 'function',
+      typeof (window as unknown as { __continuityInput: { onmidimessage: unknown } }).__continuityInput
+        .onmidimessage === 'function',
     null,
     { timeout: 15_000 },
   );
 
   // Import the one-bar exercise; the import selects itself at its own 60 BPM.
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'one-bar-60.mid',
     mimeType: 'audio/midi',
     buffer: oneBarMidiAt60Bpm(),
@@ -239,24 +226,18 @@ test('wrong-instrument hits block the adaptive clean pass and never advance the 
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('advancing to');
     expect(status, `unexpected adaptive status: ${status}`).not.toContain('increasing');
   }
-  const fullSheetTempo = Number.parseFloat(
-    (await page.locator('.visual-metronome-label').textContent()) ?? '',
-  );
+  const fullSheetTempo = Number.parseFloat((await page.locator('.visual-metronome-label').textContent()) ?? '');
   expect(fullSheetTempo).toBeLessThanOrEqual(60);
 
   // Coach C04 owns missing input: with the kicks switched off the attempts
   // miss every note, so the coach must ask for kit input instead of isolating
   // a failing bar, lowering the tempo or claiming success.
-  await page.evaluate(
-    () => ((window as unknown as { __hitMode: string }).__hitMode = 'empty'),
-  );
+  await page.evaluate(() => ((window as unknown as { __hitMode: string }).__hitMode = 'empty'));
   await expect(page.locator('.coach-guidance')).toContainText(/kit|input/i, {
     timeout: 60_000,
   });
   await expect(page.locator('#notation svg .adaptive-focus-active')).toHaveCount(0);
-  const recoveryTempo = Number.parseFloat(
-    (await page.locator('.visual-metronome-label').textContent()) ?? '',
-  );
+  const recoveryTempo = Number.parseFloat((await page.locator('.visual-metronome-label').textContent()) ?? '');
   expect(recoveryTempo).toBeLessThanOrEqual(fullSheetTempo);
 
   // The wrong-instrument hits never turn into a passed result or a tempo

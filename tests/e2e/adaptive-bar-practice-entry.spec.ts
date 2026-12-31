@@ -33,24 +33,27 @@ async function installBeatRecorder(page: Page) {
 async function nextRunStart(page: Page, cursor: { index: number }): Promise<number> {
   let firstBeat = Number.NaN;
   await expect
-    .poll(async () => {
-      const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
-      for (let i = cursor.index + 1; i < log.length; i += 1) {
-        const previous = log[i - 1];
-        const entry = log[i];
-        const freshRun =
-          entry.active &&
-          entry.beat !== null &&
-          (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
-        if (freshRun) {
-          firstBeat = entry.beat as number;
-          cursor.index = i;
-          return true;
+    .poll(
+      async () => {
+        const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+        for (let i = cursor.index + 1; i < log.length; i += 1) {
+          const previous = log[i - 1];
+          const entry = log[i];
+          const freshRun =
+            entry.active &&
+            entry.beat !== null &&
+            (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
+          if (freshRun) {
+            firstBeat = entry.beat as number;
+            cursor.index = i;
+            return true;
+          }
         }
-      }
-      if (log.length > 0) cursor.index = log.length - 1;
-      return false;
-    }, { timeout: 30_000, intervals: [50, 100, 250] })
+        if (log.length > 0) cursor.index = log.length - 1;
+        return false;
+      },
+      { timeout: 30_000, intervals: [50, 100, 250] },
+    )
     .toBe(true);
   return firstBeat;
 }
@@ -62,10 +65,9 @@ async function expectNoFurtherRun(page: Page, cursor: { index: number }, ms: num
   const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
   for (let i = cursor.index + 1; i < log.length; i += 1) {
     const entry = log[i];
-    expect(
-      entry.active && entry.beat !== null,
-      'no attempt may start after the user stopped the announced entry',
-    ).toBe(false);
+    expect(entry.active && entry.beat !== null, 'no attempt may start after the user stopped the announced entry').toBe(
+      false,
+    );
   }
 }
 
@@ -122,10 +124,12 @@ async function importExercise(page: Page, bars: number) {
   await page.goto('/');
   await installBeatRecorder(page);
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'exercise.mid',
     mimeType: 'audio/midi',
     buffer: exerciseMidi(bars),
@@ -180,10 +184,7 @@ test('pausing during the second-check announcement cancels the pending practice'
 
   // Wait for the entry announcement and the announced count-in to begin,
   // then stop the transport while the pending practice has not started yet.
-  await expect(page.locator('.adaptive-splash-heading')).toHaveText(
-    /First pass heard/,
-    { timeout: 20_000 },
-  );
+  await expect(page.locator('.adaptive-splash-heading')).toHaveText(/First pass heard/, { timeout: 20_000 });
   await expect(page.locator('.adaptive-splash-detail')).toContainText('% accuracy at');
   const entryStart = await nextRunStart(page, cursor);
   expect(entryStart, 'the announced entry begins with a count-in').toBeLessThan(START_THRESHOLD);

@@ -47,12 +47,9 @@ function twoBarMidi(): Buffer {
 }
 
 const focusSvg = (page: Page) => page.locator('#notation svg[data-adaptive-focus-bar]');
-const activeFocusBars = (page: Page) =>
-  page.locator('#notation svg .score-bar-highlight.adaptive-focus-active');
-const mutedNotes = (page: Page) =>
-  page.locator('#notation svg .score-note.adaptive-focus-muted');
-const mutedMeasureNumbers = (page: Page) =>
-  page.locator('#notation svg .score-measure-number.adaptive-focus-muted');
+const activeFocusBars = (page: Page) => page.locator('#notation svg .score-bar-highlight.adaptive-focus-active');
+const mutedNotes = (page: Page) => page.locator('#notation svg .score-note.adaptive-focus-muted');
+const mutedMeasureNumbers = (page: Page) => page.locator('#notation svg .score-measure-number.adaptive-focus-muted');
 
 async function expectRestoredContrast(page: Page) {
   // The SVG root carries the focus attribute only while single-bar
@@ -81,15 +78,13 @@ async function expectFocusBar(page: Page, bar: number) {
   expect(paint.strokeDasharray).toBe('none');
   // Every other bar — completed and upcoming alike — is subdued, and the
   // active bar's own notes keep normal contrast.
-  const totalBars = await page.evaluate(
-    () => document.querySelectorAll('#notation svg .score-note').length,
-  );
+  const totalBars = await page.evaluate(() => document.querySelectorAll('#notation svg .score-note').length);
   const mutedBars = await page.evaluate(
     () =>
       new Set(
-        Array.from(
-          document.querySelectorAll('#notation svg .score-note.adaptive-focus-muted'),
-        ).map((note) => (note as HTMLElement).dataset.scoreBar),
+        Array.from(document.querySelectorAll('#notation svg .score-note.adaptive-focus-muted')).map(
+          (note) => (note as HTMLElement).dataset.scoreBar,
+        ),
       ).size,
   );
   const notesPerBar = await page.evaluate(() => {
@@ -103,21 +98,19 @@ async function expectFocusBar(page: Page, bar: number) {
   const otherBars = notesPerBar.filter((value) => value !== String(bar));
   expect(mutedBars, `muted bars exclude the focus bar ${bar}`).toBe(otherBars.length);
   await expect(mutedMeasureNumbers(page)).toHaveCount(otherBars.length);
-  await expect(
-    page.locator(`#notation svg .score-note[data-score-bar="${bar}"].adaptive-focus-muted`),
-  ).toHaveCount(0);
+  await expect(page.locator(`#notation svg .score-note[data-score-bar="${bar}"].adaptive-focus-muted`)).toHaveCount(0);
   expect(totalBars).toBeGreaterThan(0);
 }
 
-test('notation focus emphasises only the requested bar and restores normal contrast', async ({
-  page,
-}) => {
+test('notation focus emphasises only the requested bar and restores normal contrast', async ({ page }) => {
   await page.goto('/');
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'two-bars.mid',
     mimeType: 'audio/midi',
     buffer: twoBarMidi(),

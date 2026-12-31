@@ -103,7 +103,7 @@ The presentation now follows the other pathways' simpler format:
   overview, ahead of the five focused paths. The five `learning_paths()`
   definitions stay in their stable order; only the overview rendering
   (`web/src/pathway_ui.rs`) leads with the journey.
-- **One scroll region.** The modal (`.stats-modal`) is the only scroller.
+- **One scroll region.** The modal body (`.modal-shell-body`) is the only scroller.
   The capped inner regions are gone: `.stage-map-scroll` became the plain
   `.stage-map-stage-list` container, and `.learning-path-steps` (the focused
   paths' roadmap) lost its own `max-height`/`overflow` cap. The

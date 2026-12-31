@@ -43,30 +43,33 @@ async function installBeatRecorder(page: Page) {
 async function nextRunStart(page: Page, cursor: { index: number }, countInExpected = true): Promise<number> {
   let firstBeat = Number.NaN;
   await expect
-    .poll(async () => {
-      const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
-      for (let i = cursor.index + 1; i < log.length; i += 1) {
-        const previous = log[i - 1];
-        const entry = log[i];
-        const freshRun =
-          entry.active &&
-          entry.beat !== null &&
-          (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
-        if (freshRun) {
-          // A draining bar-practice attempt can briefly hand off to a filler
-          // before its decided successor starts with a count-in.
-          if (countInExpected && (entry.beat as number) >= START_THRESHOLD) {
+    .poll(
+      async () => {
+        const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+        for (let i = cursor.index + 1; i < log.length; i += 1) {
+          const previous = log[i - 1];
+          const entry = log[i];
+          const freshRun =
+            entry.active &&
+            entry.beat !== null &&
+            (!previous.active || previous.beat === null || entry.beat < (previous.beat as number) - 2);
+          if (freshRun) {
+            // A draining bar-practice attempt can briefly hand off to a filler
+            // before its decided successor starts with a count-in.
+            if (countInExpected && (entry.beat as number) >= START_THRESHOLD) {
+              cursor.index = i;
+              continue;
+            }
+            firstBeat = entry.beat as number;
             cursor.index = i;
-            continue;
+            return true;
           }
-          firstBeat = entry.beat as number;
-          cursor.index = i;
-          return true;
         }
-      }
-      if (log.length > 0) cursor.index = log.length - 1;
-      return false;
-    }, { timeout: 30_000, intervals: [50, 100, 250] })
+        if (log.length > 0) cursor.index = log.length - 1;
+        return false;
+      },
+      { timeout: 30_000, intervals: [50, 100, 250] },
+    )
     .toBe(true);
   return firstBeat;
 }
@@ -85,42 +88,46 @@ async function beatRateBetween(
 ): Promise<number> {
   let rate = Number.NaN;
   await expect
-    .poll(async () => {
-      const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
-      const start = log.findIndex(
-        (entry, index) => index > cursor.index && entry.active && entry.beat !== null && (entry.beat as number) >= fromBeat,
-      );
-      if (start < 0) return false;
-      const windowed: Sample[] = [];
-      for (let i = start; i < log.length; i += 1) {
-        const entry = log[i];
-        const previous = windowed[windowed.length - 1];
-        if (
-          !entry.active ||
-          entry.beat === null ||
-          (previous && ((entry.beat as number) < (previous.beat as number) || entry.t - previous.t > 250))
-        ) {
-          break;
+    .poll(
+      async () => {
+        const log = (await page.evaluate(() => (window as any).__beatLog)) as Sample[];
+        const start = log.findIndex(
+          (entry, index) =>
+            index > cursor.index && entry.active && entry.beat !== null && (entry.beat as number) >= fromBeat,
+        );
+        if (start < 0) return false;
+        const windowed: Sample[] = [];
+        for (let i = start; i < log.length; i += 1) {
+          const entry = log[i];
+          const previous = windowed[windowed.length - 1];
+          if (
+            !entry.active ||
+            entry.beat === null ||
+            (previous && ((entry.beat as number) < (previous.beat as number) || entry.t - previous.t > 250))
+          ) {
+            break;
+          }
+          windowed.push(entry);
+          if ((entry.beat as number) >= toBeat) break;
         }
-        windowed.push(entry);
-        if ((entry.beat as number) >= toBeat) break;
-      }
-      if (!windowed.some((entry) => (entry.beat as number) >= toBeat) || windowed.length < 8) return false;
-      const origin = windowed[0].t;
-      const xs = windowed.map((entry) => (entry.t - origin) / 1000);
-      const ys = windowed.map((entry) => entry.beat as number);
-      const meanX = xs.reduce((total, value) => total + value, 0) / xs.length;
-      const meanY = ys.reduce((total, value) => total + value, 0) / ys.length;
-      let covariance = 0;
-      let variance = 0;
-      for (let i = 0; i < xs.length; i += 1) {
-        covariance += (xs[i] - meanX) * (ys[i] - meanY);
-        variance += (xs[i] - meanX) ** 2;
-      }
-      if (variance <= 0) return false;
-      rate = covariance / variance;
-      return true;
-    }, { timeout: 30_000, intervals: [100, 250] })
+        if (!windowed.some((entry) => (entry.beat as number) >= toBeat) || windowed.length < 8) return false;
+        const origin = windowed[0].t;
+        const xs = windowed.map((entry) => (entry.t - origin) / 1000);
+        const ys = windowed.map((entry) => entry.beat as number);
+        const meanX = xs.reduce((total, value) => total + value, 0) / xs.length;
+        const meanY = ys.reduce((total, value) => total + value, 0) / ys.length;
+        let covariance = 0;
+        let variance = 0;
+        for (let i = 0; i < xs.length; i += 1) {
+          covariance += (xs[i] - meanX) * (ys[i] - meanY);
+          variance += (xs[i] - meanX) ** 2;
+        }
+        if (variance <= 0) return false;
+        rate = covariance / variance;
+        return true;
+      },
+      { timeout: 30_000, intervals: [100, 250] },
+    )
     .toBe(true);
   return rate;
 }
@@ -168,7 +175,7 @@ test('the second Coach pass counts in at the chosen tempo and the finish stays s
 
   // Import the one-bar exercise; the import selects itself at its own 120 BPM.
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
   await (await chooser).setFiles({ name: 'one-bar.mid', mimeType: 'audio/midi', buffer: oneBarMidi() });

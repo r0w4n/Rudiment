@@ -119,7 +119,7 @@ available.
 
 ### 5. Choose an exercise and start practising
 
-Open the **MIDI library** (folder icon in the top bar) to browse the 123
+Open the **Exercise library** (folder icon in the top bar) to browse the 123
 built-in exercises and your imports. Search or filter by difficulty, type,
 technique or instrument, select an exercise, then press **Start performance**
 or <kbd>Space</kbd>. Rudiment counts in, plays the reference strokes with the
@@ -132,7 +132,7 @@ wrong-drum hits. Failed attempts are discarded and successful bars are retained
 in the final saved session; empty rest bars pass automatically when no hit is
 played.
 
-![The MIDI library dialog listing built-in exercises with difficulty, type and instrument metadata, search and filters, favourites and MIDI import](docs/screenshots/exercise-library.png)
+![The Exercise library dialog listing built-in exercises with difficulty, type and instrument metadata, search and filters, favourites and MIDI import](docs/screenshots/exercise-library.png)
 
 ### Learning paths
 

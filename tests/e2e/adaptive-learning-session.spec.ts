@@ -1,11 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import {
-  dispatchMidiHit,
-  installMidiDrumInput,
-  startIncompleteHitter,
-  startKeyboardHitter,
-} from './adaptive-input';
+import { dispatchMidiHit, installMidiDrumInput, startIncompleteHitter, startKeyboardHitter } from './adaptive-input';
 
 // Coach decisions use the real scorer and are applied only when each
 // attempt settles. The finite plan keeps the selected setup for every pass.
@@ -91,7 +86,7 @@ function gappedMidi(): Buffer {
 
 async function importMidi(page: Page, name: string, buffer: Buffer): Promise<void> {
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
   await (await chooser).setFiles({ name, mimeType: 'audio/midi', buffer });
@@ -116,16 +111,16 @@ function clickPhrase(click: boolean): string {
   return click ? 'with the click' : 'without the click';
 }
 
-test('Coach checks recurring difficulty on the original bar and keeps the chosen setup', async ({
-  page,
-}) => {
+test('Coach checks recurring difficulty on the original bar and keeps the chosen setup', async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto('/');
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'one-bar.mid',
     mimeType: 'audio/midi',
     buffer: oneBarMidi(),
@@ -166,9 +161,7 @@ test('Coach checks recurring difficulty on the original bar and keeps the chosen
   await expect(page.locator('.coach-guidance')).toContainText('This run is finished.');
   await expect(page.locator('.visual-metronome-label')).toHaveText('120 BPM');
 
-  const samples = await page.evaluate(
-    () => (window as unknown as { __sessionSamples: Sample[] }).__sessionSamples,
-  );
+  const samples = await page.evaluate(() => (window as unknown as { __sessionSamples: Sample[] }).__sessionSamples);
 
   const firstStatuses = samples
     .map((sample) => sample.status)
@@ -204,10 +197,12 @@ test('a silent attempt offers input recovery and never changes difficulty', asyn
   test.setTimeout(120_000);
   await page.goto('/');
   await page.locator('#midi-library-trigger').click();
-  const libraryDialog = page.getByRole('dialog', { name: 'MIDI library' });
+  const libraryDialog = page.getByRole('dialog', { name: 'Exercise library' });
   const chooser = page.waitForEvent('filechooser');
   await libraryDialog.getByRole('button', { name: 'Import MIDI' }).click();
-  await (await chooser).setFiles({
+  await (
+    await chooser
+  ).setFiles({
     name: 'one-bar.mid',
     mimeType: 'audio/midi',
     buffer: oneBarMidi(),

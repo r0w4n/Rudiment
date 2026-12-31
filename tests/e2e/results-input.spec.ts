@@ -472,7 +472,7 @@ for (
     expect(manifest.exercises).toHaveLength(BUILTIN_MANIFEST_EXERCISE_COUNT);
     const trigger = page.locator('#midi-library-trigger');
     await trigger.click();
-    const dialog = page.getByRole('dialog', { name: 'MIDI library' });
+    const dialog = page.getByRole('dialog', { name: 'Exercise library' });
     await expect(dialog.locator('.bundled-entry')).toHaveCount(BUILTIN_EXERCISE_COUNT);
     await page.keyboard.press('Tab');
     await expect
@@ -480,7 +480,7 @@ for (
         page.evaluate(() => document.querySelector('#midi-library-dialog')?.contains(document.activeElement) ?? false),
       )
       .toBe(true);
-    await dialog.getByRole('button', { name: 'Close MIDI library' }).click();
+    await dialog.getByRole('button', { name: 'Close exercise library' }).click();
 
     for (const piece of engraveChunk) {
       await trigger.click();
