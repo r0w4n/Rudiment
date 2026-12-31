@@ -5,10 +5,7 @@ on:
     types: [opened, ready_for_review, synchronize, reopened, edited]
 
 permissions:
-  contents: write
-  pull-requests: write
-  checks: write
-  issues: read
+  contents: read
 
 jobs:
   peer-review:
@@ -18,3 +15,5 @@ jobs:
       review_model: ${{ vars.PEER_REVIEW_MODEL }}
     secrets:
       OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+      PEER_REVIEW_APP_ID: ${{ secrets.PEER_REVIEW_APP_ID }}
+      PEER_REVIEW_APP_PRIVATE_KEY: ${{ secrets.PEER_REVIEW_APP_PRIVATE_KEY }}
