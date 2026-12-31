@@ -5,6 +5,7 @@ import { countInOriginAudioTime, countInOriginNeedsReprojection } from './count-
 import { isMetronomeMainBeat, metronomeIndicator } from './metronome-lights.mjs';
 import { clickAccented, clickGridBeats, clickLevel, normaliseClickMix } from './click-mix.mjs';
 import { executedBarOf, gapClickScale, gapPhase, gapUnsupported, normaliseGap } from './gap-click.mjs';
+import { referencePerformanceTime } from './reference-clock.mjs';
 import { createExerciseLoad } from './exercise-load.mjs';
 import { createMidiInput } from './midi-input.mjs';
 import { createStorage } from './storage.mjs';
@@ -166,6 +167,7 @@ const wakeLock = {
       });
   },
   setActive(active) {
+    if (active === this.exerciseOpen) return;
     this.exerciseOpen = active;
     if (active) this.request();
     else this.release();
@@ -1627,21 +1629,15 @@ const audio = {
     this.activeRun.tempoSegments = adopt
       ? previousRun.tempoSegments.concat([{ beat: adopt.boundaryBeats, bpm: initialBpm }])
       : [{ beat: 0, bpm: initialBpm }];
-    // The exact audio/performance time of this attempt's musical boundary,
-    // anchored to the scheduled clock instead of sampled when the boundary
-    // has already passed: the successor attempt launched at the handoff uses
-    // it as its scoring origin and beat mapping (issue 127).
+    // Pin the musical boundary on the scheduled clock for a seamless successor.
     const boundaryAudioTime =
       transportStart + transportSecondsAtBeat(this.activeRun.boundaryBeats, this.activeRun.tempoSegments);
     this.activeRun.boundaryPerf = this.perfAt(boundaryAudioTime);
-    // An adopted run must not reset the running transport's tempo to its own
-    // initial value while the previous attempt's final beats are still
-    // sounding: its tempo takes effect exactly at its first downbeat - the
-    // adopted boundary (countBeats) - whose scheduled audio time comes from
-    // the same segment story as this run's own boundary below. Scheduling at
-    // this run's END instead would let the previous attempt's tempo run one
-    // bar into this attempt, shifting every later boundary's scheduled time
-    // away from the audible grid.
+    const referenceBaseAudioTime = adopt
+      ? transportStart + transportSecondsAtBeat(countBeats, this.activeRun.tempoSegments)
+      : originAudioTime;
+    // Apply an adopted run's tempo at its first downbeat, not at the handoff
+    // launch, so the previous attempt can finish its scheduled tail.
     if (adopt)
       transport.bpm.setValueAtTime(
         initialBpm,
@@ -1661,7 +1657,11 @@ const audio = {
       const at = countBeats + Number(note.beat) - offset;
       if (this.referenceLog.length >= 512) this.referenceLog.shift();
       this.referenceLog.push({
-        performanceTime: this.perfAt(transportStart + transportSecondsAtBeat(at, this.activeRun.tempoSegments)),
+        performanceTime: referencePerformanceTime(
+          referenceBaseAudioTime,
+          runPerformance,
+          transportStart + transportSecondsAtBeat(at, this.activeRun.tempoSegments),
+        ),
         beat: Number(note.beat),
         instrument: note.instrument ?? 'snare',
       });

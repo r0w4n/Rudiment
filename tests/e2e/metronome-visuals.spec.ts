@@ -50,54 +50,66 @@ test('beat glow pulses arm exactly on integer beats under sixteenth subdivision'
           steps.push([Number(root.getAttribute('data-pulse')), Number(root.getAttribute('data-scheduled-at'))]);
         });
         observer.observe(root, { attributes: true, attributeFilter: ['data-pulse'] });
-        setTimeout(() => {
-          observer.disconnect();
+        const readPulses = () => {
           const dots = [...root.querySelectorAll('.visual-metronome-beats i')] as (HTMLElement & {
             firstElementChild: (Element & { glowAnimation?: Animation }) | null;
           })[];
-          resolve({
-            steps,
-            pulses: dots.map((dot) =>
-              dot.firstElementChild?.glowAnimation ? dot.firstElementChild.glowAnimation.startTime : null,
-            ),
+          return dots.map((dot) => {
+            const start = dot.firstElementChild?.glowAnimation?.startTime ?? null;
+            return start === null ? null : Number(start);
           });
+        };
+        // A pulse is armed with the exact scheduled time of its beat, but
+        // that time is only PUBLISHED (as a data-pulse step) when the beat
+        // is reached, up to the scheduler look-ahead after this snapshot.
+        // Waiting for each arm's own observation - or a later observed
+        // beat proving the arm was off-grid - keeps the grid-membership
+        // assertion below deterministic instead of window-luck
+        // (issue #834: an unobserved arm once fell back to the modulo
+        // grid, 1.016 ms off from transport tick rounding). The wait is
+        // bounded by the schedule itself: the pending observation fires
+        // at its scheduled time while the run is live, and a torn-down
+        // metronome (null animations) settles immediately.
+        const settled = (pulses: Array<number | null>) => {
+          const beats = steps.filter(([step]) => step % 4 === 0).map(([, at]) => at);
+          const latest = beats.length > 0 ? Math.max(...beats) : Number.NEGATIVE_INFINITY;
+          return pulses.every((start) => start === null || beats.includes(start) || latest > start);
+        };
+        setTimeout(() => {
+          const finish = () => {
+            observer.disconnect();
+            resolve({ steps, pulses: readPulses() });
+          };
+          const poll = () => {
+            const pulses = readPulses();
+            if (settled(pulses)) {
+              finish();
+              return;
+            }
+            requestAnimationFrame(poll);
+          };
+          poll();
         }, 2400);
       }),
   );
   const { steps, pulses } = result as { steps: Array<[number, number]>; pulses: Array<number | null> };
   expect(steps.length).toBeGreaterThan(8);
   expect(pulses.some((start) => start !== null)).toBe(true);
-  // Compare each arm directly with the scheduled beat times. Estimating a
-  // beat duration from observed deltas multiplied its error by the beat
-  // distance (an 11.297 ms measurement once exceeded the 10 ms tolerance),
-  // while membership in the scheduled grid is exact and independent of
-  // callback jitter. Only integer beats are eligible, so an off-beat arm
-  // still fails.
+  // Compare each arm directly with the scheduled beat times: membership in
+  // the scheduled grid is exact and independent of callback jitter, and
+  // only integer beats are eligible, so an off-beat arm still fails.
   const subdivision = 4;
   const beatTimes = steps.filter(([step]) => step % subdivision === 0).map(([, at]) => at);
   expect(beatTimes.length).toBeGreaterThan(3);
-  // The grid period comes from the recorded scheduled times themselves, so
-  // this stays correct if the tempo changes. Comparing modulo the period (not
-  // only with already-recorded beats) keeps an animation armed for the next
-  // beat on the grid even when a loaded mutation callback has not run yet.
-  // Use the MEDIAN period: one interval can be a fraction of a millisecond
-  // short from transport tick rounding, and the minimum would then turn that
-  // error into apparent phase drift for every later pulse.
-  const deltas = beatTimes
-    .slice(1)
-    .map((at, index) => at - beatTimes[index]!)
-    .filter((delta) => delta > 0)
-    .sort((a, b) => a - b);
-  const beatMs = deltas[Math.floor(deltas.length / 2)]!;
+  // Each pulse is armed with the exact scheduled performance time of its
+  // beat, and the settle wait above proves that time was published, so
+  // membership in the recorded grid is exact: an off-beat arm (the
+  // regression this spec guards) never appears in the integer-beat record
+  // and fails here directly, with no period estimation to mask it.
   for (const startTime of pulses) {
     if (startTime === null) continue;
-    const phase = Math.min(
-      ...beatTimes.map((at) => {
-        const delta = Math.abs(startTime - at) % beatMs;
-        return Math.min(delta, beatMs - delta);
-      }),
-    );
-    expect(phase, `pulse armed at ${startTime} must coincide with a scheduled beat`).toBeLessThan(0.5);
+    const phaseError = Math.min(...beatTimes.map((at) => Math.abs(startTime - at)));
+    expect(phaseError, `pulse armed at ${startTime} must coincide with a scheduled beat`).toBeLessThanOrEqual(0.000001);
   }
 });
 

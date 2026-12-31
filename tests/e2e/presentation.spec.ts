@@ -638,13 +638,61 @@ test('a confirmed judgement survives pause and resume with the scorer preserved'
   // transport frame ever consumes the resume marker, the next resume would
   // launch as a fresh run, discard the preserved scorer and re-score the
   // already-decided hit over the confirmed feedback.
-  const beat = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat);
-  for (const pauseAt of [1.4, 2, 2.6]) {
-    await expect.poll(beat).toBeGreaterThan(pauseAt);
-    await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await page.getByRole('button', { name: 'Resume', exact: true }).click();
-    expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
-    await expect(first).toHaveAttribute('data-judgement', assessment!);
+  // The two clicks and the observation are driven from inside the page at
+  // exact beat thresholds: a throttled runner can pause for well over a
+  // second between Playwright round trips, which let the transport wrap the
+  // selected bar's 4-beat loop (clearing the previous loop's judgements by
+  // design) before the assertion ran (issue #834). The paused frames before
+  // Resume still let any queued straggler frame run while paused.
+  const cycles = await page.evaluate(
+    async ({ thresholds, assessment: expected }) => {
+      const app = (window as any).rudiment;
+      const button = () => document.querySelector<HTMLButtonElement>('.start-button')!;
+      const note = () => document.querySelector('.highway-note[data-note-id="p-0-2"][data-iteration="0"]');
+      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const results: Array<{
+        pauseAt: number;
+        before: number;
+        paused: number;
+        resumed: number;
+        active: boolean;
+        judgement: string | null;
+      }> = [];
+      for (const pauseAt of thresholds) {
+        const deadline = performance.now() + 15_000;
+        while (app.audioDiagnostics().currentBeat < pauseAt) {
+          if (performance.now() > deadline) throw new Error(`beat did not reach ${pauseAt}`);
+          await frame();
+        }
+        const before = app.audioDiagnostics().currentBeat;
+        button().click();
+        const paused = app.audioDiagnostics().currentBeat;
+        await frame();
+        await frame();
+        button().click();
+        let activeWait = 0;
+        while (!app.audioDiagnostics().activeRun && activeWait++ < 600) await frame();
+        for (let tick = 0; tick < 3; tick++) await frame();
+        const result = {
+          pauseAt,
+          before,
+          paused,
+          resumed: app.audioDiagnostics().currentBeat,
+          active: Boolean(app.audioDiagnostics().activeRun),
+          judgement: note()?.getAttribute('data-judgement') ?? null,
+        };
+        results.push(result);
+        if (!result.active || result.judgement !== expected) break;
+      }
+      return results;
+    },
+    { thresholds: [1.4, 2, 2.6], assessment },
+  );
+  expect(cycles.map((cycle) => cycle.pauseAt)).toEqual([1.4, 2, 2.6]);
+  for (const cycle of cycles) {
+    expect(cycle.before, 'cycle stays inside the first loop').toBeLessThan(4);
+    expect(cycle.judgement, `judgement after resume at beat ${cycle.pauseAt}`).toBe(assessment);
+    expect(cycle.active).toBe(true);
   }
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 });

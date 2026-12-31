@@ -1,13 +1,15 @@
-// Exercise loading: the file picker, drag-and-drop, saved imports and bundled
-// fetches share one generation and one display callback, so only the newest
-// load may deliver its result. Kept free of bridge.js state so loading stays
-// independent of the Web MIDI device layer.
+// File/drop/saved/bundled loads share a generation and callback; separate from Web MIDI integration.
+import { createCallbackReady } from './callback-ready.mjs';
 
+// prettier-ignore
 export function createExerciseLoad({ withDataStore }) {
   let generation = 0;
   let dropController;
+  /** @type {((bytes: Uint8Array, name: string, error: string, save?: boolean, builtinId?: string) => void) | undefined} */
   let midiFileCallback;
-
+  const callbackReady = createCallbackReady();
+  /** @param {(...args: unknown[]) => void} callback */
+  const bindCallback = (callback) => ((midiFileCallback = callback), callbackReady.signalReady());
   async function loadSavedImport(hash) {
     const current = ++generation;
     try {
@@ -37,7 +39,7 @@ export function createExerciseLoad({ withDataStore }) {
   }
 
   function chooseMidi(callback, maxFileBytes) {
-    midiFileCallback = callback;
+    bindCallback(callback);
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.mid,.midi,audio/midi';
@@ -58,12 +60,10 @@ export function createExerciseLoad({ withDataStore }) {
   }
 
   async function loadBundledFromLibrary(url, displayName = '', builtinId = '') {
-    if (!midiFileCallback) return;
+    if (!midiFileCallback) await callbackReady.ready;
     return loadBundled(url, midiFileCallback, false, displayName, builtinId);
   }
 
-  // Standalone byte fetch: no display callback and no generation, so a caller
-  // that only needs the bytes is never superseded by a competing display load.
   async function fetchBundledMidi(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -75,7 +75,7 @@ export function createExerciseLoad({ withDataStore }) {
   }
 
   function bindDrop(callback, maxFileBytes) {
-    midiFileCallback = callback;
+    bindCallback(callback);
     dropController?.abort();
     dropController = new AbortController();
     const element = document.getElementById('score-card');

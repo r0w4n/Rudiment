@@ -1,12 +1,19 @@
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures';
+import { test, expect, waitForWorkspaceBootRender } from './fixtures';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;
   updateScore(beat: number, items: unknown[], loopAware?: boolean): void;
 };
 
-type Hit = { beat: number; notation_beat: number; notation_duration_beats: number; instrument: string; note: number; hand: string };
+type Hit = {
+  beat: number;
+  notation_beat: number;
+  notation_duration_beats: number;
+  instrument: string;
+  note: number;
+  hand: string;
+};
 
 const hit = (beat: number, duration: number, hand: 'R' | 'L' = 'R'): Hit => ({
   beat,
@@ -34,58 +41,83 @@ const within = (actual: number, expected: number, tolerance: number, message: st
 // Render an exercise and collect per-system geometry: notehead centres,
 // time-signature extent, stave extent, rest glyph centres, plus the playhead
 // x for each probed beat.
-const measure = async (page: Page, exercise: { title: string; meter_numerator: number; meter_denominator: number; hits: Hit[] }, beats: number[]): Promise<{ rows: RowGeometry[]; probes: Probe[] }> => {
-  await page.evaluate(({ exercise }) => {
-    (window as unknown as { rudiment: Rudiment }).rudiment.renderScore(exercise);
-  }, { exercise });
+const measure = async (
+  page: Page,
+  exercise: { title: string; meter_numerator: number; meter_denominator: number; hits: Hit[] },
+  beats: number[],
+): Promise<{ rows: RowGeometry[]; probes: Probe[] }> => {
+  // The boot render must have landed before this spec's synchronous render,
+  // or a late boot render can replace the exercise between render and
+  // measurement (issue #834).
+  await waitForWorkspaceBootRender(page);
+  await page.evaluate(
+    ({ exercise }) => {
+      (window as unknown as { rudiment: Rudiment }).rudiment.renderScore(exercise);
+    },
+    { exercise },
+  );
   await page.waitForSelector('#notation svg .score-note');
-  return page.evaluate(async ({ beats }) => {
-    const rudiment = (window as unknown as { rudiment: Rudiment }).rudiment;
-    const svg = document.querySelector('#notation svg')!;
-    const rows = [...svg.querySelectorAll('g.vf-stave')].map((stave) => {
-      const box = (stave as SVGGraphicsElement).getBBox();
-      return { top: box.y, right: box.x + box.width };
-    }).sort((a, b) => a.top - b.top);
-    const rowFor = (y: number) => {
-      let best = 0;
-      for (let index = 1; index < rows.length; index++) {
-        if (Math.abs(y - rows[index].top) < Math.abs(y - rows[best].top)) best = index;
+  return page.evaluate(
+    async ({ beats }) => {
+      const rudiment = (window as unknown as { rudiment: Rudiment }).rudiment;
+      const svg = document.querySelector('#notation svg')!;
+      const rows = [...svg.querySelectorAll('g.vf-stave')]
+        .map((stave) => {
+          const box = (stave as SVGGraphicsElement).getBBox();
+          return { top: box.y, right: box.x + box.width };
+        })
+        .sort((a, b) => a.top - b.top);
+      const rowFor = (y: number) => {
+        let best = 0;
+        for (let index = 1; index < rows.length; index++) {
+          if (Math.abs(y - rows[index].top) < Math.abs(y - rows[best].top)) best = index;
+        }
+        return best;
+      };
+      const geometry: RowGeometry[] = rows.map(() => ({
+        heads: [],
+        timeSignatureRight: 0,
+        staveRight: 0,
+        restCentres: [],
+      }));
+      rows.forEach((row, index) => {
+        geometry[index].staveRight = row.right;
+        const signature = [...svg.querySelectorAll('.vf-timesignature')]
+          .map((element) => (element as SVGGraphicsElement).getBBox())
+          .find((box) => rowFor(box.y + box.height / 2) === index);
+        geometry[index].timeSignatureRight = signature ? signature.x + signature.width : 0;
+      });
+      for (const group of svg.querySelectorAll('.score-note')) {
+        const head = group.querySelector('.vf-notehead > text') as SVGGraphicsElement | null;
+        if (!head) continue;
+        const box: GlyphBox = head.getBBox();
+        geometry[Number((group as HTMLElement).dataset.systemRow ?? rowFor(box.y + box.height / 2))].heads.push(
+          box.x + box.width / 2,
+        );
       }
-      return best;
-    };
-    const geometry: RowGeometry[] = rows.map(() => ({ heads: [], timeSignatureRight: 0, staveRight: 0, restCentres: [] }));
-    rows.forEach((row, index) => {
-      geometry[index].staveRight = row.right;
-      const signature = [...svg.querySelectorAll('.vf-timesignature')]
-        .map((element) => (element as SVGGraphicsElement).getBBox())
-        .find((box) => rowFor(box.y + box.height / 2) === index);
-      geometry[index].timeSignatureRight = signature ? signature.x + signature.width : 0;
-    });
-    for (const group of svg.querySelectorAll('.score-note')) {
-      const head = group.querySelector('.vf-notehead > text') as SVGGraphicsElement | null;
-      if (!head) continue;
-      const box: GlyphBox = head.getBBox();
-      geometry[Number((group as HTMLElement).dataset.systemRow ?? rowFor(box.y + box.height / 2))].heads.push(box.x + box.width / 2);
-    }
-    for (const group of svg.querySelectorAll('[data-score-rest]')) {
-      const box: GlyphBox = (group as SVGGraphicsElement).getBBox();
-      geometry[rowFor(box.y + box.height / 2)].restCentres.push(box.x + box.width / 2);
-    }
-    for (const row of geometry) {
-      row.heads.sort((a, b) => a - b);
-      row.restCentres.sort((a, b) => a - b);
-    }
-    const probes: Probe[] = [];
-    for (const beat of beats) {
-      // The hidden #playhead line mirrors attributes only while the opt-in
-      // perfCounters channel is enabled; normal playback writes nothing.
-      (window as unknown as { rudiment: { setDiagnostic(name: string, value: boolean): void } }).rudiment.setDiagnostic('perfCounters', true);
-      rudiment.updateScore(beat, [], true);
-      const x = Number(document.querySelector('#playhead')?.getAttribute('data-x'));
-      probes.push({ beat, x });
-    }
-    return { rows: geometry, probes };
-  }, { beats });
+      for (const group of svg.querySelectorAll('[data-score-rest]')) {
+        const box: GlyphBox = (group as SVGGraphicsElement).getBBox();
+        geometry[rowFor(box.y + box.height / 2)].restCentres.push(box.x + box.width / 2);
+      }
+      for (const row of geometry) {
+        row.heads.sort((a, b) => a - b);
+        row.restCentres.sort((a, b) => a - b);
+      }
+      const probes: Probe[] = [];
+      for (const beat of beats) {
+        // The hidden #playhead line mirrors attributes only while the opt-in
+        // perfCounters channel is enabled; normal playback writes nothing.
+        (
+          window as unknown as { rudiment: { setDiagnostic(name: string, value: boolean): void } }
+        ).rudiment.setDiagnostic('perfCounters', true);
+        rudiment.updateScore(beat, [], true);
+        const x = Number(document.querySelector('#playhead')?.getAttribute('data-x'));
+        probes.push({ beat, x });
+      }
+      return { rows: geometry, probes };
+    },
+    { beats },
+  );
 };
 
 test('even subdivisions are evenly spaced and playhead-aligned in every bar', async ({ page }) => {
@@ -95,10 +127,15 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
     title: 'Spacing grid',
     meter_numerator: 4,
     meter_denominator: 4,
-    hits: [0, 1].flatMap((bar) => Array.from({ length: 8 }, (_, index) => hit(bar * 4 + index * eighth, eighth, index % 2 ? 'L' : 'R'))),
+    hits: [0, 1].flatMap((bar) =>
+      Array.from({ length: 8 }, (_, index) => hit(bar * 4 + index * eighth, eighth, index % 2 ? 'L' : 'R')),
+    ),
   };
 
-  for (const viewport of [{ width: 1280, height: 900 }, { width: 420, height: 800 }]) {
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 420, height: 800 },
+  ]) {
     await page.setViewportSize(viewport);
     const { rows, probes } = await measure(page, exercise, [0, 1.5, 4, 5.5]);
     expect(rows.length, 'two 4/4 systems').toBe(2);
@@ -113,7 +150,10 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
         // area: the first onset keeps glyph clearance without overlap and
         // without distorting the bar's spacing.
         expect(row.timeSignatureRight, `time signature engraved in bar ${bar + 1}`).toBeGreaterThan(0);
-        expect(row.heads[0] - 6 - row.timeSignatureRight, `clearance after the time signature in bar ${bar + 1}`).toBeGreaterThan(4);
+        expect(
+          row.heads[0] - 6 - row.timeSignatureRight,
+          `clearance after the time signature in bar ${bar + 1}`,
+        ).toBeGreaterThan(4);
         // The rhythmic grid is inset by one subdivision at each end of the
         // rhythmic area: the final eighth keeps a full inter-note gap before
         // the barline, matching the leading space after the header.
@@ -137,9 +177,23 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
 
 test('first and last bar keep chords, sticking, accents and rests in both layouts', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   await page.evaluate(() => {
-    const stroke = (beat: number, duration: number, note: number, instrument: string, hand: string, accent = false) => ({
-      beat, notation_beat: beat, notation_duration_beats: duration, instrument, note, hand, accent,
+    const stroke = (
+      beat: number,
+      duration: number,
+      note: number,
+      instrument: string,
+      hand: string,
+      accent = false,
+    ) => ({
+      beat,
+      notation_beat: beat,
+      notation_duration_beats: duration,
+      instrument,
+      note,
+      hand,
+      accent,
     });
     const hits = [
       stroke(0, 1, 38, 'snare', 'R'),
@@ -151,13 +205,21 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
       // The final bar's last onset is accented and followed by a rest.
       stroke(15, 1, 38, 'snare', 'L', true),
     ];
-    (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
-      .rudiment.renderScore({ title: 'Boundary semantics', meter_numerator: 4, meter_denominator: 4, hits });
+    (window as unknown as { rudiment: { renderScore(exercise: unknown): void } }).rudiment.renderScore({
+      title: 'Boundary semantics',
+      meter_numerator: 4,
+      meter_denominator: 4,
+      hits,
+    });
   });
 
   const chord = page.locator('.score-note[data-beat="4"]');
   await expect(chord).toHaveAttribute('data-midi-notes', '36,38,42');
-  expect(await chord.locator('.vf-notehead').evaluateAll(heads => new Set(heads.map(head => (head as SVGGraphicsElement).getBBox().y)).size)).toBeGreaterThan(1);
+  expect(
+    await chord
+      .locator('.vf-notehead')
+      .evaluateAll((heads) => new Set(heads.map((head) => (head as SVGGraphicsElement).getBBox().y)).size),
+  ).toBeGreaterThan(1);
   await expect(page.locator('.score-sticking-r').first()).toBeVisible();
   await expect(page.locator('.score-sticking-l').first()).toBeVisible();
   await expect(page.locator('.score-accent').first()).toBeVisible();
@@ -167,7 +229,7 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
 
   await page.setViewportSize({ width: 420, height: 800 });
   await expect.poll(() => page.locator('#notation svg').getAttribute('data-bars-per-line')).toBe('1');
-  expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.locator('#notation').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   // Tablet layout keeps the same first/last-bar material visible.
   await page.setViewportSize({ width: 820, height: 1180 });
@@ -175,40 +237,49 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
   await expect(page.locator('.score-note[data-score-bar="0"]').first()).toBeVisible();
   await expect(page.locator('.score-note[data-score-bar="3"]').last()).toBeVisible();
   await expect(page.locator('[data-score-rest]').first()).toBeVisible();
-  expect(await page.locator('#notation').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.locator('#notation').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 
   // Loop boundary: selecting the first and last bar marks exactly those bars,
   // so a loop over the whole exercise has an explicit, inspectable boundary.
   await page.evaluate(() =>
-    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } })
-      .rudiment.setSelectedBars([0, 3]),
+    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } }).rudiment.setSelectedBars([0, 3]),
   );
   await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(2);
   await expect(page.locator('.score-bar-highlight.selected[data-score-bar="0"]')).toHaveCount(1);
   await expect(page.locator('.score-bar-highlight.selected[data-score-bar="3"]')).toHaveCount(1);
   await expect(page.locator('.score-bar-highlight[aria-pressed="true"]')).toHaveCount(2);
   await page.evaluate(() =>
-    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } })
-      .rudiment.setSelectedBars([]),
+    (window as unknown as { rudiment: { setSelectedBars(bars: number[]): void } }).rudiment.setSelectedBars([]),
   );
   await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
 });
 
 test('a sustained same-pitch gate renders a tie and a released gate does not', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const render = (firstGate: number) =>
-    page.evaluate(gate => {
+    page.evaluate((gate) => {
       const stroke = (beat: number, note: number, hand: string, duration: number) => ({
-        id: `n${beat}`, beat, notation_beat: beat, notation_duration_beats: 1, raw_duration_ticks: duration,
-        instrument: 'snare', articulation: 'center', note, hand, accent: false,
+        id: `n${beat}`,
+        beat,
+        notation_beat: beat,
+        notation_duration_beats: 1,
+        raw_duration_ticks: duration,
+        instrument: 'snare',
+        articulation: 'center',
+        note,
+        hand,
+        accent: false,
       });
-      (window as unknown as { rudiment: { renderScore(exercise: unknown): void } })
-        .rudiment.renderScore({
-          title: 'Tie semantics', meter_numerator: 4, meter_denominator: 4, ticks_per_beat: 480,
-          // The strokes sit in different bars, so a tie has to cross the system
-          // break. The first gate decides whether it sustains to the second.
-          hits: [stroke(3, 38, 'R', gate), stroke(5, 38, 'L', 120)],
-        });
+      (window as unknown as { rudiment: { renderScore(exercise: unknown): void } }).rudiment.renderScore({
+        title: 'Tie semantics',
+        meter_numerator: 4,
+        meter_denominator: 4,
+        ticks_per_beat: 480,
+        // The strokes sit in different bars, so a tie has to cross the system
+        // break. The first gate decides whether it sustains to the second.
+        hits: [stroke(3, 38, 'R', gate), stroke(5, 38, 'L', 120)],
+      });
     }, firstGate);
 
   // 1000 ticks at 480 PPQ is 2.08 beats: beat 3 sustains past beat 5, so the
@@ -234,7 +305,9 @@ test('mixed subdivisions and rests stay on the same beat-relative grid', async (
     meter_denominator: 4,
     hits: [hit(0, 1), hit(2, 0.5), hit(2.5, 0.5, 'L'), hit(3, 0.5), hit(3.5, 0.5, 'L'), hit(5, 1, 'L'), hit(7, 1, 'L')],
   };
-  const { rows: [first, second] } = await measure(page, exercise, [0]);
+  const {
+    rows: [first, second],
+  } = await measure(page, exercise, [0]);
 
   expect(first.heads.length, 'five onsets in bar 1').toBe(5);
   expect(second.heads.length, 'two onsets in bar 2').toBe(2);
@@ -253,7 +326,10 @@ test('mixed subdivisions and rests stay on the same beat-relative grid', async (
   within(second.heads[1] - second.heads[0], 4 * eighthGap, 3, 'quarters two beats apart');
   within(second.restCentres[0], second.heads[0] - 2 * eighthGap, 3, 'leading rest on the grid');
   within(second.restCentres[1], second.heads[1] - 2 * eighthGap, 3, 'interior rest on the grid');
-  expect(second.heads[0] - 6 - second.timeSignatureRight, 'clearance after the time signature in bar 2').toBeGreaterThan(4);
+  expect(
+    second.heads[0] - 6 - second.timeSignatureRight,
+    'clearance after the time signature in bar 2',
+  ).toBeGreaterThan(4);
 });
 
 test('sixteen semiquavers keep balanced spacing on one shared beat map', async ({ page }) => {
@@ -263,10 +339,15 @@ test('sixteen semiquavers keep balanced spacing on one shared beat map', async (
     title: 'Semiquaver balance',
     meter_numerator: 4,
     meter_denominator: 4,
-    hits: [0, 1].flatMap((bar) => Array.from({ length: 16 }, (_, index) => hit(bar * 4 + index * sixteenth, sixteenth, index % 2 ? 'L' : 'R'))),
+    hits: [0, 1].flatMap((bar) =>
+      Array.from({ length: 16 }, (_, index) => hit(bar * 4 + index * sixteenth, sixteenth, index % 2 ? 'L' : 'R')),
+    ),
   };
 
-  for (const viewport of [{ width: 1280, height: 900 }, { width: 420, height: 800 }]) {
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 420, height: 800 },
+  ]) {
     await page.setViewportSize(viewport);
     const { rows, probes } = await measure(page, exercise, [0, 0.125, 3.625, 4, 4.125]);
     expect(rows.length, 'two 4/4 systems').toBe(2);
@@ -276,7 +357,9 @@ test('sixteen semiquavers keep balanced spacing on one shared beat map', async (
         const gaps = row.heads.slice(1).map((x, index) => x - row.heads[index]);
         // Equal rhythmic subdivisions: identical centre-to-centre spacing
         // within the bar, allowing only glyph-metrics jitter.
-        expect(Math.max(...gaps) - Math.min(...gaps), `even semiquaver spacing in bar ${bar + 1}`).toBeLessThanOrEqual(1.5);
+        expect(Math.max(...gaps) - Math.min(...gaps), `even semiquaver spacing in bar ${bar + 1}`).toBeLessThanOrEqual(
+          1.5,
+        );
         const gap = (row.heads[15] - row.heads[0]) / 15;
         // Balanced leading and trailing space, measured from the rhythmic
         // area boundaries: the final semiquaver keeps a full inter-note gap
@@ -284,16 +367,24 @@ test('sixteen semiquavers keep balanced spacing on one shared beat map', async (
         // time signature matches it (the header contributes only the stave's
         // fixed glyph padding, so allow a small constant difference).
         within(row.staveRight - row.heads[15], gap, 3, `final-note space in bar ${bar + 1}`);
-        expect(row.heads[0] - 6 - row.timeSignatureRight, `leading space in bar ${bar + 1}`)
-          .toBeGreaterThanOrEqual(gap - 6);
-        expect(row.heads[0] - 6 - row.timeSignatureRight, `balanced leading space in bar ${bar + 1}`)
-          .toBeLessThanOrEqual(row.staveRight - row.heads[15] + 12);
+        expect(row.heads[0] - 6 - row.timeSignatureRight, `leading space in bar ${bar + 1}`).toBeGreaterThanOrEqual(
+          gap - 6,
+        );
+        expect(
+          row.heads[0] - 6 - row.timeSignatureRight,
+          `balanced leading space in bar ${bar + 1}`,
+        ).toBeLessThanOrEqual(row.staveRight - row.heads[15] + 12);
       });
     }
     // Equivalent rhythmic positions align consistently across identically
     // sized bars with matching headers.
     within(rows[1].heads[0], rows[0].heads[0], 1, 'bars share the beat-relative origin');
-    within(rows[1].heads[15] - rows[1].heads[0], rows[0].heads[15] - rows[0].heads[0], 1.5, 'bars share the onset span');
+    within(
+      rows[1].heads[15] - rows[1].heads[0],
+      rows[0].heads[15] - rows[0].heads[0],
+      1.5,
+      'bars share the onset span',
+    );
     // Shared visual coordinate mapping: the playhead passes through the
     // engraved noteheads at their onsets and sits halfway between adjacent
     // noteheads mid-subdivision, so it moves at the grid's constant speed.

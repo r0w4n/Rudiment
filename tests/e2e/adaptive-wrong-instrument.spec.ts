@@ -114,10 +114,29 @@ async function installMidiHarness(page: Page) {
 
     // 'kicks' delivers snare + wrong kick at every scheduled beat; 'empty'
     // delivers nothing so an assessment fails and the session enters guided
-    // bar practice.
+    // bar practice. The transition to 'empty' happens INSIDE this frame loop,
+    // atomically with the dispatch of the assessed run's final (beat 3)
+    // strike: a separate page.evaluate roundtrip could land after the
+    // seamless successor had already dispatched its beat-0 click, which fed
+    // the "empty" attempt one matched hit and ended the session as "too few
+    // matched notes for a trend" instead of the missing-input recovery
+    // (issue #834). The in-loop flip cannot lose that race: once the beat-3
+    // entry is dispatched the mode is already 'empty', so no later entry -
+    // even one bunched into the same stalled frame - can be dispatched.
     Object.assign(window, { __hitMode: 'kicks', __adaptiveStatusSeen: [] as string[] });
     const seen = (window as unknown as { __adaptiveStatusSeen: string[] }).__adaptiveStatusSeen;
     const dispatched = new Set<string>();
+    // Mirrors the spec's assessment-phase predicate: once a status beyond the
+    // familiarisation and full-piece assessment announcements has been shown,
+    // the kicks phase is over. Switching inside this frame loop (before due
+    // entries are dispatched) replaces the old page.evaluate round trip,
+    // which could land after the seamless successor had already dispatched
+    // its beat-0 click and fed the empty attempt one matched hit (issue #834).
+    const assessmentObserved = (status: string) =>
+      status.length > 0 &&
+      !status.includes('Familiarisation') &&
+      !status.includes('Full-piece assessment') &&
+      !status.includes('Coach ready');
     const step = () => {
       const status = document.querySelector('.adaptive-status')?.textContent?.trim();
       if (status && seen[seen.length - 1] !== status) seen.push(status);
@@ -126,6 +145,9 @@ async function installMidiHarness(page: Page) {
         rudiment?: { audioDiagnostics(): AudioDiagnostics };
         __continuityInput?: { dispatch: (data: number[], timestamp?: number) => void };
       };
+      if (runtime.__hitMode === 'kicks' && status !== undefined && assessmentObserved(status)) {
+        runtime.__hitMode = 'empty';
+      }
       if (runtime.__hitMode === 'kicks' && runtime.rudiment?.audioDiagnostics && runtime.__continuityInput) {
         const now = performance.now();
         const due = runtime.rudiment
@@ -229,10 +251,11 @@ test('wrong-instrument hits block the adaptive clean pass and never advance the 
   const fullSheetTempo = Number.parseFloat((await page.locator('.visual-metronome-label').textContent()) ?? '');
   expect(fullSheetTempo).toBeLessThanOrEqual(60);
 
-  // Coach C04 owns missing input: with the kicks switched off the attempts
-  // miss every note, so the coach must ask for kit input instead of isolating
-  // a failing bar, lowering the tempo or claiming success.
-  await page.evaluate(() => ((window as unknown as { __hitMode: string }).__hitMode = 'empty'));
+  // Coach C04 owns missing input: the harness flips itself to 'empty' once
+  // the assessed run's final strike is dispatched (see installMidiHarness),
+  // so the next attempt misses every note and the coach must ask for kit
+  // input instead of isolating a failing bar, lowering the tempo or claiming
+  // success.
   await expect(page.locator('.coach-guidance')).toContainText(/kit|input/i, {
     timeout: 60_000,
   });

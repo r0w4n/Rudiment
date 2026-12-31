@@ -164,6 +164,19 @@ export async function expandLibraryFilters(page: Page) {
 
 export { baseExpect as expect };
 
+// The workspace performs one boot render of its default exercise once the
+// player registry resolves. On a loaded CI runner that render can land
+// AFTER a spec's own synchronous renderScore/updateScore call, silently
+// replacing the spec's exercise before geometry is read (issue #834:
+// probes measured the snare-only default — "expected 5 onsets, received 8",
+// a missing closed_hat staff key, and a notehead halo whose reuse check
+// saw a replaced node). Specs that drive the notation renderer directly
+// wait for that one-shot boot render first, so their own render is the
+// last writer of #notation.
+export async function waitForWorkspaceBootRender(page: Page): Promise<void> {
+  await baseExpect(page.locator('#notation svg .score-note').first()).toBeAttached();
+}
+
 // Issue 297: metronome, MIDI drum and latency controls left the global
 // Settings drawer. These helpers drive the same persisted controls through
 // their contextual surfaces (the metronome popover) without depending on
