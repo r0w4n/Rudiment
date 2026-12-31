@@ -214,7 +214,7 @@ pub(super) fn achievement_copy(session: &SessionRecord) -> (String, String) {
     } else {
         match session.stars() {
             3 => (
-                "Timing complete!".into(),
+                format!("Timing complete at {} BPM", session.bpm as i64),
                 "Strong timing; sticking and dynamics not verified.".into(),
             ),
             2 => (
