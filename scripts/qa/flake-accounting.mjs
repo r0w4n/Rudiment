@@ -30,18 +30,24 @@ function requiredEnv(env, name) {
 }
 
 async function readAttemptJobs({ apiUrl, repository, runId, attempt, token, fetchImpl }) {
-  const url = new URL(`/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`, apiUrl);
-  const response = await fetchImpl(url, {
-    headers: {
-      accept: 'application/vnd.github+json',
-      authorization: `Bearer ${token}`,
-      'x-github-api-version': '2022-11-28',
-    },
-  });
-  if (!response.ok) throw new Error(`GitHub Actions API returned ${response.status} for attempt ${attempt}.`);
-  const body = await response.json();
-  if (!Array.isArray(body.jobs)) throw new Error(`GitHub Actions API returned no jobs for attempt ${attempt}.`);
-  return body.jobs.map(({ name, conclusion }) => ({ name, conclusion }));
+  const jobs = [];
+  for (let page = 1; ; page += 1) {
+    const url = new URL(`/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`, apiUrl);
+    url.searchParams.set('per_page', '100');
+    url.searchParams.set('page', String(page));
+    const response = await fetchImpl(url, {
+      headers: {
+        accept: 'application/vnd.github+json',
+        authorization: `Bearer ${token}`,
+        'x-github-api-version': '2022-11-28',
+      },
+    });
+    if (!response.ok) throw new Error(`GitHub Actions API returned ${response.status} for attempt ${attempt}.`);
+    const body = await response.json();
+    if (!Array.isArray(body.jobs)) throw new Error(`GitHub Actions API returned no jobs for attempt ${attempt}.`);
+    jobs.push(...body.jobs.map(({ name, conclusion }) => ({ name, conclusion })));
+    if (body.jobs.length < 100) return jobs;
+  }
 }
 
 export async function collectRunAttempts({ apiUrl, repository, runId, runAttempt, token, fetchImpl = fetch }) {

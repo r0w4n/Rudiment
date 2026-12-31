@@ -177,6 +177,7 @@ test('even subdivisions are evenly spaced and playhead-aligned in every bar', as
 
 test('first and last bar keep chords, sticking, accents and rests in both layouts', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   await page.evaluate(() => {
     const stroke = (
       beat: number,
@@ -255,6 +256,7 @@ test('first and last bar keep chords, sticking, accents and rests in both layout
 
 test('a sustained same-pitch gate renders a tie and a released gate does not', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const render = (firstGate: number) =>
     page.evaluate((gate) => {
       const stroke = (beat: number, note: number, hand: string, duration: number) => ({

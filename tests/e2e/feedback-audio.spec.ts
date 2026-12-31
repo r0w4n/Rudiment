@@ -4,6 +4,7 @@ import { setTempo } from './rudiment-helpers';
 
 test('notehead feedback and unmatched strike markers stay at their own timestamps', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const hit = page.locator('.score-note[data-beat="1"]');
   const originalFill = await hit
     .locator(':scope > .vf-notehead > text')

@@ -105,6 +105,7 @@ test('score keeps one bar per system and follows playback vertically without hor
   page,
 }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   // The hidden #playhead line mirrors its geometry attributes only while the
   // opt-in perfCounters channel is enabled; normal playback writes nothing.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
@@ -275,6 +276,7 @@ test('single-line snare notation is available only when explicitly selected', as
 
 test('notation uses Rust-classified instruments instead of guessing from MIDI note numbers', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   await page.evaluate(() => {
     const hits = [
       {
@@ -494,6 +496,7 @@ test('triplet onsets render as grouped triplet notation', async ({ page }) => {
 
 test('playhead interpolates between noteheads and aligns with each note beat', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   // The hidden #playhead line's data-x mirror only while the opt-in
   // perfCounters channel is enabled; normal playback writes nothing to it.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
@@ -522,6 +525,7 @@ test('playhead interpolates between noteheads and aligns with each note beat', a
 
 test('playhead keeps an even beat spacing across measures with different rhythms', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   await page.evaluate(() => {
     const hits = [
       ...Array.from({ length: 4 }, (_, index) => ({
@@ -572,6 +576,7 @@ test('playhead keeps an even beat spacing across measures with different rhythms
 
 test('playhead keeps a constant visual speed through the end of the final bar', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   // The hidden #playhead line's data-x mirror only while the opt-in
   // perfCounters channel is enabled; normal playback writes nothing to it.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
@@ -596,6 +601,7 @@ test('playhead keeps a constant visual speed through the end of the final bar', 
 
 test('note glyphs keep their color and opacity as the playhead passes', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const first = page.locator('.score-note[data-beat="0"]');
   const before = await first.evaluate((note) => {
     const head = note.querySelector('.vf-notehead > text')!;
