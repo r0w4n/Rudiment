@@ -1,10 +1,7 @@
 //! Progress calculations for history, warm-ups and result views.
-
-use rudiment_core::{Judgement, SessionSummary};
-
 use crate::learning_paths;
 use crate::records::{SessionRecord, WarmUpSessionRecord};
-
+use rudiment_core::{Judgement, SessionSummary};
 pub(super) fn format_practice_time(milliseconds: f64) -> String {
     let minutes = (milliseconds.max(0.0) / 60_000.0).floor() as u64;
     let hours = minutes / 60;
@@ -20,7 +17,6 @@ pub(super) fn format_practice_time(milliseconds: f64) -> String {
         _ => format!("{hours} hours {remaining} minutes"),
     }
 }
-
 pub(super) fn timing_hit_counts(summary: &SessionSummary) -> (usize, usize, usize, usize) {
     let perfect = summary
         .results
@@ -47,7 +43,6 @@ pub(super) fn timing_hit_counts(summary: &SessionSummary) -> (usize, usize, usiz
         .count();
     (perfect, good, early, late)
 }
-
 pub(super) fn percentage(count: usize, total: usize) -> f64 {
     if total == 0 {
         0.0
@@ -55,20 +50,17 @@ pub(super) fn percentage(count: usize, total: usize) -> f64 {
         100.0 * count as f64 / total as f64
     }
 }
-
 pub(super) fn display_score(score: Option<f64>) -> String {
     score
         .map(|value| format!("{value:.0}"))
         .unwrap_or_else(|| "—".into())
 }
-
 /// Saved performances are comparable only at the same tempo: the interface
 /// exposes whole BPM values, so half a BPM is a safe equality margin for the
 /// stored floating-point tempo.
 pub(super) fn same_tempo(left: f64, right: f64) -> bool {
     (left - right).abs() < 0.5
 }
-
 /// Human-readable view of the timing diagnostics that the scoring engine
 /// already records for matched hits. `None` when no matched hit has a timing
 /// error (for example an empty or fully missed run), so nothing is invented.
@@ -77,7 +69,6 @@ pub(super) struct TimingDiagnostic {
     pub(super) average_ms: f64,
     pub(super) consistency_ms: Option<f64>,
 }
-
 impl TimingDiagnostic {
     pub(super) fn average_label(self) -> String {
         // Negative error means the hit was early; positive means late.
@@ -214,21 +205,30 @@ pub(super) fn is_white_mastery_from(
         && all_expected_clean
 }
 
-pub(super) fn achievement_copy(session: &SessionRecord) -> (&'static str, &'static str) {
+pub(super) fn achievement_copy(session: &SessionRecord) -> (String, String) {
     if session.mastery() {
         (
-            "Timing complete!",
-            "Timing only; sticking and dynamics are not verified.",
+            format!("Timing complete at {} BPM", session.bpm as i64),
+            "Timing only; sticking and dynamics are not verified.".into(),
         )
     } else {
         match session.stars() {
             3 => (
-                "Timing complete!",
-                "Strong timing; sticking and dynamics not verified.",
+                "Timing complete!".into(),
+                "Strong timing; sticking and dynamics not verified.".into(),
             ),
-            2 => ("Good timing.", "You're on the right track. Keep it up!"),
-            1 => ("Good start!", "Keep building timing consistency."),
-            _ => ("Keep going!", "Every focused attempt moves you forward."),
+            2 => (
+                "Good timing.".into(),
+                "You're on the right track. Keep it up!".into(),
+            ),
+            1 => (
+                "Good start!".into(),
+                "Keep building timing consistency.".into(),
+            ),
+            _ => (
+                "Keep going!".into(),
+                "Every focused attempt moves you forward.".into(),
+            ),
         }
     }
 }
