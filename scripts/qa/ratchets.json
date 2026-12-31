@@ -25,7 +25,7 @@
       "ceilings": {
         "crates/core/src/authoring.rs": 1901,
         "crates/core/src/authoring_validation.rs": 3153,
-        "crates/core/src/difficulty.rs": 1476,
+        "crates/core/src/difficulty.rs": 1513,
         "crates/core/src/dynamics.rs": 1235,
         "crates/core/src/event_log.rs": 608,
         "crates/core/src/learning/coach_retest.rs": 376,

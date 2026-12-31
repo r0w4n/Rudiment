@@ -1516,7 +1516,7 @@
     },
     {
       "id": "pas01_single_stroke_roll",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "foundation",
       "starting_bpm": 60,
       "bpm": 60,
@@ -1540,7 +1540,7 @@
     },
     {
       "id": "pas01_single_stroke_roll",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "gig_ready",
       "starting_bpm": 60,
       "bpm": 80,
@@ -1564,7 +1564,7 @@
     },
     {
       "id": "pas01_single_stroke_roll",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "stretch",
       "starting_bpm": 60,
       "bpm": 100,
@@ -1876,7 +1876,7 @@
     },
     {
       "id": "pas06_double_stroke_open_roll",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "foundation",
       "starting_bpm": 60,
       "bpm": 60,
@@ -1900,7 +1900,7 @@
     },
     {
       "id": "pas06_double_stroke_open_roll",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "gig_ready",
       "starting_bpm": 60,
       "bpm": 80,
@@ -1924,7 +1924,7 @@
     },
     {
       "id": "pas06_double_stroke_open_roll",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "stretch",
       "starting_bpm": 60,
       "bpm": 100,
@@ -2092,7 +2092,7 @@
     },
     {
       "id": "pas09_seven_stroke_roll",
-      "difficulty": "Intermediate",
+      "difficulty": "Advanced",
       "benchmark": "foundation",
       "starting_bpm": 60,
       "bpm": 60,
@@ -2116,7 +2116,7 @@
     },
     {
       "id": "pas09_seven_stroke_roll",
-      "difficulty": "Intermediate",
+      "difficulty": "Advanced",
       "benchmark": "gig_ready",
       "starting_bpm": 60,
       "bpm": 100,
@@ -2140,7 +2140,7 @@
     },
     {
       "id": "pas09_seven_stroke_roll",
-      "difficulty": "Intermediate",
+      "difficulty": "Advanced",
       "benchmark": "stretch",
       "starting_bpm": 60,
       "bpm": 130,
@@ -3172,7 +3172,7 @@
     },
     {
       "id": "pas24_flam_paradiddle",
-      "difficulty": "Advanced",
+      "difficulty": "Intermediate",
       "benchmark": "foundation",
       "starting_bpm": 60,
       "bpm": 60,
@@ -3196,7 +3196,7 @@
     },
     {
       "id": "pas24_flam_paradiddle",
-      "difficulty": "Advanced",
+      "difficulty": "Intermediate",
       "benchmark": "gig_ready",
       "starting_bpm": 60,
       "bpm": 120,
@@ -3220,7 +3220,7 @@
     },
     {
       "id": "pas24_flam_paradiddle",
-      "difficulty": "Advanced",
+      "difficulty": "Intermediate",
       "benchmark": "stretch",
       "starting_bpm": 60,
       "bpm": 160,
@@ -3676,7 +3676,7 @@
     },
     {
       "id": "pas31_drag",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "foundation",
       "starting_bpm": 60,
       "bpm": 60,
@@ -3700,7 +3700,7 @@
     },
     {
       "id": "pas31_drag",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "gig_ready",
       "starting_bpm": 60,
       "bpm": 80,
@@ -3724,7 +3724,7 @@
     },
     {
       "id": "pas31_drag",
-      "difficulty": "Beginner",
+      "difficulty": "Intermediate",
       "benchmark": "stretch",
       "starting_bpm": 60,
       "bpm": 100,
