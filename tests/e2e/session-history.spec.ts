@@ -302,15 +302,26 @@ test('top navigation controls provide 44px touch targets with unobstructed hit a
 // These layers must never rely on backdrop-filter again.
 test('dialog overlays do not use backdrop-filter', async ({ page }) => {
   await page.goto('/');
-  const results = await page.evaluate(() =>
-    ['.drawer-backdrop', '.stats-backdrop', '.result-backdrop', '.delete-confirm-backdrop'].map((selector) => {
-      const element = document.querySelector(selector);
-      return {
-        selector,
-        present: Boolean(element),
-        backdropFilter: element ? getComputedStyle(element).backdropFilter : 'none',
-      };
-    }),
+  const selectors = ['.drawer-backdrop', '.stats-backdrop', '.result-backdrop', '.delete-confirm-backdrop'];
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (expected) => expected.slice(0, 3).every((selector) => document.querySelector(selector)),
+        selectors,
+      ),
+    )
+    .toBe(true);
+  const results = await page.evaluate(
+    (expectedSelectors) =>
+      expectedSelectors.map((selector) => {
+        const element = document.querySelector(selector);
+        return {
+          selector,
+          present: Boolean(element),
+          backdropFilter: element ? getComputedStyle(element).backdropFilter : 'none',
+        };
+      }),
+    selectors,
   );
   for (const result of results) {
     expect(result.backdropFilter, `${result.selector} backdrop-filter`).toBe('none');

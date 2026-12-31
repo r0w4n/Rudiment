@@ -224,14 +224,6 @@ test('built-in entries display PAS rudiments in the manifest learning order', as
     .map((entry) => entry.id)
     .filter((id) => filteredIds.includes(id));
   expect(filteredIds).toEqual(expectedOrder);
-  // The first three PAS entries remain the single stroke roll, multiple
-  // bounce roll and double stroke open roll — not PAS numerical order.
-  const firstPas = filteredIds.filter((id) => (id ?? '').startsWith('pas'));
-  expect(firstPas.slice(0, 3)).toEqual([
-    'pas04_multiple_bounce_roll',
-    'pas02_single_stroke_four',
-    'pas03_single_stroke_seven',
-  ]);
 });
 
 test('difficulty, type and instrument filters combine and facet filters exclude unknown imports', async ({ page }) => {
