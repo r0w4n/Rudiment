@@ -18,11 +18,8 @@ settings and Continue behaviour resolve as before.
   probes. Stage take-counts are 1, 13, 14, 9, 46, 7, 9, 6, 7, 4, 3, 4.
 - `stage_programme.rs` is no longer compiled or referenced, and `stage_map.json`,
   `StageProgrammeBinding` and the programme-only stage-map UI are deleted.
-  The retired `stage_programme.rs` source is moved to
-  `vendor/stage_programme.rs` and deleted in the immediate follow-up so the
-  peer reviewer can fetch the diff (GitHub omits patches above its per-file
-  line limit). `pathway_ui.rs` uses the shared roadmap rendering for Zero to
-  Hero exactly as it does for Foundations.
+  The retired `stage_programme.rs` source is deleted. `pathway_ui.rs` uses the
+  shared roadmap rendering for Zero to Hero exactly as it does for Foundations.
 - Exercise content, bands, tempos and MIDI files are unchanged.
 
 ## Verification
