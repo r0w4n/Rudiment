@@ -47,6 +47,8 @@
             mean_abs_error_ms: None,
             signed_mean_error_ms: None,
             timing_consistency_ms: None,
+            ornament_expected: 0,
+            ornament_detected: 0,
             scoring_version: SCORING_VERSION.into(),
             results,
         };
@@ -96,6 +98,8 @@
             mean_abs_error_ms: None,
             signed_mean_error_ms: None,
             timing_consistency_ms: None,
+            ornament_expected: 0,
+            ornament_detected: 0,
             scoring_version: SCORING_VERSION.into(),
             results,
         }
@@ -207,6 +211,8 @@
             mean_abs_error_ms: None,
             signed_mean_error_ms: None,
             timing_consistency_ms: None,
+            ornament_expected: 0,
+            ornament_detected: 0,
             scoring_version: SCORING_VERSION.into(),
             results,
         }
@@ -616,7 +622,6 @@
         assert_eq!(wide_feedback, Judgement::Good);
         assert_eq!(summary.results[1].judgement, Judgement::Late);
     }
-
     #[test]
     fn note_timing_carries_expected_identity_from_matched_hits() {
         // Bar 3 beat 3 is timeline beat 10 in a 4/4 selection from bar 0; a
@@ -675,14 +680,12 @@
                 },
             ]
         );
-
         let summary = diagnosis_summary_of(results);
         let observation = diagnosis_observation(1, "exercise", &[0, 1, 2, 3],
             PracticeConditions::new(120.0, MetronomeSupport::Click, DEFAULT_GOOD_MS, 100.0),
             4.0, &summary);
         assert_eq!(observation.note_timing.len(), 4);
     }
-
     #[test]
     fn simultaneous_same_voice_notes_keep_distinct_authored_orders() {
         let mut first = diagnosis_hit(Some(10.0), Judgement::Late, Some(80.0));
@@ -691,7 +694,6 @@
         let mut second = diagnosis_hit(Some(10.0), Judgement::Late, Some(90.0));
         second.expected_id = Some("second-snare".into());
         second.midi_note = Some(40);
-
         let notes = diagnosis_note_timing(&[first, second], 4.0, &[0, 1, 2, 3]);
         assert_eq!(notes.len(), 2);
         assert_eq!(notes[0].authored_order, 0);
@@ -700,7 +702,6 @@
             && note.offset_micro_beats == 2_000_000
             && note.outcome == NoteTimingOutcome::Late));
     }
-
     #[test]
     fn note_timing_keeps_source_numbering_on_a_noncontiguous_selection() {
         // Performed bars 1 and 3: timeline beat 10 (timeline bar 2) is source
@@ -719,7 +720,6 @@
         assert_eq!(notes[0].outcome, NoteTimingOutcome::Late);
         assert_eq!(notes[0].authored_order, 14);
     }
-
     #[test]
     fn repeated_note_hits_in_one_pass_aggregate_with_a_count() {
         // Two loops over a 2-bar selection: source bar 1 beat 1 is late in

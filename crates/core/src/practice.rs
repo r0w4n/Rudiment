@@ -721,6 +721,7 @@ pub struct ScoringHit {
     pub articulation: Articulation,
     pub velocity: u8,
     pub note: u8,
+    pub grace: bool,
 }
 
 impl From<&ExpectedHit> for ScoringHit {
@@ -732,6 +733,7 @@ impl From<&ExpectedHit> for ScoringHit {
             articulation: hit.articulation,
             velocity: hit.velocity,
             note: hit.note,
+            grace: hit.grace,
         }
     }
 }
@@ -759,6 +761,7 @@ pub fn expanded_sequence_scoring_hits(
             articulation: hit.articulation,
             velocity: hit.velocity,
             note: hit.note,
+            grace: hit.grace,
         });
     });
     result.sort_by(|left, right| left.beat.total_cmp(&right.beat));
@@ -2394,7 +2397,6 @@ mod tests {
             0.0
         );
     }
-
     #[test]
     fn musical_boundaries_accept_bar_and_repetition_boundaries() {
         let sequence = BarSequence::new(&exercise(4), &[1, 2]);
@@ -2405,7 +2407,6 @@ mod tests {
         assert!(!sequence.is_musical_boundary(3.999));
         assert!(!sequence.is_musical_boundary(0.0)); // before origin
     }
-
     #[test]
     fn seamless_transition_validates_the_boundary_and_keeps_target_scope() {
         let exercise = exercise(4);
@@ -2424,7 +2425,6 @@ mod tests {
                 .preparation_beats(running.bar_beats()),
             0.0
         );
-
         assert_eq!(
             SeamlessTransition::new(&exercise, &running, 5.0, &target, tempo),
             Err(TransitionError::NotAMusicalBoundary)

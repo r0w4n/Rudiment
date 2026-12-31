@@ -1258,6 +1258,8 @@ mod tests {
             mean_abs_error_ms: None,
             signed_mean_error_ms: None,
             timing_consistency_ms: None,
+            ornament_expected: 0,
+            ornament_detected: 0,
             scoring_version: SCORING_VERSION.into(),
             results: vec![],
         }
@@ -2744,7 +2746,6 @@ mod tests {
             ],
         ),
     ];
-
     #[test]
     fn pathway_stage_ids_are_stable() {
         for (path_id, expected) in PATHWAY_STAGE_IDS {
@@ -2757,7 +2758,6 @@ mod tests {
             assert_eq!(&actual, expected, "{path_id}");
         }
     }
-
     #[test]
     fn pathway_step_sequences_survive_the_family_split() {
         let actual: Vec<(&str, Vec<(&str, usize)>)> = learning_paths()

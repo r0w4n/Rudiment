@@ -9,6 +9,7 @@
                 articulation: Articulation::Center,
                 velocity: 100,
                 note: 38,
+                grace: false,
             })
             .collect()
     }
@@ -697,7 +698,6 @@
         assert!(!remove_drained_events(&mut projection, &[]));
         assert_eq!(projection.len(), 2);
     }
-
     /// Quantify the projection cost that each visual commit serializes at
     /// early, middle and late positions of a long iteration. This is a
     /// labelled proxy: serde_json bytes here stand in for the

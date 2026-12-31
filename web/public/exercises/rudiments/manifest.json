@@ -4620,7 +4620,7 @@
     {
       "id": "pas20_flam",
       "title": "Flam",
-      "description": "PAS 20: Flam. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 20: Flam. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams"],
@@ -4648,7 +4648,7 @@
         }
       ],
       "grace_note_count": 12,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas20_flam",
@@ -4710,12 +4710,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas21_flam_accent",
       "title": "Flam Accent",
-      "description": "PAS 21: Flam Accent. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 21: Flam Accent. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -4773,7 +4775,7 @@
         }
       ],
       "grace_note_count": 8,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas21_flam_accent",
@@ -4839,12 +4841,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas22_flam_tap",
       "title": "Flam Tap",
-      "description": "PAS 22: Flam Tap. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 22: Flam Tap. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -4890,7 +4894,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas22_flam_tap",
@@ -4956,12 +4960,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas23_flamacue",
       "title": "Flamacue",
-      "description": "PAS 23: Flamacue. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 23: Flamacue. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -5013,7 +5019,7 @@
         }
       ],
       "grace_note_count": 8,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas23_flamacue",
@@ -5079,12 +5085,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas24_flam_paradiddle",
       "title": "Flam Paradiddle",
-      "description": "PAS 24: Flam Paradiddle. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 24: Flam Paradiddle. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents", "paradiddles"],
@@ -5154,7 +5162,7 @@
         }
       ],
       "grace_note_count": 8,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas24_flam_paradiddle",
@@ -5220,12 +5228,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas25_single_flammed_mill",
       "title": "Single Flammed Mill",
-      "description": "PAS 25: Single Flammed Mill. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 25: Single Flammed Mill. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -5295,7 +5305,7 @@
         }
       ],
       "grace_note_count": 8,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas25_single_flammed_mill",
@@ -5361,12 +5371,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas26_flam_paradiddle_diddle",
       "title": "Flam Paradiddle-diddle",
-      "description": "PAS 26: Flam Paradiddle-diddle. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 26: Flam Paradiddle-diddle. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents", "paradiddles"],
@@ -5460,7 +5472,7 @@
         }
       ],
       "grace_note_count": 8,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas26_flam_paradiddle_diddle",
@@ -5526,12 +5538,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas27_pataflafla",
       "title": "Pataflafla",
-      "description": "PAS 27: Pataflafla. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 27: Pataflafla. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -5601,7 +5615,7 @@
         }
       ],
       "grace_note_count": 16,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas27_pataflafla",
@@ -5667,12 +5681,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas28_swiss_army_triplet",
       "title": "Swiss Army Triplet",
-      "description": "PAS 28: Swiss Army Triplet. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 28: Swiss Army Triplet. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -5730,7 +5746,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas28_swiss_army_triplet",
@@ -5796,12 +5812,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas29_inverted_flam_tap",
       "title": "Inverted Flam Tap",
-      "description": "PAS 29: Inverted Flam Tap. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 29: Inverted Flam Tap. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -5871,7 +5889,7 @@
         }
       ],
       "grace_note_count": 16,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas29_inverted_flam_tap",
@@ -5937,12 +5955,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas30_flam_drag",
       "title": "Flam Drag",
-      "description": "PAS 30: Flam Drag. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 30: Flam Drag. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["flams", "accents"],
@@ -5988,7 +6008,7 @@
         }
       ],
       "grace_note_count": 8,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the flam technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras. The middle measured double in PAS30 remains an individual measured stroke, not a grace pair.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas30_flam_drag",
@@ -6054,12 +6074,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas31_drag",
       "title": "Drag",
-      "description": "PAS 31: Drag. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 31: Drag. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags"],
@@ -6087,7 +6109,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas31_drag",
@@ -6149,12 +6171,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas32_single_drag_tap",
       "title": "Single Drag Tap",
-      "description": "PAS 32: Single Drag Tap. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 32: Single Drag Tap. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents"],
@@ -6188,7 +6212,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas32_single_drag_tap",
@@ -6254,12 +6278,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas33_double_drag_tap",
       "title": "Double Drag Tap",
-      "description": "PAS 33: Double Drag Tap. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 33: Double Drag Tap. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents"],
@@ -6299,7 +6325,7 @@
         }
       ],
       "grace_note_count": 32,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas33_double_drag_tap",
@@ -6365,12 +6391,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas34_lesson_25",
       "title": "Lesson 25",
-      "description": "PAS 34: Lesson 25. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 34: Lesson 25. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents"],
@@ -6410,7 +6438,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas34_lesson_25",
@@ -6476,7 +6504,9 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas35_single_dragadiddle",
@@ -6603,7 +6633,7 @@
     {
       "id": "pas36_drag_paradiddle_1",
       "title": "Drag Paradiddle #1",
-      "description": "PAS 36: Drag Paradiddle #1. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 36: Drag Paradiddle #1. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents", "paradiddles"],
@@ -6655,7 +6685,7 @@
         }
       ],
       "grace_note_count": 16,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas36_drag_paradiddle_1",
@@ -6721,12 +6751,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas37_drag_paradiddle_2",
       "title": "Drag Paradiddle #2",
-      "description": "PAS 37: Drag Paradiddle #2. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 37: Drag Paradiddle #2. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents", "paradiddles"],
@@ -6784,7 +6816,7 @@
         }
       ],
       "grace_note_count": 32,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas37_drag_paradiddle_2",
@@ -6850,12 +6882,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas38_single_ratamacue",
       "title": "Single Ratamacue",
-      "description": "PAS 38: Single Ratamacue. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 38: Single Ratamacue. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents"],
@@ -6901,7 +6935,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas38_single_ratamacue",
@@ -6967,12 +7001,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas39_double_ratamacue",
       "title": "Double Ratamacue",
-      "description": "PAS 39: Double Ratamacue. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 39: Double Ratamacue. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents"],
@@ -7024,7 +7060,7 @@
         }
       ],
       "grace_note_count": 32,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas39_double_ratamacue",
@@ -7090,12 +7126,14 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "pas40_triple_ratamacue",
       "title": "Triple Ratamacue",
-      "description": "PAS 40: Triple Ratamacue. Four-bar fixed-tempo practice arrangement.",
+      "description": "PAS 40: Triple Ratamacue. Four-bar fixed-tempo practice arrangement. Written grace notes are an exact-spacing timing study; the technique goal is even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing.",
       "difficulty": "Advanced",
       "exercise_type": "Rudiment",
       "technique_tags": ["drags", "accents"],
@@ -7153,7 +7191,7 @@
         }
       ],
       "grace_note_count": 24,
-      "limitations": "Grace strokes use fixed 24-tick spacing (drag: two), velocity 50 and short note gates; exact acoustic spacing/quality is not assessed. Application grace-note rendering and scoring need integration testing.",
+      "limitations": "Written grace notes are an exact-spacing timing study only; exact millisecond placement is not the drag technique standard. The scored model assesses the principal pulse independently from ornament evidence; plausible soft preceding strokes are reported separately as partial/unassessed ornament evidence rather than scored timing. Missing or filtered graces do not lower principal timing credit or become unexplained extras.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas40_triple_ratamacue",
@@ -7219,7 +7257,9 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
       "id": "single-paradiddle",

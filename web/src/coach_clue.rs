@@ -313,6 +313,8 @@ mod tests {
             mean_abs_error_ms: Some(10.0),
             signed_mean_error_ms: Some(-8.0),
             timing_consistency_ms: Some(4.0),
+            ornament_expected: 0,
+            ornament_detected: 0,
             scoring_version: "v4".into(),
             results: vec![],
         }
@@ -495,7 +497,6 @@ mod tests {
         let base = record("eligible", "2026-12-24T00:00:00.000Z");
         let context = context();
         assert!(is_candidate(&base, &context));
-
         let mut changed = base.clone();
         changed.exercise_hash.clear();
         assert!(!is_candidate(&changed, &context));
@@ -528,7 +529,6 @@ mod tests {
         changed.ended_at = "2026-11-26T23:59:59.999Z".into();
         assert!(!is_candidate(&changed, &context));
     }
-
     #[test]
     fn latest_verified_comparable_performance_beats_the_exceptional_older_run() {
         let older = record("best", "2026-12-20T00:00:00.000Z");

@@ -154,7 +154,6 @@ pub(super) fn session_start_ms_at_beat(
 ) -> f64 {
     start_ms - elapsed_ms_at_beat(offset, bpm, tempo_map)
 }
-
 /// Resolve the authoritative scoring origin for one transport frame.
 ///
 /// The run has exactly one origin: the performance time of timeline beat 0.
@@ -178,7 +177,6 @@ pub(super) fn frame_origin_ms(
         _ => session_start_ms,
     }
 }
-
 /// Resolve a count-in origin rebase.
 ///
 /// A tempo change during the count-in legitimately moves the first practice
@@ -198,7 +196,6 @@ pub(super) fn count_in_origin_shift(
         _ => None,
     }
 }
-
 #[cfg(test)]
 pub(super) fn bar_attempt_is_good(
     expected_count: usize,
@@ -222,7 +219,6 @@ pub(super) fn bar_attempt_is_good(
                 }
         })
 }
-
 #[cfg(test)]
 pub(super) fn include_failed_repeat_attempts(
     summary: &mut SessionSummary,
@@ -294,7 +290,6 @@ pub(super) fn include_failed_repeat_attempts(
             / 10.0
     });
 }
-
 /// Running aggregate over the attempt summaries of one repeat-practice run.
 ///
 /// Combining attempt summaries is a pure function, so each attempt is folded
@@ -310,6 +305,8 @@ pub(super) struct RepeatAttemptAggregate {
     matched: usize,
     extras: usize,
     wrong_instrument: usize,
+    ornament_expected: usize,
+    ornament_detected: usize,
     score_sum: f64,
     error_count: usize,
     error_sum: f64,
@@ -323,18 +320,18 @@ pub(super) struct RepeatAttemptAggregate {
     early: usize,
     late: usize,
 }
-
 impl RepeatAttemptAggregate {
     pub(super) fn is_empty(&self) -> bool {
         self.attempts == 0
     }
-
     /// Folds one completed attempt into the running totals. The arithmetic
     /// mirrors `summary_from_results` so the combined aggregate matches the
     /// previous all-at-once combination.
     pub(super) fn push(&mut self, summary: &SessionSummary) {
         self.attempts += 1;
         self.expected += summary.expected;
+        self.ornament_expected += summary.ornament_expected;
+        self.ornament_detected += summary.ornament_detected;
         for result in &summary.results {
             if result.judgement == Judgement::Extra {
                 self.extras += 1;
@@ -378,7 +375,6 @@ impl RepeatAttemptAggregate {
             }
         }
     }
-
     pub(super) fn summary(&self) -> SessionSummary {
         let matched = self.matched;
         let missed = self.expected.saturating_sub(matched);
@@ -408,11 +404,12 @@ impl RepeatAttemptAggregate {
             mean_abs_error_ms,
             signed_mean_error_ms,
             timing_consistency_ms,
+            ornament_expected: self.ornament_expected,
+            ornament_detected: self.ornament_detected,
             scoring_version: SCORING_VERSION.into(),
             results: Vec::new(),
         }
     }
-
     pub(super) fn aggregates(&self) -> SessionAggregates {
         let summary = self.summary();
         SessionAggregates {
@@ -425,7 +422,6 @@ impl RepeatAttemptAggregate {
         }
     }
 }
-
 #[cfg(test)]
 pub(super) fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary {
     let expected = summaries.iter().map(|summary| summary.expected).sum();
@@ -433,9 +429,17 @@ pub(super) fn combined_summaries(summaries: &[SessionSummary]) -> SessionSummary
         .iter()
         .flat_map(|summary| summary.results.iter().cloned())
         .collect();
-    summary_from_results(expected, results)
+    let mut combined = summary_from_results(expected, results);
+    combined.ornament_expected = summaries
+        .iter()
+        .map(|summary| summary.ornament_expected)
+        .sum();
+    combined.ornament_detected = summaries
+        .iter()
+        .map(|summary| summary.ornament_detected)
+        .sum();
+    combined
 }
-
 pub(super) fn confirmed_attempt_is_good(
     summary: &SessionSummary,
     tolerance: RepeatTolerance,
@@ -464,7 +468,6 @@ pub(super) fn confirmed_attempt_is_good(
                 RepeatTolerance::Strict => result.judgement == Judgement::Perfect,
             })
 }
-
 #[cfg(test)]
 pub(super) struct LiveTimingContext<'a> {
     pub(super) session_start_ms: f64,
@@ -474,7 +477,6 @@ pub(super) struct LiveTimingContext<'a> {
     pub(super) latency_ms: f64,
     pub(super) config: ScoringConfig,
 }
-
 #[cfg(test)]
 pub(super) fn live_judgement_for_hit(
     expected: &[ExpectedHit],
@@ -513,7 +515,6 @@ pub(super) fn live_judgement_for_hit(
                 .total_cmp(&right_error.abs())
                 .then_with(|| left_hit.beat.total_cmp(&right_hit.beat))
         });
-
     if let Some((hit, error_ms)) = nearest {
         matched_expected_ids.insert(hit.id.clone());
         let judgement = context.config.classify(error_ms);
@@ -536,7 +537,6 @@ pub(super) fn live_judgement_for_hit(
             suppressed: false,
         };
     }
-
     let wrong_instrument = expected.iter().any(|hit| {
         hit.instrument != observed.instrument
             && !matched_expected_ids.contains(&hit.id)
