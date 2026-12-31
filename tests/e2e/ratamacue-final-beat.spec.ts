@@ -42,7 +42,7 @@ async function tickables(page: Page): Promise<RowTickable[]> {
     const result: RowTickable[] = [];
     for (const group of svg.querySelectorAll('.score-note[data-vex-beats]')) {
       const element = group as HTMLElement;
-      const box = group.getBBox();
+      const box = (group as unknown as SVGGraphicsElement).getBBox();
       result.push({
         row: Number(element.dataset.systemRow ?? rowFor(box.y + box.height / 2)),
         beats: Number(element.dataset.vexBeats),
@@ -57,7 +57,7 @@ async function tickables(page: Page): Promise<RowTickable[]> {
     }
     for (const group of svg.querySelectorAll('[data-score-rest][data-vex-beats]')) {
       const element = group as HTMLElement;
-      const box = group.getBBox();
+      const box = (group as unknown as SVGGraphicsElement).getBBox();
       result.push({
         row: Number(element.dataset.systemRow ?? rowFor(box.y + box.height / 2)),
         beats: Number(element.dataset.vexBeats),
