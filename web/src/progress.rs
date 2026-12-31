@@ -218,19 +218,16 @@ pub(super) fn achievement_copy(session: &SessionRecord) -> (&'static str, &'stat
     if session.mastery() {
         (
             "Timing complete!",
-            "Every expected note landed cleanly. Timing only; sticking and dynamics are not verified.",
+            "Timing only; sticking and dynamics are not verified.",
         )
     } else {
         match session.stars() {
             3 => (
                 "Timing complete!",
-                "Strong timing work — sticking and dynamics are not verified.",
+                "Strong timing; sticking and dynamics not verified.",
             ),
             2 => ("Good timing.", "You're on the right track. Keep it up!"),
-            1 => (
-                "Good start!",
-                "Keep building timing consistency one run at a time.",
-            ),
+            1 => ("Good start!", "Keep building timing consistency."),
             _ => ("Keep going!", "Every focused attempt moves you forward."),
         }
     }

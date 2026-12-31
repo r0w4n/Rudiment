@@ -1813,7 +1813,7 @@
       "id": "pas01_single_stroke_roll",
       "title": "Single Stroke Roll",
       "description": "PAS 1: Single Stroke Roll. Four-bar fixed-tempo practice arrangement.",
-      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.",
+      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["rolls", "singles"],
@@ -2057,7 +2057,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas03_single_stroke_seven",
@@ -2188,7 +2188,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas04_multiple_bounce_roll",
@@ -2303,7 +2303,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Hand-pulse timing study (scored, optional): only each written pulse landing is timed. Rebound strikes count as extra hits and lower this timing score. This score is not evidence of buzz technique and is not required for PAS or Zero to Hero progress.",
+      "practice_cue": "Hand-pulse timing study (scored, optional): only each written pulse landing is timed. Rebound strikes count as extra hits and lower this timing score. This score is not evidence of buzz technique and is not required for PAS or Zero to Hero progress.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Technique lesson (unscored): multiple-bounce drill. Start with relaxed individual buzzes on one hand pulse, then join them with overlapping transitions between hands by sound. No score, saved history, stars or verified buzz quality."
     },
     {
@@ -2429,13 +2429,13 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas06_double_stroke_open_roll",
       "title": "Double Stroke Open Roll",
       "description": "PAS 6: Double Stroke Open Roll. Four-bar fixed-tempo practice arrangement.",
-      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.",
+      "practice_cue": "Beginner roll entry target: 60 BPM (8 strokes per second aggregate across both hands). Prepare with F04 Singles - sixteenths at 60-100 BPM (4 to 6.7 strokes/s) and F06 Doubles - sixteenths at 60-100 BPM (same onset rate, harder sticking). If the 60 BPM roll is uneven, slow the roll to 45 BPM (6 strokes/s) as a preparatory step before returning to 60 BPM. The 100 BPM stretch is a later goal, not the beginner entry target.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "difficulty": "Intermediate",
       "exercise_type": "Rudiment",
       "technique_tags": ["rolls", "doubles"],
@@ -2691,7 +2691,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas08_six_stroke_roll",
@@ -2821,7 +2821,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: successive accents fall in the same hand across the join. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas09_seven_stroke_roll",
@@ -2957,7 +2957,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas10_nine_stroke_roll",
@@ -3105,7 +3105,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas11_ten_stroke_roll",
@@ -3259,7 +3259,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas12_eleven_stroke_roll",
@@ -3419,7 +3419,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas13_thirteen_stroke_roll",
@@ -3591,7 +3591,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas14_fifteen_stroke_roll",
@@ -3775,7 +3775,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas15_seventeen_stroke_roll",
@@ -3971,7 +3971,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas16_single_paradiddle",
@@ -4112,7 +4112,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas17_double_paradiddle",
@@ -4277,7 +4277,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas18_triple_paradiddle",
@@ -4466,7 +4466,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas19_single_paradiddle_diddle",
@@ -4631,7 +4631,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics."
+      "practice_cue": "Timing study: follow the written pulse and subdivision; stars assess measured timing only, not sticking or dynamics. Join note: the mirrored transition creates three consecutive lefts at sixteenth spacing (ticks 480, 600, 720); teach same-lead repetition first or label this transition. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement."
     },
     {
       "id": "pas20_flam",
@@ -4727,7 +4727,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -4858,7 +4858,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Displaced note: groups of three over straight eighth-note pulses in 4/4; flam accents land on the and of 1 and on 3; teach compound pulse first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -4977,7 +4977,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5102,7 +5102,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5245,7 +5245,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5388,7 +5388,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5555,7 +5555,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5698,7 +5698,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5829,7 +5829,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: two groups per lead. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -5972,7 +5972,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6091,7 +6091,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the flam technique standard. Listening and technique goal: broadened attack for a flam: both hands land almost together as one thicker principal stroke, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Displaced note: groups of three split the middle pulse; do not count evenly spaced contacts. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work relaxed broadened attacks with both hands landing together by listening for an even flam sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6188,7 +6188,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6295,7 +6295,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6408,7 +6408,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6521,7 +6521,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score. Join note: lead changes across cell joins; name the lead change and demonstrate a steady lead first. Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6768,7 +6768,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -6899,7 +6899,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -7018,7 +7018,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -7143,7 +7143,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
@@ -7274,7 +7274,7 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.",
+      "practice_cue": "Exact-spacing grace reading is a timing study (scored, optional): the small notes show one reading to practise pulse precision, not the drag technique standard. Listening and technique goal: even soft double: two relaxed, quiet strokes leading into the principal, judged by sound rather than exact millisecond spacing. Use free unscored technique practice to work the sound without timing targets; scored feedback assesses the principal pulse separately, and ornament evidence is reported as partial/unassessed rather than as a measured precision score.  Practice note: pulse/subdivision is the written grid; name the hand that leads at each bar/cell join; listen for even spacing and accent placement; stars assess measured timing only. Optional checklist (not scored): lead hand, even second stroke, accent placement.",
       "unscored_drill": "Free unscored technique practice: work slow, even soft doubles into each principal by listening for an even drag sound, not for exact grace spacing. Hits are not scored and no result is saved."
     },
     {
