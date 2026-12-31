@@ -124,7 +124,6 @@ pub(super) fn groove_definition() -> LearningPathDefinition {
                 ],
             ],
             curated_order: Vec::new(),
-            stage_programme: None,
         },
         stages: vec![
             LearningStageDefinition {

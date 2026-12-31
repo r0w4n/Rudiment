@@ -22,12 +22,6 @@ pub(super) fn saturating_i32(value: f64) -> i32 {
     value as i32
 }
 
-/// Truncates a catalogue stage index to the `u8` stage id used by the UI.
-#[allow(clippy::cast_possible_truncation)]
-pub(super) fn stage_index_u8(index: usize) -> u8 {
-    index as u8
-}
-
 /// Converts a count to `f64`; app counts stay well below 2^52.
 #[allow(clippy::cast_precision_loss)]
 pub(super) fn count_as_f64(value: usize) -> f64 {

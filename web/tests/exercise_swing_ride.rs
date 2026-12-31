@@ -36,10 +36,6 @@ fn manifest() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("manifest.json")).unwrap())
         .unwrap()
 }
-fn stage_map() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap())
-        .unwrap()
-}
 fn profiles() -> AuthoringCatalogue {
     serde_json::from_str(
         &std::fs::read_to_string(exercise_dir().join("authoring-profiles.json")).unwrap(),
@@ -643,106 +639,5 @@ fn stage8_swing_family_proves_ride_gaps_pedal_onsets_and_independent_snare_rests
             );
             assert_ne!(name, "syncopation");
         }
-    }
-
-    // Stage map: both swing outcomes are primary and stage 8 carries explicit
-    // contrasts and the G05 return objective. No assessment probe is added.
-    let map = stage_map();
-    let stage8 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 8)
-        .unwrap();
-    assert_eq!(stage8["unseen_evidence"], false);
-    assert_eq!(stage8["missing_outcomes"], serde_json::json!([]));
-    assert!(
-        stage8["first_teaching_ids"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v == RIDE)
-    );
-    for id in [CHANGED, PEDAL, TRANSFER] {
-        assert!(
-            stage8["consolidation_application_ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|v| v == id)
-        );
-    }
-    let outcomes: BTreeSet<&str> = stage8["observable_outcomes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|o| o["key"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        outcomes,
-        BTreeSet::from(["compound-meter", "swing-repertoire"])
-    );
-    assert!(
-        stage8["evidence"]
-            .to_string()
-            .to_lowercase()
-            .contains("contrast"),
-        "stage evidence states explicit contrasts"
-    );
-    for (id, role) in [
-        (RIDE, "first_teaching"),
-        (CHANGED, "consolidation_application"),
-        (PEDAL, "consolidation_application"),
-        (TRANSFER, "consolidation_application"),
-    ] {
-        let assignment = map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["id"] == id)
-            .expect("stage 8 swing assignment");
-        assert_eq!(assignment["stage"], 8);
-        assert_eq!(assignment["disposition"], "primary");
-        assert_eq!(assignment["role"], role);
-        assert_eq!(assignment["outcome_key"], "swing-repertoire");
-        assert_eq!(assignment["family"], "swing-ride-time");
-        assert!(assignment["reason"].as_str().is_some_and(|r| !r.is_empty()));
-    }
-    let revisit = map["revisits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["occurrence_key"] == "stage-8-g05-swing-transfer")
-        .expect("G05 stage 8 revisit");
-    assert!(
-        revisit["objective"]
-            .as_str()
-            .unwrap()
-            .to_lowercase()
-            .contains("swing")
-    );
-    assert!(
-        revisit["changed_demand"]
-            .as_str()
-            .unwrap()
-            .to_lowercase()
-            .contains("contrast")
-    );
-    assert_eq!(
-        map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|a| a["disposition"] == "held_out_probe"
-                && a["id"].as_str().is_some_and(|id| id.starts_with("s08_")))
-            .count(),
-        0,
-        "no swing assessment probe"
-    );
-    for id in [RIDE, CHANGED, PEDAL, TRANSFER] {
-        assert_ne!(
-            profile(id).role,
-            rudiment_core::authoring::LearningRole::Assessment
-        );
     }
 }

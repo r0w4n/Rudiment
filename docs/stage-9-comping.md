@@ -71,12 +71,12 @@ Triplet positions are `q = 0..11` (`q = 3 * beat + t`). Each study adds:
 
 ```sh
 cargo test -p rudiment-web --locked --test exercise_comping
-cargo test -p rudiment-web --locked --test stage_map
 cargo test -p rudiment-web --locked --bin rudiment-web
 ```
 
-Expected: `exercise_comping` 1 passed (including missing/doubled backing-line
-mutations, wrong-voice scoring fixture, fixed-time and limb-feasibility checks);
-`stage_map` 4 passed; binary tests 290 passed, 1 ignored at Z05c (291 passed,
-1 ignored after Z05d), including the stage 9 equipment alternative,
-missing-outcome reason, bypass and shared-history test.
+Historical slice snapshot (before issue #820 removed the stage programme):
+`exercise_comping` 1 passed (including missing/doubled backing-line mutations,
+wrong-voice scoring fixture, fixed-time and limb-feasibility checks); binary
+tests were 290 passed, 1 ignored at Z05c (291 passed after Z05d), including the
+stage 9 equipment alternative, missing-outcome reason, bypass and
+shared-history test.

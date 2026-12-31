@@ -85,8 +85,6 @@ mod presentation;
 mod progress;
 mod records;
 mod settings;
-#[allow(dead_code)]
-mod stage_programme;
 mod startup_session;
 mod tempo_controls;
 mod warm_up;
@@ -1282,12 +1280,6 @@ fn App() -> impl IntoView {
             cancel_exercise_load();
         }
     });
-    // Z03b: the stage of the last loaded stage-map step (for returning from
-    // results to the intended stage) and the stage to focus when the stage map
-    // reopens. Session-only UI state; the journey itself still resumes through
-    // the existing active_pathway setting.
-    let learning_stage_index: RwSignal<Option<u8>> = RwSignal::new(None);
-    let focused_stage: RwSignal<Option<u8>> = RwSignal::new(None);
     let pending_import_delete = RwSignal::new(None::<(String, String)>);
     let pending_clear_history = RwSignal::new(false);
     let history_import_status = RwSignal::new(None::<String>);
@@ -1313,7 +1305,6 @@ fn App() -> impl IntoView {
         learning_paths_open,
         learning_paths_detail,
         selected_learning_path,
-        focused_stage,
         history,
     );
     // Playhead-smoothness diagnostics: session-only switches seeded from the
@@ -1361,7 +1352,6 @@ fn App() -> impl IntoView {
         learning_paths_detail,
         pending_path_load,
         active_pathway,
-        learning_stage_index,
     });
     let auto_show_statistics = RwSignal::new(true);
     let auto_reset_on_miss = RwSignal::new(false);
@@ -4834,7 +4824,6 @@ fn App() -> impl IntoView {
     let clear_announcement_after_for_file = clear_path_announcement_after.clone();
     let path_advance_load_flag_for_file = path_advance_load_flag.clone();
     let cancel_startup_for_file = cancel_startup_session.clone();
-    let learning_stage_index_for_file = learning_stage_index;
     let touch_hydration_for_file = touch_hydration.clone();
     let file_callback: Rc<MidiFileCallback> = Rc::new(Closure::wrap(Box::new(
         move |bytes: Uint8Array,
@@ -4900,9 +4889,6 @@ fn App() -> impl IntoView {
             warm_up_active.set(false);
             let initiated_path = pending_path_load.get_untracked();
             pending_path_load.set(None);
-            if initiated_path.is_none() {
-                learning_stage_index_for_file.set(None);
-            }
             path_origin_for_file.set(initiated_path.clone());
             technique_drill_for_file.set(false);
             // Issue 284: an advancement's own load re-states the announcement
@@ -6880,7 +6866,6 @@ fn App() -> impl IntoView {
                   displayed_result,
                   historical_result,
                   learning_path_origin,
-                  selected_learning_path,
                   history,
                   path_announcement,
                   path_advance_paused,
@@ -6893,8 +6878,6 @@ fn App() -> impl IntoView {
                   result_dismiss_after_ms,
                   learning_paths_open,
                   learning_paths_detail,
-                  focused_stage,
-                  learning_stage_index,
                 })}
                 </div>
                 <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();technique_drill.set(false);result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
@@ -7012,8 +6995,6 @@ fn App() -> impl IntoView {
           active_pathway,
           learning_path_origin,
           pending_path_load,
-          focused_stage,
-          learning_stage_index,
           touch_pathway,
         })}
 

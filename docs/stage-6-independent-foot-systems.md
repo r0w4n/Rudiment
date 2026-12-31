@@ -37,18 +37,15 @@ or simultaneous foot attacks. No fallback silently substitutes kit evidence.
 `web/tests/exercise_independent_foot_systems.rs` reconstructs all four studies
 from the musical brief, compares the parsed event sets and profile events,
 checks every RF/LF/LH/RH assignment, checks both pedal-only and simultaneous
-foot attacks, checks equipment and pad guidance, verifies the stage-map
-publication order and revisits, and rejects mutations that collapse the new LF
+foot attacks, checks equipment and pad guidance, and rejects mutations that collapse the new LF
 pedal onto an existing RF kick rhythm, move a pedal event to a hand limb, or
 drop pedal-only attacks from the MIDI evidence.
 
 ```sh
 cargo test -p rudiment-web --locked --test exercise_independent_foot_systems
-cargo test -p rudiment-web --locked --bin rudiment-web stage_programme
-cargo test -p rudiment-web --locked --test stage_map
+cargo test -p rudiment-web --locked --bin rudiment-web learning_paths
 ```
 
-Expected in this checkout: `exercise_independent_foot_systems` 1 passed;
-`stage_programme` 15 passed; `stage_map` 4 passed. The stage-map markdown is
-regenerated with
-`UPDATE_STAGE_MAP=1 cargo test -p rudiment-web --locked --test stage_map`.
+Expected in this checkout: `exercise_independent_foot_systems` 1 passed and
+the learning-path tests pass. The stage programme and stage map were removed
+in issue #820; Zero to Hero is now a curated playlist.

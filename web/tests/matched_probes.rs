@@ -38,10 +38,6 @@ fn manifest() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("manifest.json")).unwrap())
         .unwrap()
 }
-fn stage_map() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap())
-        .unwrap()
-}
 fn profiles() -> AuthoringCatalogue {
     serde_json::from_str(
         &std::fs::read_to_string(exercise_dir().join("authoring-profiles.json")).unwrap(),
@@ -484,43 +480,7 @@ fn matched_probes_are_equal_demand_original_and_separate_from_cycles_and_browsin
             );
         }
     }
-
-    // Stage map: assessment dispositions are held out, never primary, and the
-    // special case records the probe bank.
-    let map = stage_map();
-    for probe in [PULSE_PROBE, GHOST_PROBE, FOOT_PROBE, S04_PROBE] {
-        let assignment = map["assignments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|a| a["id"] == probe)
-            .unwrap();
-        assert_eq!(assignment["disposition"], "held_out_probe", "{probe}");
-        assert_eq!(assignment["role"], "assessment_probe", "{probe}");
-    }
-    let special = map["special_cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["key"] == "matched-assessment-probes")
-        .unwrap();
-    for probe in [PULSE_PROBE, GHOST_PROBE, FOOT_PROBE, S04_PROBE] {
-        assert!(
-            special["ids"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|id| id == probe)
-        );
-    }
-    assert!(
-        special["description"]
-            .as_str()
-            .unwrap()
-            .contains("known or uncertain")
-    );
 }
-
 #[test]
 fn historical_exposure_is_known_or_uncertain_never_automatic_unseen() {
     // Minimal exposure observations; unrelated session fields are not part of

@@ -119,13 +119,12 @@ pub(super) struct PathAdvanceInputs {
     pub(super) learning_paths_detail: RwSignal<bool>,
     pub(super) pending_path_load: RwSignal<Option<String>>,
     pub(super) active_pathway: RwSignal<Option<String>>,
-    pub(super) learning_stage_index: RwSignal<Option<u8>>,
 }
 
 /// The countdown handles App still reads. Internal generation state stays in
 /// this module so there is exactly one token, epoch, load flag and fire action.
 pub(super) struct PathAdvanceBindings {
-    pub(super) path_advance_target: RwSignal<Option<(&'static str, &'static str, u8)>>,
+    pub(super) path_advance_target: RwSignal<Option<(&'static str, &'static str)>>,
     pub(super) path_announcement: RwSignal<Option<AdaptiveSplash>>,
     pub(super) clear_path_announcement: Rc<dyn Fn()>,
     pub(super) show_path_announcement: Rc<dyn Fn(AdaptiveSplash)>,
@@ -151,11 +150,9 @@ pub(super) fn init_path_advance(inputs: PathAdvanceInputs) -> PathAdvanceBinding
         learning_paths_detail,
         pending_path_load,
         active_pathway,
-        learning_stage_index,
     } = inputs;
     let path_advance_token: Rc<Cell<u64>> = Rc::new(Cell::new(0));
-    let path_advance_target: RwSignal<Option<(&'static str, &'static str, u8)>> =
-        RwSignal::new(None);
+    let path_advance_target: RwSignal<Option<(&'static str, &'static str)>> = RwSignal::new(None);
     let path_advance_deadline: RwSignal<Option<f64>> = RwSignal::new(None);
     let path_advance_paused: RwSignal<bool> = RwSignal::new(false);
     let path_advance_remaining: RwSignal<Option<f64>> = RwSignal::new(None);
@@ -239,8 +236,7 @@ pub(super) fn init_path_advance(inputs: PathAdvanceInputs) -> PathAdvanceBinding
         let cancel = cancel_path_advance.clone();
         let load_flag = path_advance_load_flag.clone();
         Rc::new(move || {
-            let Some((path_id, exercise_id, stage_index)) = path_advance_target.get_untracked()
-            else {
+            let Some((path_id, exercise_id)) = path_advance_target.get_untracked() else {
                 return;
             };
             // Exactly one advancement: bumping the token here supersedes a
@@ -266,12 +262,10 @@ pub(super) fn init_path_advance(inputs: PathAdvanceInputs) -> PathAdvanceBinding
             load_bundled_path_step(
                 path_id,
                 exercise_id,
-                Some(stage_index),
                 learning_paths_open,
                 learning_paths_detail,
                 pending_path_load,
                 active_pathway,
-                learning_stage_index,
             );
         })
     };
@@ -334,7 +328,7 @@ pub(super) fn init_path_advance(inputs: PathAdvanceInputs) -> PathAdvanceBinding
                 start(remaining * 1000.0);
                 // Issue 284: resuming re-arms the advancing claim from the
                 // still-armed target.
-                if let Some((_, exercise_id, _)) = path_advance_target.get_untracked() {
+                if let Some((_, exercise_id)) = path_advance_target.get_untracked() {
                     let next_title = learning_paths::catalogue_entry(exercise_id)
                         .map(|entry| entry.title.clone())
                         .unwrap_or_else(|| exercise_id.to_string());
@@ -367,7 +361,7 @@ pub(super) struct PathAdvanceArmInputs {
     pub(super) learning_path_origin: Option<String>,
     pub(super) cancel: Rc<dyn Fn()>,
     pub(super) show: Rc<dyn Fn(AdaptiveSplash)>,
-    pub(super) target: RwSignal<Option<(&'static str, &'static str, u8)>>,
+    pub(super) target: RwSignal<Option<(&'static str, &'static str)>>,
     pub(super) start: Rc<dyn Fn(f64)>,
 }
 
@@ -401,11 +395,7 @@ pub(super) fn arm_after_result(inputs: PathAdvanceArmInputs) {
                 .map(|entry| entry.title.clone())
                 .unwrap_or_else(|| step.exercise_id.to_string());
             show(AdaptiveSplash::path_advance(&next_title));
-            target.set(Some((
-                step.path_id,
-                step.exercise_id,
-                step.stage_index as u8,
-            )));
+            target.set(Some((step.path_id, step.exercise_id)));
             start(PATH_ADVANCE_COUNTDOWN_MS);
         } else if let Some(path_id) = learning_path_origin.as_deref() {
             // Issue 284: the final step's three-star result completes the

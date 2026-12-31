@@ -68,11 +68,10 @@ All four studies are 4 bars of 4/4 at 60 BPM on a 3-subdivision triplet grid
 
 ```sh
 cargo test -p rudiment-web --locked --test exercise_swing_ride
-cargo test -p rudiment-web --locked --test stage_map
 cargo test -p rudiment-web --locked --bin rudiment-web
 ```
 
-Expected: `exercise_swing_ride` 1 passed (including failing mutations for an
-unbroken G05 replacement and a doubled 2/4 backbeat); `stage_map` 4 passed;
-binary tests 289 passed, 1 ignored (including the stage 8 both-outcomes gate and
-override test).
+Historical slice snapshot (before issue #820 removed the stage programme):
+`exercise_swing_ride` 1 passed (including failing mutations for an unbroken G05
+replacement and a doubled 2/4 backbeat); binary tests were 289 passed, 1
+ignored (including the stage 8 both-outcomes gate and override test).

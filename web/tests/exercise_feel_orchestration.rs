@@ -184,20 +184,6 @@ fn limb_for(profile: &ExerciseAuthoringProfile, event: &OnsetKey) -> Option<&'st
             Limb::Lf => "LF",
         })
 }
-fn ticks_for(ex: &Exercise) -> BTreeMap<(u32, QuarterPosition, u8), u64> {
-    ex.hits
-        .iter()
-        .map(|h| {
-            let bar = (h.beat.floor() as u32 / 4) + 1;
-            let off = ((h.beat - ((bar - 1) * 4) as f64) * 4.0).round() as u32;
-            let den = if off.is_multiple_of(2) { 1 } else { 2 };
-            (
-                (bar, QuarterPosition::new(u64::from(off) / den, den), h.note),
-                h.tick,
-            )
-        })
-        .collect()
-}
 fn observed_for(ex: &Exercise, skip: Option<(u64, u8)>) -> Vec<ObservedHit> {
     ex.hits
         .iter()
@@ -610,70 +596,4 @@ fn stage7_feel_orchestration_matches_brief_and_rejects_voice_loss_mutations() {
     let mut no_open = ex_a_ev.clone();
     no_open.onsets.retain(|o| o.note != OPEN_HAT);
     assert!(!reconcile_with_midi(&a, &no_open).is_empty());
-
-    // Stage map publication and golden interleaved order.
-    let map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap(),
-    )
-    .unwrap();
-    let stage7 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 7)
-        .unwrap();
-    let first: Vec<&str> = stage7["first_teaching_ids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    let cons: Vec<&str> = stage7["consolidation_application_ids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    assert_eq!(first, vec!["g05_sixteenth_funk_groove", OPEN, RIDE]);
-    assert_eq!(cons, vec![DISPLACED, CRASH, "g05_shuffle_groove_jazz"]);
-    let assignment_order: Vec<&str> = map["assignments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|a| a["stage"] == 7)
-        .map(|a| a["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        assignment_order,
-        vec![
-            "g05_sixteenth_funk_groove",
-            OPEN,
-            RIDE,
-            DISPLACED,
-            CRASH,
-            "g05_shuffle_groove_jazz"
-        ]
-    );
-    let all_profiles = profiles();
-    for (i, id) in assignment_order.iter().enumerate() {
-        if let Some(parent) = all_profiles
-            .profiles
-            .iter()
-            .find(|p| p.exercise_id == *id)
-            .and_then(|p| p.progression_parent.as_deref())
-            && let Some(j) = assignment_order.iter().position(|x| *x == parent)
-        {
-            assert!(j < i, "{id} parent {parent} must precede it");
-        }
-    }
-    let revisits: Vec<(&str, u64)> = map["revisits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| (r["id"].as_str().unwrap(), r["stage"].as_u64().unwrap()))
-        .collect();
-    assert!(revisits.contains(&("l03_three_limb_system", 7)));
-    assert!(revisits.contains(&("g05_shuffle_groove_jazz", 8)));
-    // Ticks map is used to prove the ride pulse and fill positions above.
-    assert!(!ticks_for(&ex_c).is_empty());
 }

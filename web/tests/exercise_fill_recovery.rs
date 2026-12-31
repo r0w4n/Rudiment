@@ -308,56 +308,6 @@ fn stage5_fill_studies_recover_inside_the_phrase_and_score_landings() {
         );
     }
 
-    // Stage map: golden interleaved order, G02 phrase revisits kept, no
-    // duplicate primary IDs, equipment fallback declared.
-    let map: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap(),
-    )
-    .unwrap();
-    let stage5 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 5)
-        .unwrap();
-    let first: Vec<&str> = stage5["first_teaching_ids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    let cons: Vec<&str> = stage5["consolidation_application_ids"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    assert_eq!(first, vec!["f17_groove_and_fill", SHORT]);
-    assert_eq!(
-        cons,
-        vec![
-            TOM,
-            LONG,
-            SHIFT,
-            "g04_fill_transition_1bar",
-            "g04_transition_two_bar_phrase"
-        ]
-    );
-    let revisits: Vec<&str> = map["revisits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|r| r["stage"] == 5)
-        .map(|r| r["id"].as_str().unwrap())
-        .collect();
-    assert!(
-        revisits.contains(&"g02_kick_phrase_alternating")
-            && revisits.contains(&"g02_kick_phrase_pairing")
-    );
-    let mut primary = BTreeSet::new();
-    for id in first.iter().chain(cons.iter()) {
-        assert!(primary.insert(*id), "duplicate stage 5 primary {id}");
-    }
     for id in [SHORT, TOM, LONG, SHIFT] {
         let entry = manifest["exercises"]
             .as_array()

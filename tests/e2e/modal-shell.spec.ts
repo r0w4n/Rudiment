@@ -106,7 +106,7 @@ test('Exercise library and Learning Paths share identical modal shell header geo
 });
 
 for (const { width, height, path, content } of [
-  { width: 800, height: 812, path: 'Zero to Hero', content: '#stage-map-stage-list' },
+  { width: 800, height: 812, path: 'Zero to Hero', content: '#learning-path-step-list' },
   { width: 375, height: 812, path: 'Foundations → Advanced', content: '#learning-path-step-list' },
   { width: 320, height: 812, path: 'Foundations → Advanced', content: '#learning-path-step-list' },
   { width: 320, height: 180, path: 'Foundations → Advanced', content: '#learning-path-step-list' },

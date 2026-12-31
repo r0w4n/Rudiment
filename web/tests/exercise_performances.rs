@@ -72,10 +72,6 @@ fn manifest() -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("manifest.json")).unwrap())
         .unwrap()
 }
-fn stage_map() -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(exercise_dir().join("stage-map.json")).unwrap())
-        .unwrap()
-}
 fn catalogue() -> AuthoringCatalogue {
     serde_json::from_str(
         &std::fs::read_to_string(exercise_dir().join("authoring-profiles.json")).unwrap(),
@@ -979,66 +975,5 @@ fn stage10_performances_are_integrated_multisection_forms_with_recovery_and_hone
             .unwrap()
             .velocity,
         "dynamic mutation must fail"
-    );
-
-    // Stage map: published stage 10, primary-only coverage, residual limits.
-    let map = stage_map();
-    let stage10 = map["stages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["stage"] == 10)
-        .unwrap();
-    assert_eq!(stage10["unseen_evidence"], false);
-    assert_eq!(stage10["missing_outcomes"], serde_json::json!([]));
-    assert_eq!(stage10["first_teaching_ids"], serde_json::json!([P1]));
-    assert_eq!(
-        stage10["consolidation_application_ids"],
-        serde_json::json!([P2, P3])
-    );
-    assert_eq!(
-        stage10["minimum_budget"],
-        serde_json::json!({"first_teaching":1,"consolidation_application":2,"primary_ids":3,"families":1})
-    );
-    let outcomes: BTreeSet<&str> = stage10["observable_outcomes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|o| o["key"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        outcomes,
-        ["integrated-ensemble-performance"].into_iter().collect()
-    );
-    assert!(
-        stage10["observable_outcomes"][0]["statement"]
-            .as_str()
-            .unwrap()
-            .contains("does not claim improvisation")
-    );
-    let stage10_assigned: Vec<&str> = map["assignments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|a| a["stage"] == 10 && a["disposition"] == "primary")
-        .map(|a| a["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(stage10_assigned, vec![P1, P2, P3]);
-    assert!(
-        stage10_assigned
-            .iter()
-            .all(|id| !id.contains("assessment") && !id.starts_with("w1"))
-    );
-    let residual = map["special_cases"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["key"] == "advanced-ensemble-gap")
-        .unwrap();
-    assert!(
-        residual["description"]
-            .as_str()
-            .unwrap()
-            .contains("does not claim improvisation")
     );
 }
