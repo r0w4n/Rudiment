@@ -895,9 +895,42 @@ test('ordinary Performance after assisted Coach and cancelled speed work matches
     expect(
       coachedJudgements.every((result) => Number.isFinite(result.errorMs) && Number.isFinite(result.observedMs)),
     ).toBe(true);
-    for (const [index, coachedNote] of coachedJudgements.entries()) {
-      const baselineNote = baselineJudgements[index];
-      expect(Math.abs(coachedNote.errorMs - baselineNote.errorMs)).toBeLessThanOrEqual(2);
+    // Each browser context correlates the audio and performance clocks
+    // independently, so a run's errorMs carries a context-specific
+    // projection offset that steps when the output-timestamp anchor
+    // resamples. That offset is environment-owned, not pipeline-owned:
+    // it reached 2.71 ms on a CI shard with identical judgements, score
+    // and roadmap (issue #834), far beyond the former 2 ms cross-context
+    // bound, while a locally probed coached run measured exactly 0/85 ms.
+    // Comparing the two contexts' absolute errorMs therefore asserts the
+    // runners' clock drift, not the app. Assert what the pipeline owns
+    // instead: within one run, the scripted plan places every clean note
+    // exactly on its reference onset and the beat-3.5 note exactly 85 ms
+    // late, so the clean notes cluster on that context's drift level
+    // (spread bounded far inside the perfect band) and the late note
+    // rises 85 ms above that same level.
+    const lateBeat = 3.5;
+    const scriptedLateOffsetMs = 85;
+    for (const [label, judgements] of [
+      ['baseline', baselineJudgements],
+      ['coached', coachedJudgements],
+    ] as const) {
+      const clean = judgements.filter((result) => result.expectedBeat !== lateBeat).map((result) => result.errorMs);
+      const late = judgements.find((result) => result.expectedBeat === lateBeat);
+      expect(clean.length, `${label} clean judgements`).toBe(31);
+      expect(late, `${label} scripted late judgement`).toBeDefined();
+      const sorted = [...clean].sort((a, b) => a - b);
+      const level = sorted[Math.floor(sorted.length / 2)]!;
+      const spread = sorted[sorted.length - 1]! - sorted[0]!;
+      // Clean notes sit on one context-drift level: a per-note grid error
+      // beyond this bound cannot hide, because every judgement is already
+      // asserted equal above.
+      expect(spread, `${label} clean-note timing spread`).toBeLessThanOrEqual(10);
+      // The late strike is exactly 85 ms past the same level, not merely
+      // anywhere in the late band.
+      const lateRise = late!.errorMs - level;
+      expect(lateRise, `${label} scripted late rise`).toBeGreaterThanOrEqual(scriptedLateOffsetMs - 5);
+      expect(lateRise, `${label} scripted late rise`).toBeLessThanOrEqual(scriptedLateOffsetMs + 5);
     }
   } finally {
     await coachedContext.close();

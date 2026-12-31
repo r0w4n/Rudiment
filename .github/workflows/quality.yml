@@ -507,6 +507,9 @@ jobs:
     # evidence as it did before the split.
     name: Browser correctness and accessibility
     needs: [validation-eligibility, build, browser, webkit, accessibility]
+    permissions:
+      contents: read
+      actions: read
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -551,6 +554,11 @@ jobs:
           WEBKIT_EVIDENCE: ${{ needs.webkit.outputs.evidence }}
           ACCESSIBILITY_EVIDENCE: ${{ needs.accessibility.outputs.evidence }}
         run: node scripts/qa/browser-accessibility-aggregate.mjs browser-evidence
+      - name: Account for jobs recovered on a later attempt
+        if: always() && needs.validation-eligibility.outputs.run_validation == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/qa/flake-accounting.mjs
       - name: Refuse an unrecognised eligibility decision
         # Every step above is conditioned on an exact decision string. A new or
         # malformed value must fail the required check, not skip every step.

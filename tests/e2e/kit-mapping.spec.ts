@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { fixedExerciseTest as test, expect } from './fixtures';
+import { fixedExerciseTest as test, expect, waitForWorkspaceBootRender } from './fixtures';
 
 type Rudiment = {
   renderScore(exercise: unknown): void;
@@ -22,8 +22,11 @@ type Hit = {
 // group, then return {key: notehead bbox y} for the requested beats. When
 // keyByNote is set, keys include the MIDI note so GM variants of one
 // instrument can be compared.
-const measureYs = async (page: Page, hits: Hit[], keyByNote = false): Promise<Record<string, number>> =>
-  page.evaluate(
+const measureYs = async (page: Page, hits: Hit[], keyByNote = false): Promise<Record<string, number>> => {
+  // Wait for the workspace's one-shot boot render first: a late boot render
+  // would replace this exercise before the geometry read below (issue #834).
+  await waitForWorkspaceBootRender(page);
+  return page.evaluate(
     ({ hits, keyByNote }: { hits: Hit[]; keyByNote: boolean }) => {
       const rudiment = (window as unknown as { rudiment: Rudiment }).rudiment;
       rudiment.renderScore({ title: 'Full kit', meter_numerator: 16, meter_denominator: 4, hits });
@@ -42,6 +45,7 @@ const measureYs = async (page: Page, hits: Hit[], keyByNote = false): Promise<Re
     },
     { hits, keyByNote },
   );
+};
 
 const kitHits = (): Hit[] => [
   { beat: 0, notation_beat: 0, notation_duration_beats: 0.5, instrument: 'kick', note: 36, hand: 'R' },
@@ -441,10 +445,15 @@ const snareHits = (count: number): Hit[] =>
     hand: index % 2 === 0 ? 'R' : 'L',
   }));
 
-const renderExercise = (page: Page, exercise: unknown): Promise<void> =>
-  page.evaluate((input) => {
+const renderExercise = async (page: Page, exercise: unknown): Promise<void> => {
+  // Wait for the workspace's one-shot boot render first: a late boot render
+  // would replace this exercise before a following geometry read
+  // (issue #834).
+  await waitForWorkspaceBootRender(page);
+  await page.evaluate((input) => {
     (window as unknown as { rudiment: { renderScore(exercise: unknown): void } }).rudiment.renderScore(input);
   }, exercise);
+};
 
 // Engraved notehead y per instrument and system row, plus each system's staff
 // bounds, from the current score.
