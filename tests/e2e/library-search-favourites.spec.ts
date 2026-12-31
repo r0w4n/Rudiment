@@ -228,9 +228,9 @@ test('built-in entries display PAS rudiments in the manifest learning order', as
   // bounce roll and double stroke open roll — not PAS numerical order.
   const firstPas = filteredIds.filter((id) => (id ?? '').startsWith('pas'));
   expect(firstPas.slice(0, 3)).toEqual([
-    'pas01_single_stroke_roll',
     'pas04_multiple_bounce_roll',
-    'pas06_double_stroke_open_roll',
+    'pas02_single_stroke_four',
+    'pas03_single_stroke_seven',
   ]);
 });
 

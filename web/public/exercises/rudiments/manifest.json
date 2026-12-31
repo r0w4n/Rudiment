@@ -6644,7 +6644,8 @@
           "provenance": "Original practice arrangement; standard rudiment definition: https://pas.org/wp-content/uploads/2024/04/pas-rudiments.pdf; learning order: https://ae.vicfirth.com/education/40-essential-rudiments/"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
-      }
+      },
+      "practice_cue": "PAS35 at 60 BPM: measured opening double. Two separate measured strokes at the start; stars assess measured timing only. Listen for two even attacks, not a grace. Optional checklist (not scored): even second stroke, accent placement."
     },
     {
       "id": "pas36_drag_paradiddle_1",
