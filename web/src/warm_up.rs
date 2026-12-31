@@ -237,6 +237,8 @@ mod tests {
                 mean_abs_error_ms: None,
                 signed_mean_error_ms: None,
                 timing_consistency_ms: None,
+                ornament_expected: 0,
+                ornament_detected: 0,
                 scoring_version: SCORING_VERSION.into(),
                 results: vec![],
             },
@@ -438,7 +440,6 @@ mod tests {
                 .exercise_ids
                 .contains(&"f06_doubles_sixteenths".into())
         );
-
         // A reachable Beginner warm-up at 82 credits the next level, so the
         // Intermediate attempt now fits the ceiling and the new tempo is used.
         let warm_ups = [warm_up_record(
@@ -459,7 +460,6 @@ mod tests {
         assert_eq!(personalized.bpm, 84);
         assert_eq!(personalized.difficulty, "Intermediate");
     }
-
     #[test]
     fn warm_up_only_history_adapts_tempo_without_claiming_new_material() {
         let warm_ups = [warm_up_record(

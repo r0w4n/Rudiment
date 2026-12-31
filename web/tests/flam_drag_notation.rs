@@ -69,7 +69,12 @@ fn assert_replay_scores_100(exercise: &Exercise, displayed: bool) {
     assert_eq!(summary.missed, 0, "missed for displayed={displayed}");
     assert_eq!(summary.extras, 0, "extras for displayed={displayed}");
     assert_eq!(summary.wrong_instrument, 0);
-    assert_eq!(summary.matched, exercise.hits.len());
+    let principals = exercise.hits.iter().filter(|hit| !hit.grace).count();
+    let ornaments = exercise.hits.iter().filter(|hit| hit.grace).count();
+    assert_eq!(summary.expected, principals);
+    assert_eq!(summary.matched, principals);
+    assert_eq!(summary.ornament_expected, ornaments);
+    assert_eq!(summary.ornament_detected, ornaments);
 }
 
 fn assert_offbeat_exercise(id: &str, graces_per_principal: usize, expected_graces: usize) {

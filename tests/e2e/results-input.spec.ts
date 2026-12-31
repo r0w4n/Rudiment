@@ -27,7 +27,7 @@ test('startup pages 1,000 mixed sessions and bounds legacy inline detail', async
         exerciseHash: 'builtin-paradiddle-v1',
         bpm: 120,
         inputMode: 'demo',
-        scoringVersion: 'v4',
+        scoringVersion: 'v5',
         toleranceMs: 60,
         latencyMs: 0,
         summary: {
@@ -40,7 +40,7 @@ test('startup pages 1,000 mixed sessions and bounds legacy inline detail', async
           mean_abs_error_ms: 20,
           signed_mean_error_ms: 0,
           timing_consistency_ms: 10,
-          scoring_version: 'v4',
+          scoring_version: 'v5',
           results: [],
         },
         observed: [],

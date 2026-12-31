@@ -212,8 +212,8 @@ fn roll_entry_and_grace_boundaries_match_the_score() {
     assert_eq!(g05_funk_at_120.bpm, 120);
     assert_eq!(g05_funk_at_120.sustained_per_s.rh, 8.0);
 
-    // PAS33 grace strokes are parsed as grace events and still score as
-    // ordinary canonical candidates at their exact timestamps.
+    // PAS33 grace strokes are parsed as grace events and reported separately;
+    // the principal pulse keeps full timing credit.
     let exercise = parsed("pas33_double_drag_tap");
     let grace_count = exercise.hits.iter().filter(|hit| hit.grace).count();
     assert_eq!(grace_count, 32, "PAS33 has 16 two-stroke grace clusters");
@@ -232,10 +232,14 @@ fn roll_entry_and_grace_boundaries_match_the_score() {
         })
         .collect();
     let scored = score_session(&exercise.hits, &observed, 160.0, 0.0, 0.0);
-    assert_eq!(scored.matched, exercise.hits.len());
+    let principals = exercise.hits.iter().filter(|hit| !hit.grace).count();
+    assert_eq!(scored.expected, principals);
+    assert_eq!(scored.matched, principals);
     assert_eq!(scored.missed, 0);
     assert_eq!(scored.extras, 0);
     assert_eq!(scored.score, Some(100.0));
+    assert_eq!(scored.ornament_expected, grace_count);
+    assert_eq!(scored.ornament_detected, grace_count);
 }
 
 #[test]

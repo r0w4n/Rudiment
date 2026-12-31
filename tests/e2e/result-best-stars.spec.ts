@@ -1,4 +1,4 @@
-import { fixedExerciseTest as test, expect, setCountIn} from './fixtures';
+import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
 
 // Issue 279: the Session Complete screen shows the exercise's best-ever
 // achievement, not the latest attempt's stars. A weaker session must never
@@ -37,7 +37,7 @@ async function seedBestHistory(page: import('@playwright/test').Page) {
           exerciseHash: '',
           bpm: 240,
           inputMode: 'demo',
-          scoringVersion: 'v4',
+          scoringVersion: 'v5',
           toleranceMs: 35,
           latencyMs: 0,
           summary: {
@@ -50,7 +50,7 @@ async function seedBestHistory(page: import('@playwright/test').Page) {
             mean_abs_error_ms: null,
             signed_mean_error_ms: null,
             timing_consistency_ms: null,
-            scoring_version: 'v4',
+            scoring_version: 'v5',
             results: [],
           },
           observed: [],
@@ -78,10 +78,10 @@ test('a weaker completed session keeps the exercise’s best-achievement stars',
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByRole('button', { name: /Start performance/ }).click();
   await page.evaluate(async () => {
-    await new Promise(resolve => setTimeout(resolve, 165));
+    await new Promise((resolve) => setTimeout(resolve, 165));
     for (let i = 0; i < 32; i++) {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 125));
+      await new Promise((resolve) => setTimeout(resolve, 125));
     }
   });
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
@@ -94,14 +94,9 @@ test('a weaker completed session keeps the exercise’s best-achievement stars',
     'aria-label',
     'Best achievement: 3 of 3 gold stars',
   );
-  await expect(resultDialog.locator('.summary-best-score')).toHaveText(
-    'Personal best at this tempo · 99 / 100',
-  );
+  await expect(resultDialog.locator('.summary-best-score')).toHaveText('Personal best at this tempo · 99 / 100');
   // The current run keeps its own star display, separate from the best.
-  await expect(resultDialog.locator('.summary-run-stars')).toHaveAttribute(
-    'aria-label',
-    /^This run: /,
-  );
+  await expect(resultDialog.locator('.summary-run-stars')).toHaveAttribute('aria-label', /^This run: /);
 
   // The session statistics remain the actual results of this attempt.
   const sessionScore = Number(await resultDialog.locator('.summary-score strong').textContent());

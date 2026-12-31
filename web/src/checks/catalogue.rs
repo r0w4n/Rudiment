@@ -432,7 +432,6 @@
             }
         }
     }
-
     #[test]
     fn pas04_lesson_leads_with_unscored_buzz_and_timing_is_separate() {
         let entry = builtin_catalogue()
@@ -497,3 +496,4 @@
         assert_eq!(entry.pas_number, Some(4));
         assert_eq!(entry.pas_learning_order, Some(2));
     }
+    include!("grace_timing_study.rs");

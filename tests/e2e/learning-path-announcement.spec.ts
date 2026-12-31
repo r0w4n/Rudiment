@@ -45,7 +45,7 @@ async function seedCompletedSteps(page: Page, exerciseIds: string[]) {
           exerciseHash: '',
           bpm: 60,
           inputMode: 'demo',
-          scoringVersion: 'v4',
+          scoringVersion: 'v5',
           toleranceMs: 35,
           latencyMs: 0,
           summary: {
@@ -58,7 +58,7 @@ async function seedCompletedSteps(page: Page, exerciseIds: string[]) {
             mean_abs_error_ms: null,
             signed_mean_error_ms: null,
             timing_consistency_ms: null,
-            scoring_version: 'v4',
+            scoring_version: 'v5',
             results: [],
           },
           observed: [],

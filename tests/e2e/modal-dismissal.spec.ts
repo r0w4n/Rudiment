@@ -57,7 +57,7 @@ async function seedSession(page: Page) {
       exerciseHash: 'builtin-paradiddle-v1',
       bpm: 80,
       inputMode: 'demo',
-      scoringVersion: 'v4',
+      scoringVersion: 'v5',
       toleranceMs: 60,
       latencyMs: 0,
       summary: {
@@ -70,7 +70,7 @@ async function seedSession(page: Page) {
         mean_abs_error_ms: 20,
         signed_mean_error_ms: 0,
         timing_consistency_ms: 10,
-        scoring_version: 'v4',
+        scoring_version: 'v5',
         results: [],
       },
       observed: [],

@@ -203,6 +203,8 @@ impl Study {
                 mean_abs_error_ms: None,
                 signed_mean_error_ms: None,
                 timing_consistency_ms: None,
+                ornament_expected: 0,
+                ornament_detected: 0,
                 scoring_version: "v3".into(),
                 results: vec![],
             };
@@ -260,6 +262,8 @@ impl Study {
             mean_abs_error_ms,
             signed_mean_error_ms,
             timing_consistency_ms,
+            ornament_expected: 0,
+            ornament_detected: 0,
             scoring_version: "v3".into(),
             results,
         }

@@ -16,7 +16,7 @@ const clueDetailRecord = (id: string, endedAt: string, source: 'midi' | 'demo' =
   exerciseHash: 'bfe7cb6da2132783fbad28a45a43aaaa392dd914c7e3d6ee11756db811bb5f49',
   bpm: 70,
   inputMode: 'midi',
-  scoringVersion: 'v4',
+  scoringVersion: 'v5',
   toleranceMs: 60,
   latencyMs: 0,
   summary: {
@@ -29,7 +29,7 @@ const clueDetailRecord = (id: string, endedAt: string, source: 'midi' | 'demo' =
     mean_abs_error_ms: 20,
     signed_mean_error_ms: -8,
     timing_consistency_ms: 10,
-    scoring_version: 'v4',
+    scoring_version: 'v5',
     results: [],
   },
   observed: Array.from({ length: 30 }, () => ({
