@@ -75,6 +75,7 @@
     "tests/e2e/rejected-load-active-take.spec.ts",
     "tests/e2e/settings-hydration-race.spec.ts",
     "tests/e2e/modal-shell.spec.ts",
-    "tests/e2e/flam-drag-notation.spec.ts"
+    "tests/e2e/flam-drag-notation.spec.ts",
+    "tests/e2e/ratamacue-final-beat.spec.ts"
   ]
 }
