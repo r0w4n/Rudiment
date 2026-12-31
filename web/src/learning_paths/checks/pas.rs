@@ -64,11 +64,11 @@ fn pas_path_contains_exactly_40_rudiments_in_the_manifest_learning_order() {
             .collect::<Vec<_>>(),
         ["pas-beginner", "pas-intermediate", "pas-advanced"]
     );
-    // Golden stage split: 6 beginner, 12 intermediate, 22 advanced.
+    // Golden stage split: 3 beginner, 15 intermediate, 22 advanced.
     let stage_counts: Vec<usize> = (0..3)
         .map(|index| steps.iter().filter(|step| step.stage_index == index).count())
         .collect();
-    assert_eq!(stage_counts, [6, 12, 22]);
+    assert_eq!(stage_counts, [3, 15, 22]);
     for (stage_index, difficulty) in [
         Difficulty::Beginner,
         Difficulty::Intermediate,

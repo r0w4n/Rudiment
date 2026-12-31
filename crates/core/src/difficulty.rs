@@ -664,21 +664,36 @@ fn sticking(hits: &[&ExpectedHit]) -> (f64, usize) {
 
 /// Count flams (one grace before a principal) and drags (two or more graces
 /// before a principal) on the same instrument.
+///
+/// Each grace is assigned to exactly one principal: the nearest following
+/// principal on the same instrument within a quarter-beat window. A grace
+/// that could otherwise be counted against more than one principal is only
+/// counted against the first one it precedes.
 fn flam_and_drag_counts(hits: &[ExpectedHit]) -> (usize, usize) {
     let mut flams = 0usize;
     let mut drags = 0usize;
     let principals: Vec<&ExpectedHit> = hits.iter().filter(|hit| !hit.grace).collect();
-    for principal in principals {
-        let graces = hits
-            .iter()
-            .filter(|hit| {
-                hit.grace
-                    && hit.instrument == principal.instrument
-                    && hit.beat < principal.beat
-                    && principal.beat - hit.beat <= 0.25
-            })
-            .count();
-        match graces {
+    // Assign every grace to at most one principal.
+    let mut grace_counts = vec![0usize; principals.len()];
+    for grace in hits.iter().filter(|hit| hit.grace) {
+        let mut best: Option<usize> = None;
+        let mut best_delta = 0.0f64;
+        for (index, principal) in principals.iter().enumerate() {
+            if principal.instrument != grace.instrument {
+                continue;
+            }
+            let delta = principal.beat - grace.beat;
+            if (0.0..=0.25).contains(&delta) && (best.is_none() || delta < best_delta) {
+                best = Some(index);
+                best_delta = delta;
+            }
+        }
+        if let Some(index) = best {
+            grace_counts[index] += 1;
+        }
+    }
+    for count in grace_counts {
+        match count {
             0 => {}
             1 => flams += 1,
             _ => drags += 1,
@@ -1250,6 +1265,28 @@ mod tests {
             }
         }
         exercise("limbs", 4, 4, hits)
+    }
+
+    #[test]
+    fn ornament_graces_are_counted_once() {
+        // A grace 80 ticks before a principal must not be counted again
+        // against a following principal 104 ticks after the grace.
+        let mut hits = Vec::new();
+        // grace at beat 0.0
+        let mut grace = hit(0.0, Instrument::Snare, Hand::R, 80);
+        grace.grace = true;
+        hits.push(grace);
+        // first principal at 1/6? We'll use 0.1667 beat (80 ticks at 480ppq = 1/6)
+        let mut p1 = hit(1.0 / 6.0, Instrument::Snare, Hand::R, 100);
+        p1.id = "p1".into();
+        hits.push(p1);
+        // second principal at 104 ticks = 0.2167 beat
+        let mut p2 = hit(104.0 / 480.0, Instrument::Snare, Hand::R, 100);
+        p2.id = "p2".into();
+        hits.push(p2);
+        let exercise = exercise("ornament-once", 4, 4, hits);
+        let (flams, drags) = flam_and_drag_counts(&exercise.hits);
+        assert_eq!((flams, drags), (1, 0));
     }
 
     #[test]

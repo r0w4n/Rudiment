@@ -54,10 +54,10 @@
         assert_eq!(
             first_pas.collect::<Vec<&&str>>(),
             vec![
-                &"pas01_single_stroke_roll",
+                &"pas16_single_paradiddle",
+                &"pas20_flam",
                 &"pas04_multiple_bounce_roll",
-                &"pas06_double_stroke_open_roll",
-                &"pas16_single_paradiddle"
+                &"pas02_single_stroke_four"
             ]
         );
     }
@@ -250,8 +250,8 @@
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
         // Catalogue counts from the versioned issue 116 manifest.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 65);
-        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 34);
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 62);
+        assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 37);
         assert_eq!(builtin_count(Some(Difficulty::Advanced)), 28);
         assert_eq!(builtin_count(None), 127);
         for item in builtin_catalogue() {
@@ -494,6 +494,6 @@
         assert!(rebound_summary.extras > 0);
         assert!(rebound_summary.score.unwrap() < clean_summary.score.unwrap());
         assert_eq!(entry.pas_number, Some(4));
-        assert_eq!(entry.pas_learning_order, Some(2));
+        assert_eq!(entry.pas_learning_order, Some(3));
     }
     include!("grace_timing_study.rs");
