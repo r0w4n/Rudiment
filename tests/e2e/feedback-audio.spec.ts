@@ -457,6 +457,7 @@ test('chord feedback keeps each notehead halo across confirmation, correction an
 
 test('unmatched marker positions preserve millisecond offsets without rhythmic snapping', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const offsets = [0, 7, 20, 43, 80, -35, -91];
   await page.evaluate((values) => {
     const baseBeat = 1.5;
@@ -491,6 +492,7 @@ test('unmatched marker positions preserve millisecond offsets without rhythmic s
 
 test('keyed unmatched marker updates only touch the markers that changed', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const result = await page.evaluate(async () => {
     const app = (window as unknown as { rudiment: { updateScore(beat: number, items: unknown[]): void } }).rudiment;
     const until = (condition: () => boolean) =>
@@ -614,6 +616,7 @@ test('keyed unmatched marker updates only touch the markers that changed', async
 
 test('an unmatched strike before a bar line stays on the preceding system', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   await page.evaluate(() =>
     (window as unknown as { rudiment: { updateScore(beat: number, items: unknown[]): void } }).rudiment.updateScore(4, [
       {
@@ -644,6 +647,7 @@ test('an unmatched strike before a bar line stays on the preceding system', asyn
 
 test('restarting practice clears the previous session note colours', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const hit = page.locator('.score-note[data-beat="1"]');
   const originalFill = await hit
     .locator(':scope > .vf-notehead > text')
@@ -767,6 +771,7 @@ test('all five timing judgements colour the notehead and expose text alternative
 
 test('missed notes keep their original notehead color', async ({ page }) => {
   await page.goto('/');
+  await waitForWorkspaceBootRender(page);
   const note = page.locator('.score-note[data-beat="2"]').first();
   const notehead = note.locator('.vf-notehead').first();
   const glyph = notehead.locator(':scope > text').first();
