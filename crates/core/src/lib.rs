@@ -14,6 +14,7 @@ pub mod event_log;
 pub mod learning;
 pub mod matched_assessment;
 pub mod metadata;
+mod notation_grid;
 pub mod practice;
 pub mod precision;
 pub mod scoring;
@@ -22,6 +23,7 @@ pub mod timing_cue;
 pub mod timing_trend;
 pub mod warm_up;
 
+use notation_grid::{nearest_written_value, quantize_to_grid, rhythmic_grid};
 pub use scoring::*;
 
 /// Maximum MIDI file size accepted by the parser and browser import preflight.
@@ -171,68 +173,6 @@ struct RawMidiNote {
     duration_ticks: Option<u64>,
 }
 
-fn nearest_written_value(beats: f64) -> f64 {
-    [
-        4.0,
-        3.0,
-        2.0,
-        1.5,
-        1.0,
-        0.75,
-        2.0 / 3.0,
-        0.5,
-        0.375,
-        1.0 / 3.0,
-        0.25,
-        1.0 / 6.0,
-        0.125,
-    ]
-    .into_iter()
-    .find(|value| *value <= beats + 0.001)
-    .unwrap_or(0.25)
-}
-
-fn rhythmic_grid(positions: &[f64]) -> f64 {
-    let intervals: Vec<f64> = positions
-        .windows(2)
-        .map(|pair| pair[1] - pair[0])
-        .filter(|interval| *interval > 0.001)
-        .collect();
-    let candidates = [
-        4.0,
-        3.0,
-        2.0,
-        1.5,
-        1.0,
-        0.75,
-        2.0 / 3.0,
-        0.5,
-        0.375,
-        1.0 / 3.0,
-        0.25,
-        1.0 / 6.0,
-        0.125,
-    ];
-    candidates
-        .into_iter()
-        .filter_map(|grid| {
-            let errors: Vec<f64> = intervals
-                .iter()
-                .map(|interval| {
-                    let multiple = (*interval / grid).round().max(1.0);
-                    (interval - multiple * grid).abs()
-                })
-                .collect();
-            (errors.iter().copied().fold(0.0, f64::max) <= 0.06)
-                .then(|| (grid, errors.iter().sum::<f64>()))
-        })
-        .min_by(|(a, a_error), (b, b_error)| {
-            a_error.total_cmp(b_error).then_with(|| b.total_cmp(a))
-        })
-        .map(|(grid, _)| grid)
-        .unwrap_or(0.25)
-}
-
 fn measure_beats(numerator: u8, denominator: u8) -> f64 {
     numerator as f64 * 4.0 / denominator.max(1) as f64
 }
@@ -263,13 +203,13 @@ fn infer_notation(hits: &mut [ExpectedHit], meter: (u8, u8)) {
     }
     positions.sort_by(f64::total_cmp);
     positions.dedup_by(|a, b| (*a - *b).abs() < 0.001);
-    let grid = rhythmic_grid(&positions);
+    let (grid, phase) = rhythmic_grid(&positions);
     for hit in hits.iter_mut().filter(|hit| !hit.grace) {
         let triplet_position = (hit.notation_beat * 3.0).round() / 3.0;
         hit.notation_beat = if (triplet_position - hit.notation_beat).abs() <= 0.02 {
             triplet_position
         } else {
-            (hit.notation_beat / grid).round() * grid
+            quantize_to_grid(hit.notation_beat, grid, phase)
         };
     }
     positions = hits

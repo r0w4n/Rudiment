@@ -806,6 +806,7 @@ export function createNotation({
       if (group) {
         const eventHits = eventHitsByNote.get(meta.note) ?? [meta.hit];
         group.dataset.beat = String(meta.beat);
+        group.dataset.notationBeat = String(meta.notationBeat);
         group.dataset.writtenDuration = writtenDuration(meta.durationBeats);
         group.dataset.systemRow = String(meta.row);
         group.dataset.scoreBar = String(meta.bar);
@@ -1938,7 +1939,6 @@ export function createNotation({
   function clearScoreFeedbackPreserveViewport() {
     clearScoreFeedback(true);
   }
-
   return {
     positionAtBeat,
     playheadDebug,
