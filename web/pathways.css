@@ -75,7 +75,6 @@
    Issue 761: one scroll region — the modal. No inner list is capped or
    scrollable, and outcome/evidence/skill detail renders on demand behind the
    native <details> disclosures below. */
-.stage-map-modal{width:min(760px,calc(100vw - 32px))}
 .stage-map-recommendation,.stage-map-pool-skills{display:flex;flex-direction:column;gap:8px;margin-top:12px;padding:12px;border:1px solid #303b36;border-radius:12px;background:#1a211e;min-width:0}
 .stage-map-recommendation-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .stage-map-recommendation h4,.stage-map-stage h4{margin:0;font:700 16px Manrope;color:#e5ece8;min-width:0;overflow-wrap:anywhere}
@@ -134,6 +133,5 @@
 .stage-map-pool-skills li strong{color:#8e9b94;font-size:10px;font-weight:600;overflow-wrap:anywhere}
 .learning-path-result .learning-path-stage-return{width:100%;border-color:#31423a;background:#17221e;color:#8fd3ae;white-space:normal;text-align:left;height:auto;min-height:36px;padding:8px 12px}
 .learning-path-result .learning-path-stage-return:hover{border-color:#4c5b54;background:#1d2a25}
-@media(max-width:900px){.stage-map-modal{width:min(720px,calc(100vw - 24px))}}
-@media(max-width:700px){.stage-map-modal{width:100%}.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
+@media(max-width:700px){.stage-map-recommendation,.stage-map-pool-skills,.stage-map-stage{padding:10px}.stage-map-step{grid-template-columns:1fr}.stage-map-start,.stage-map-next .learning-path-continue,.stage-map-override .learning-path-continue{width:100%;align-self:stretch}.stage-map-outcome{grid-template-columns:1fr}.stage-map-outcome>.stage-map-status{justify-self:start}}
 @media(max-width:420px){.stage-map-status{white-space:normal}.stage-map-recommendation-head{align-items:flex-start}.learning-path-back,.learning-path-exit{padding:0 8px}}

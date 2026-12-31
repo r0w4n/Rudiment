@@ -46,7 +46,7 @@ function expectSameHeaderGeometry(library: ShellGeometry, paths: ShellGeometry, 
   expect(paths.primary!.height, context).toBe(library.primary!.height);
 }
 
-// Mobile dialogs can differ in overall height (the library has a fixed height),
+// Dialogs can differ in overall height (the library has a fixed height),
 // so compare header size and internal alignment rather than viewport position.
 function expectSameHeaderLayout(library: ShellGeometry, paths: ShellGeometry, context = '') {
   expect(paths.header!.width, context).toBe(library.header!.width);
@@ -105,11 +105,16 @@ test('Exercise library and Learning Paths share identical modal shell header geo
   expectSameHeaderGeometry(libraryGeometry!, pathsGeometry!);
 });
 
-for (const width of [375, 320]) {
-  // One test per width so each starts in a fresh browser context and does not
-  // inherit the active pathway set by the previous width.
-  test(`Exercise library and Learning Paths keep shared header geometry at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 812 });
+for (const { width, height, path, content } of [
+  { width: 800, height: 812, path: 'Zero to Hero', content: '#stage-map-stage-list' },
+  { width: 375, height: 812, path: 'Foundations → Advanced', content: '#learning-path-step-list' },
+  { width: 320, height: 812, path: 'Foundations → Advanced', content: '#learning-path-step-list' },
+  { width: 320, height: 180, path: 'Foundations → Advanced', content: '#learning-path-step-list' },
+]) {
+  // Each test starts in a fresh context without a saved active pathway.
+  const viewport = `${width}×${height}`;
+  test(`Exercise library and Learning Paths keep shared header geometry at ${viewport}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
     await openApp(page);
 
     await page.locator('#midi-library-trigger').click();
@@ -122,13 +127,13 @@ for (const width of [375, 320]) {
     await page.locator('#learning-paths-trigger').click();
     const paths = page.getByRole('dialog', { name: 'Learning paths' });
     await expect(paths).toBeVisible();
-    await paths.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
-    await expect(page.locator('#learning-path-step-list')).toBeVisible();
+    await paths.getByRole('button', { name: `Continue ${path}` }).click();
+    await expect(paths.locator(content)).toBeVisible();
     const pathsGeometry = await shellGeometry(page, '#learning-paths-dialog');
 
-    expect(libraryGeometry, `viewport ${width}`).not.toBeNull();
-    expect(pathsGeometry, `viewport ${width}`).not.toBeNull();
-    expectSameHeaderLayout(libraryGeometry!, pathsGeometry!, `viewport ${width}`);
+    expect(libraryGeometry, viewport).not.toBeNull();
+    expect(pathsGeometry, viewport).not.toBeNull();
+    expectSameHeaderLayout(libraryGeometry!, pathsGeometry!, viewport);
     await page.locator('#learning-paths-close').click();
     await expect(paths).toBeHidden();
   });

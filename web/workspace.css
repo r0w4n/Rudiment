@@ -653,14 +653,6 @@ html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:h
 .settings-drawer{height:100vh;height:100dvh}
 .drawer-scroll{height:calc(100vh - 78px);height:calc(100dvh - 78px);padding-bottom:max(40px,calc(24px + env(safe-area-inset-bottom,0px)))}
 @media(max-width:600px){.library-modal{height:min(700px,94vh);height:min(700px,94dvh)}}
-/* In very short viewports let the entire library scroll rather than
-   shrinking the exercise list to zero between the header and pagination. */
-@media(max-height:360px){
-  .library-modal{height:auto;max-height:calc(100dvh - 40px);overflow:auto}
-  .library-modal > *{flex-shrink:0}
-  .library-modal .modal-shell-body{flex:none;overflow:visible;min-height:auto}
-  .library-modal .library-page{flex:none;overflow:visible}
-}
 /* Issue 211: the BPM stays visible next to the metronome on phones. The 76px
    trigger keeps the shared stacked rows - evenly spaced beat lights centred
    above the BPM label - so no separate mobile geometry is needed any more;
