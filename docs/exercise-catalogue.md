@@ -132,10 +132,12 @@ verification, and no hardware testing is claimed.
 
 ## Musical limitations
 
-Notation and scoring are timing-driven: multiple-bounce rolls are represented
-by their individual MIDI note events, so closed/buzz roll quality, bounce-count
-nuance and dynamics are not assessed. Raw accent/ghost velocity metadata is
-preserved for future dynamics work. Simultaneous hand/foot strokes score
-independently per note. Import fidelity limits (SMPTE timebases, dense
+Notation and scoring are timing-driven: PAS04 Multiple Bounce Roll uses the
+MIDI note events only for an optional hand-pulse timing study, not as evidence
+of buzz technique. Its unscored technique lesson covers relaxed individual
+buzzes and overlapping transitions by sound. Buzz roll quality, bounce-count
+nuance and dynamics are not assessed; timing records are not technique mastery.
+Raw accent/ghost velocity metadata is preserved for future dynamics work.
+Simultaneous hand/foot strokes score independently per note. Import fidelity limits (SMPTE timebases, dense
 polyphony, arbitrary notation) are listed in the README's
 [browser and device support section](../README.md#browser-device-and-hardware-support).

@@ -14,7 +14,7 @@ async function loadPas04(page: Page) {
   await library.getByLabel('Search exercises').fill('Multiple Bounce');
   await library.locator('.bundled-entry .library-load').filter({ hasText: 'Multiple Bounce Roll' }).click();
   await expect(library).toBeHidden();
-  await expect(page.locator('.exercise-heading strong')).toHaveText('Multiple Bounce Roll');
+  await expect(page.locator('.exercise-heading strong')).toHaveText('Multiple Bounce Roll — Hand-pulse timing');
   await expect(page.locator('.exercise-guidance')).toBeVisible();
 }
 
@@ -144,4 +144,39 @@ test('technique drill is gated by Coach, ends cleanly and manual starts return t
   await expect(drillIndicator).toBeHidden();
   await expect(resultDialog).toBeVisible({ timeout: 20_000 });
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(3);
+});
+
+test('PAS04 leads with the unscored technique lesson and records practice without timing mastery', async ({ page }) => {
+  test.setTimeout(120_000);
+  await loadPas04(page);
+  const guidance = page.locator('.exercise-guidance');
+  await expect(guidance).toContainText('TECHNIQUE LESSON (UNSCORED)');
+  await expect(guidance).toContainText('relaxed individual buzzes');
+  await expect(guidance).toContainText('overlapping transitions between hands by sound');
+  const text = await guidance.innerText();
+  expect(text.indexOf('TECHNIQUE LESSON (UNSCORED)')).toBeLessThan(text.indexOf('HAND-PULSE TIMING STUDY'));
+  await expect(guidance).toContainText('not evidence of buzz technique');
+
+  await setCountIn(page, '0');
+  await setTempo(page, '240');
+  const drill = page.locator('#technique-drill-start');
+  await drill.click();
+  await expect(page.locator('.technique-drill-active')).toBeVisible();
+  await expect(drill).toBeEnabled({ timeout: 25_000 });
+  await expect(page.getByRole('dialog', { name: 'Session Complete' })).toHaveCount(0);
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(0);
+  expect(await page.evaluate(() => localStorage.getItem('rudiment-technique-lessons'))).toContain(
+    'pas04_multiple_bounce_roll',
+  );
+
+  await page.locator('#learning-paths-trigger').click();
+  const modal = page.getByRole('dialog', { name: 'Learning paths' });
+  await modal.getByRole('button', { name: /Continue PAS 40/ }).click();
+  await expect(modal.locator('.learning-path-progress')).toContainText('of 39 completed');
+  const step = modal.locator('.learning-path-step').filter({ hasText: 'Multiple Bounce Roll — Hand-pulse timing' });
+  await expect(step).toBeVisible();
+  await expect(step).toContainText('Practised · unscored');
+  await expect(step).not.toContainText('Completed');
+  await expect(step).toHaveAttribute('aria-label', /not verified/);
+  await expect(step.locator('.learning-path-stars')).toHaveCount(0);
 });

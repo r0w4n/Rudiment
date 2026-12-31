@@ -101,9 +101,9 @@ fn pas_history_counts_from_the_existing_launch_flows() {
         record("r3", "pas06_double_stroke_open_roll", 99.0),
     ];
     let pas_progress = path_progress(PAS_ID, &history).unwrap();
-    assert_eq!(pas_progress.completed_steps, 3);
-    assert_eq!(pas_progress.total_steps, 40);
-    assert_eq!(pas_progress.percent, 7.5);
+    assert_eq!(pas_progress.completed_steps, 2);
+    assert_eq!(pas_progress.total_steps, 39);
+    assert_eq!(pas_progress.percent, 100.0 * 2.0 / 39.0);
     assert_eq!(
         next_recommended_step(PAS_ID, &history).unwrap().exercise_id,
         "pas16_single_paradiddle",

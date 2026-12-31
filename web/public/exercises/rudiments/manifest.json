@@ -2190,8 +2190,9 @@
     },
     {
       "id": "pas04_multiple_bounce_roll",
-      "title": "Multiple Bounce Roll",
-      "description": "PAS 4: Multiple Bounce Roll — scored hand-pulse timing. Each written R/L pulse is one stick landing with rebounds. Unlike F02 Singles - eighths, which scores every single stroke, this exercise scores only the landing of each hand pulse; rebound count and quality are not measured.",
+      "title": "Multiple Bounce Roll — Hand-pulse timing",
+      "technique_lesson": true,
+      "description": "PAS 4: Multiple Bounce Roll — unscored buzz-technique lesson plus an optional hand-pulse timing study. The technique lesson starts with relaxed individual multiple-bounce buzzes, then overlapping transitions between hands by sound. The scored mode is only a hand-pulse timing study: one landing per written R/L pulse; rebound count, sustain and buzz quality are not measured and do not demonstrate buzz technique.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": ["rolls"],
@@ -2237,7 +2238,7 @@
         }
       ],
       "grace_note_count": 0,
-      "limitations": "Scored hand-pulse timing proxy: one note per stick activation and landing. Rebound count, sustain and sound are not encoded or measured.",
+      "limitations": "Hand-pulse timing study only: one note per written pulse and landing. Buzz technique, rebound count, sustain and sound are not encoded, measured or verified. Timing records are not buzz-technique mastery.",
       "metadata": {
         "schema_version": 1,
         "stable_id": "pas04_multiple_bounce_roll",
@@ -2300,8 +2301,8 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "tempo-benchmarks", "equipment"]
       },
-      "practice_cue": "On each hand pulse (every written R and L), play one relaxed multiple-bounce stroke and let the stick rebound. Timing proxy: each written pulse is scored on its stroke landing only, before play and regardless of how many rebounds follow. Rebound count and quality are not measured. Extra rebound hits count as extras and lower the score; use the unscored technique drill to work rebounds freely.",
-      "unscored_drill": "Technique drill (unscored): play the same hand pulses with free rebounds. Hits are not scored and no result is saved."
+      "practice_cue": "Hand-pulse timing study (scored, optional): only each written pulse landing is timed. Rebound strikes count as extra hits and lower this timing score. This score is not evidence of buzz technique and is not required for PAS or Zero to Hero progress.",
+      "unscored_drill": "Technique lesson (unscored): multiple-bounce drill. Start with relaxed individual buzzes on one hand pulse, then join them with overlapping transitions between hands by sound. No score, saved history, stars or verified buzz quality."
     },
     {
       "id": "pas05_triple_stroke_roll",

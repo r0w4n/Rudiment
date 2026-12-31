@@ -200,7 +200,7 @@ test('the learning paths button opens a responsive dialog with path overview and
   await expect(modal.getByText('Foundations → Advanced')).toBeVisible();
   await expect(modal.getByText('PAS 40')).toBeVisible();
   await expect(modal.getByText('0 of 30 completed · 0% complete')).toBeVisible();
-  await expect(modal.getByText('0 of 40 completed · 0% complete')).toBeVisible();
+  await expect(modal.getByText('0 of 39 completed · 0% complete')).toBeVisible();
   await expect(modal.getByRole('button', { name: 'Continue Foundations → Advanced' })).toBeVisible();
   await expect
     .poll(async () => {
