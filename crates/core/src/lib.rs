@@ -258,7 +258,9 @@ fn infer_notation(hits: &mut [ExpectedHit], meter: (u8, u8)) {
             .copied()
             .unwrap_or_default()
             >= 2;
-        let infer_gap_as_note = gap <= pulse * 1.5 || repeated_mixed_value;
+        let triplet_pulse = (pulse - 1.0 / 6.0).abs() < 0.001 || (pulse - 1.0 / 3.0).abs() < 0.001;
+        let final_triplet_release = next >= bar_end - 0.001 && triplet_pulse && gap >= 0.5 - 0.001;
+        let infer_gap_as_note = gap <= pulse * 1.5 || repeated_mixed_value || final_triplet_release;
         hit.notation_duration_beats =
             nearest_written_value(if infer_gap_as_note { gap } else { pulse }).min(gap);
     }
@@ -1684,7 +1686,6 @@ mod tests {
             };
             assert_eq!(hit.hand, expected, "accent/ghost {index}");
         }
-
         // Groove and fill: the fill bars contain only snare and toms, with the
         // alternating tom order snare, high, mid, floor.
         let e = parse_midi(
@@ -1941,7 +1942,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![0.5, 1.0, 0.5, 1.0, 0.5, 0.5]
         );
-
         let mut with_gap = rhythm_hits(&[0.0, 0.5, 1.0, 1.5, 2.0, 4.0]);
         infer_notation(&mut with_gap, (4, 4));
         assert_eq!(with_gap[4].notation_duration_beats, 0.5);

@@ -19,10 +19,9 @@ import {
   Metrics,
   VexFlow,
 } from 'vexflow';
-
+import { annotateRowTickables, annotateSvg } from './notation-diagnostics.mjs';
 const STICKING_PLACEMENT = AnnotationVerticalJustify.BOTTOM;
 const SYSTEM_MARK_BASELINE_CLEARANCE = 24;
-
 // One renderer owns the notation surface, its playhead projection and its
 // feedback painting. The bridge supplies the shared application state and
 // platform integration it consumes; nothing here imports back into the
@@ -641,8 +640,7 @@ export function createNotation({
       // clearance measurement reads one bbox per row instead of one per note.
       context.openGroup('score-system-row')?.setAttribute('data-system-row', String(row));
       voice.draw(context, staves[row]);
-      for (const tickable of rowTickables)
-        if (tickable.isRest?.()) tickable.getSVGElement?.()?.setAttribute('data-score-rest', 'true');
+      annotateRowTickables(rowTickables);
       context.closeGroup();
     }
     for (const [first, last] of tiePairs) {
@@ -799,7 +797,7 @@ export function createNotation({
         })),
       );
       svg.dataset.systemRowHeight = String(scoreRowHeight);
-      svg.dataset.systemCount = String(lineCount);
+      annotateSvg(svg, lineCount, notesMeta);
     }
     for (const meta of notesMeta) {
       const group = meta.note.getSVGElement?.();
