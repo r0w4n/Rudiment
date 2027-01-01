@@ -4,7 +4,6 @@
 
 use leptos::prelude::*;
 use lucide_leptos::X;
-
 #[component]
 pub(super) fn ModalShell(
     id: &'static str,
@@ -12,6 +11,7 @@ pub(super) fn ModalShell(
     labelled_by: &'static str,
     eyebrow: &'static str,
     title: &'static str,
+    #[prop(optional)] dynamic_title: Option<String>,
     #[prop(optional)] subtitle: Option<AnyView>,
     #[prop(optional)] secondary_action: Option<AnyView>,
     #[prop(optional)] primary_action: Option<AnyView>,
@@ -51,7 +51,7 @@ pub(super) fn ModalShell(
         <header class="modal-shell-header">
           <div class="modal-shell-heading">
             <span class="eyebrow">{eyebrow}</span>
-            <h2 id=labelled_by>{title}</h2>
+            <h2 id=labelled_by>{dynamic_title.unwrap_or_else(|| title.to_string())}</h2>
             {subtitle}
           </div>
           <div class="modal-shell-actions">

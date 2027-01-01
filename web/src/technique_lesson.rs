@@ -1,9 +1,12 @@
 //! PAS04 unscored technique lesson: guidance, practice state and persistence.
 use leptos::prelude::*;
-use rudiment_core::practice::{CountIn, ExecutionStart};
-use rudiment_core::{Exercise, ObservedHit};
+use lucide_leptos::Info;
+use rudiment_core::Exercise;
 use std::collections::BTreeSet;
 use wasm_bindgen::{JsCast, JsValue};
+
+#[path = "technique_controls.rs"]
+pub(super) mod technique_controls;
 
 fn storage_key() -> String {
     if browser_get("localStorage", "rudiment-profiles").is_none() {
@@ -71,13 +74,7 @@ pub(super) fn mark_practised(signal: RwSignal<BTreeSet<String>>, exercise_id: &s
 pub(super) struct GuidanceInputs {
     pub(super) exercise: RwSignal<Exercise>,
     pub(super) technique_drill: RwSignal<bool>,
-    pub(super) technique_practised: RwSignal<BTreeSet<String>>,
-    pub(super) adaptive_mode: RwSignal<bool>,
     pub(super) phase: RwSignal<String>,
-    pub(super) observed: RwSignal<Vec<ObservedHit>>,
-    pub(super) result: RwSignal<Option<crate::SessionRecord>>,
-    pub(super) count_in: RwSignal<u8>,
-    pub(super) start_drill: StoredValue<crate::StartRun, LocalStorage>,
 }
 
 include!("guidance_views.rs");
