@@ -1798,7 +1798,8 @@ fn App() -> impl IntoView {
             phase.set("complete".into());
             return;
         }
-        if coach_observation.get_untracked() {
+        let show_statistics = auto_show_statistics.get_untracked();
+        if coach_observation.get_untracked() && show_statistics {
             let performed_bars = bar_sequence.get_untracked().bars().to_vec();
             let bar_beats = beats_per_bar(&exercise.get_untracked());
             let offer = coach_session_for_finish.borrow_mut().observe(
@@ -1836,11 +1837,6 @@ fn App() -> impl IntoView {
         // because an unsaved run must not be counted as stored history.
         history.update(|items| items.push(current.clone()));
         let fresh_stars = current.stars();
-        let show_statistics = auto_show_statistics.get_untracked();
-        if !show_statistics && coach_offer.get_untracked().is_some() {
-            coach_session_for_finish.borrow_mut().ignore();
-            coach_offer.set(None);
-        }
         let advance_cancel = cancel_for_finish.clone();
         let advance_show = show_for_finish.clone();
         let advance_start = start_for_finish.clone();
