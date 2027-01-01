@@ -13357,6 +13357,89 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"]
       }
+    },
+    {
+      "id": "l05_pedal_hat_variation",
+      "title": "Pedal hat variation",
+      "description": "Left-foot pedal hi-hat reading with one changed pedal decision over the stable hand system",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["coordination", "singles"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/l05_pedal_hat_variation.mid",
+      "provenance": "Issue #876, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat", "pedal hi-hat"],
+      "gm_notes": [36, 38, 42, 44],
+      "sha256": "960c616641ab820cc748826c28c55a74e2d1d0d76d41f5d4a31601280e86968b",
+      "note_count": 46,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "l05_pedal_hat_variation",
+        "skill_tags": [
+          {
+            "tag": "foot-technique",
+            "weight": 30
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["coordination", "singles"],
+        "prerequisites": ["l04_reading_foot_transfer"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "hi-hat-pedal", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand system on a practice pad and represent the LF pedal-only events with a left-foot tap on the floor while tapping the RF kick pattern on the floor: a hands-only pad cannot evidence separated foot attacks."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #876, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120,
+          "features": {
+            "density": 5.75,
+            "peak_density": 7.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.086957,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 4,
+            "simultaneous_hit_share": 0.913043,
+            "independent_patterns": 4,
+            "sticking_alternation": 0.695652,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.75
+          }
+        }
+      }
     }
   ]
 }

@@ -196,10 +196,10 @@
     #[test]
     fn browsing_excludes_assessment_only_probes_while_manifest_keeps_them() {
         let all = builtin_catalogue();
-        assert_eq!(all.len(), 131);
+        assert_eq!(all.len(), 132);
         let visible = crate::catalogue::browsable_builtin_catalogue();
-        assert_eq!(visible.len(), 127);
-        assert_eq!(crate::catalogue::browsable_builtin_count(), 127);
+        assert_eq!(visible.len(), 128);
+        assert_eq!(crate::catalogue::browsable_builtin_count(), 128);
         for probe in [
             "s01_pulse_omission_assessment",
             "g03_backbeat_ghost_control_assessment",
@@ -220,7 +220,7 @@
         // Issue 497: one canonical metadata record per exercise, keyed by the
         // existing stable ID so learner progress identity is unchanged.
         let catalogue = builtin_catalogue();
-        assert_eq!(catalogue.len(), 131);
+        assert_eq!(catalogue.len(), 132);
         let mut ids = HashSet::new();
         for item in catalogue {
             assert!(ids.insert(item.id.as_str()), "duplicate id {}", item.id);
@@ -250,10 +250,10 @@
     #[test]
     fn builtin_library_levels_have_valid_midi_and_simple_beginner_patterns() {
         // Catalogue counts from the versioned issue 116 manifest.
-        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 66);
+        assert_eq!(builtin_count(Some(Difficulty::Beginner)), 67);
         assert_eq!(builtin_count(Some(Difficulty::Intermediate)), 37);
         assert_eq!(builtin_count(Some(Difficulty::Advanced)), 28);
-        assert_eq!(builtin_count(None), 131);
+        assert_eq!(builtin_count(None), 132);
         for item in builtin_catalogue() {
             // The manifest's asset path must resolve inside the deployed
             // rudiments directory with a matching stable id.
