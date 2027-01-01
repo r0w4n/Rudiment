@@ -13368,7 +13368,7 @@
       "meter": "4/4",
       "bars": 4,
       "starting_bpm": 60,
-      "asset_path": "midi/l05_pedal_hat_variation.mid",
+      "asset_path": "l05_pedal_hat_variation.mid",
       "provenance": "Issue #876, original practice arrangement",
       "instruments": ["kick", "snare", "closed hi-hat", "pedal hi-hat"],
       "gm_notes": [36, 38, 42, 44],

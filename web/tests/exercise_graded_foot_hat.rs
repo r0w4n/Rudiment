@@ -37,13 +37,12 @@ fn parsed(id: &str) -> Exercise {
         .iter()
         .find(|e| e["id"] == id)
         .unwrap();
-    let file = entry["asset_path"]
-        .as_str()
-        .unwrap()
-        .rsplit('/')
-        .next()
-        .unwrap();
-    parse_midi(&std::fs::read(exercise_dir().join(file)).unwrap(), id, None).unwrap()
+    let asset_path = entry["asset_path"].as_str().unwrap();
+    let file = asset_path.rsplit('/').next().unwrap();
+    let exercise =
+        parse_midi(&std::fs::read(exercise_dir().join(file)).unwrap(), id, None).unwrap();
+    assert_eq!(exercise.content_hash, entry["sha256"].as_str().unwrap());
+    exercise
 }
 fn event_set(exercise: &Exercise) -> BTreeSet<(u32, u32, u8)> {
     let tpb = exercise.ticks_per_beat;

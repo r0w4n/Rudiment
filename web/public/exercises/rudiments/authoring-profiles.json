@@ -93528,7 +93528,7 @@
       "primary_dimension": "reading-limb-demand",
       "fixed_dimensions": {
         "subdivision": "quarters with isolated eighth pedal offbeats",
-        "sticking": "one LH snare backbeat, one RH hat quarter pulse, RF kick reader and LF pedal hi-hat (LF is the reading limb)",
+        "sticking": "one LH snare backbeat, one RH hat quarter pulse, RF fixed kick and LF pedal hi-hat reading line",
         "dynamics": "uniform taps (snare 80, hat 80, kick 90, pedal hat 80)",
         "silence": "two omitted weak beats on the odd-bar kick",
         "reading-variation": "one changed pedal event in bar 1, otherwise the inherited two-bar cycle",
@@ -94059,7 +94059,7 @@
             "denominator": 1
           },
           "line": "reading",
-          "reason": "Odd-bar reading kick omits weak beat 4."
+          "reason": "Odd-bar fixed kick omits weak beat 4; the reading pedal is silent there."
         },
         {
           "bar": 3,
@@ -94068,7 +94068,7 @@
             "denominator": 1
           },
           "line": "reading",
-          "reason": "Odd-bar reading kick omits weak beat 4 on the second pass."
+          "reason": "Odd-bar fixed kick omits weak beat 4 on the second pass; the reading pedal is silent there."
         }
       ],
       "reading_event_selector": {
@@ -94673,9 +94673,9 @@
         {
           "id": "kick-quarter-pulse",
           "limb": "RF",
-          "bars": 1,
-          "repeats": 4,
-          "description": "Kick on the inherited quarter pulse of every bar, unchanged by the pedal-hat variation."
+          "bars": 2,
+          "repeats": 2,
+          "description": "Two-bar RF kick cycle: kicks on beats 1-3 in odd bars and beats 1-4 in even bars, unchanged by the pedal-hat variation."
         }
       ],
       "notation_intent": {
