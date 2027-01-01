@@ -402,7 +402,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
-    fn set_practice_active(active: bool);
+    fn set_practice_active_tracked(active: bool);
     // Issue 244: the bridge keeps the screen awake via the Screen Wake Lock
     // API while the exercise view is open; unsupported or denied locks are
     // handled there without affecting practice.
@@ -514,11 +514,9 @@ fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
         .ok()?
         .as_string()
 }
-
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
-
 fn restore_stats_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -528,7 +526,6 @@ fn restore_stats_focus() {
         let _ = button.focus();
     }
 }
-
 fn focus_stats_close() {
     let callback = Closure::once_into_js(|| {
         if let Some(button) = web_sys::window()
@@ -543,7 +540,6 @@ fn focus_stats_close() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 fn restore_settings_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -553,7 +549,6 @@ fn restore_settings_focus() {
         let _ = button.focus();
     }
 }
-
 fn restore_restart_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -563,7 +558,6 @@ fn restore_restart_focus() {
         let _ = button.focus();
     }
 }
-
 fn focus_settings_close() {
     let callback = Closure::once_into_js(|| {
         if let Some(button) = web_sys::window()
@@ -578,7 +572,6 @@ fn focus_settings_close() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 /// Restore Settings focus after the workspace leaves its inert state; focusing
 /// while the setup page is still open would target an inert subtree and fail.
 fn restore_settings_focus_deferred() {
@@ -587,7 +580,6 @@ fn restore_settings_focus_deferred() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 /// Moving from the Settings drawer to the setup page drops focus from the
 /// clicked control, so place it on the setup heading once the page is shown.
 fn focus_onboarding_heading() {
@@ -604,7 +596,6 @@ fn focus_onboarding_heading() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 fn restore_result_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -614,7 +605,6 @@ fn restore_result_focus() {
         let _ = button.focus();
     }
 }
-
 fn focus_result_close() {
     let callback = Closure::once_into_js(|| {
         if let Some(button) = web_sys::window()
@@ -629,14 +619,12 @@ fn focus_result_close() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ContextPopup {
     Bars,
     Metronome,
     Loops,
 }
-
 fn focus_popup_trigger(popup: ContextPopup) {
     let id = match popup {
         ContextPopup::Bars => "bar-selection-trigger",
@@ -651,7 +639,6 @@ fn focus_popup_trigger(popup: ContextPopup) {
         let _ = element.focus();
     }
 }
-
 fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
     event
         .target()
@@ -659,7 +646,6 @@ fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
         .and_then(|element| element.closest("button, summary, a[href]").ok().flatten())
         .is_some()
 }
-
 // Keyboard demo kit: every kit element has a shortcut. `j` keeps its
 // established snare role; the rest use letter mnemonics and follow the drum
 // kit's physical layout — T/Y/U sit left to right like high/mid/floor toms
@@ -679,7 +665,6 @@ fn keyboard_event_time_ms(stamp: f64, receipt_ms: f64) -> f64 {
         receipt_ms
     }
 }
-
 fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
     match key {
         "k" => Some((Instrument::Kick, Articulation::Center)),
@@ -695,7 +680,6 @@ fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
         _ => None,
     }
 }
-
 // Library search and filter controls accept free typing, so dialog-level
 // shortcuts (j/r/space) must not swallow their keystrokes.
 fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
@@ -705,7 +689,6 @@ fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
         .and_then(|element| element.closest("input, select, textarea").ok().flatten())
         .is_some()
 }
-
 fn dismiss_result(
     result_modal_open: RwSignal<bool>,
     result_dismiss_after_ms: RwSignal<f64>,
@@ -730,7 +713,6 @@ fn dismiss_result(
         restore_result_focus();
     }
 }
-
 /// Push a click mix to the browser scheduler: one level per click role.
 fn apply_click_mix(mix: ClickMix) {
     set_click_mix(
@@ -743,7 +725,6 @@ fn apply_click_mix(mix: ClickMix) {
         mix.subdivisions[4],
     );
 }
-
 #[component]
 fn App() -> impl IntoView {
     let exercise = RwSignal::new(paradiddle());
@@ -800,6 +781,13 @@ fn App() -> impl IntoView {
     // the transport and notation run normally, but strikes are not scored,
     // no result is shown and no session history is saved.
     let technique_drill = RwSignal::new(false);
+    let coach_targeted_restore = RwSignal::new(None::<(Vec<usize>, u8)>);
+    let coach_targeted_active = RwSignal::new(false);
+    let coach_practice_active = RwSignal::new(false);
+    let set_practice_active_tracked = move |active: bool| {
+        set_practice_active_tracked(active);
+        coach_practice_active.set(active);
+    };
     let technique_practised = RwSignal::new(technique_lesson::load_practised());
     let highway = RwSignal::new(saved_highway_mode());
     let notation_dark = RwSignal::new(saved_notation_theme());
@@ -1256,7 +1244,6 @@ fn App() -> impl IntoView {
     let calibration_error = RwSignal::new(None::<String>);
     let calibration_epoch = Rc::new(Cell::new(0usize));
     let calibration_timers = Rc::new(RefCell::new(Vec::<CalibrationTimer>::new()));
-
     // Guided calibration control (issue 274). Finalisation is idempotent and
     // guarded by the session epoch, so a late window-closure timer or a
     // stale hit can never overwrite a finished result.
@@ -1284,7 +1271,6 @@ fn App() -> impl IntoView {
         calibration_result.set(Some(outcome));
         calibration_stage.set(CalibrationStage::Result);
     });
-
     // Cancel, audio failure, MIDI disconnect and navigation all release the
     // same state: stop and silence the bridge clicks, invalidate pending
     // timers, clear the session and return to idle without touching the
@@ -1307,7 +1293,6 @@ fn App() -> impl IntoView {
         calibration_cue_number.set(0);
         calibration_stage.set(CalibrationStage::Idle);
     });
-
     // Leaving an active calibration surface stops a running calibration:
     // audio stops, state is released and the previous offset is preserved.
     // Calibration lives on the onboarding/MIDI setup surface (issue 345), so
@@ -1319,7 +1304,6 @@ fn App() -> impl IntoView {
             cal_cancel_for_close();
         }
     });
-
     // Start a guided attempt: unlock audio before arming the test, then rely
     // on the bridge's audio-scheduled cues. The synchronous Preparing stage
     // guards against double-starts; a stale pending start is dropped by the
@@ -1429,12 +1413,10 @@ fn App() -> impl IntoView {
             }
         });
     });
-
     let on_time_ms = RwSignal::new(DEFAULT_GOOD_MS);
     let excellent_ms = RwSignal::new(DEFAULT_PERFECT_MS);
     let runtime_tempo_map = RwSignal::new(scaled_tempo_map(&paradiddle(), 1, 60.0));
     let scoring_engine = Rc::new(RefCell::new(None::<IncrementalScorer>));
-
     // The optional presentation renderer reads the same state as notation.
     // Its position is supplied by the existing Tone frame in the bridge, not
     // by a reactive per-frame effect or an additional transport subscription.
@@ -1538,7 +1520,6 @@ fn App() -> impl IntoView {
             midi_bindings.set(profile.bindings);
         }
     });
-
     let precision_for_snapshot = precision_tracker.clone();
     let snapshot_settings: Rc<dyn Fn() -> Settings> = Rc::new(move || Settings {
         mode: Some(app_mode.get()),
@@ -1579,7 +1560,6 @@ fn App() -> impl IntoView {
         active_pathway: active_pathway.get(),
         precision: Some(precision_for_snapshot.borrow().state().clone()),
     });
-
     // A field that has been explicitly edited must win even when the player
     // picked its startup value. The baseline also catches programmatic changes
     // that did not go through a control.
@@ -1596,7 +1576,6 @@ fn App() -> impl IntoView {
             }
         })
     };
-
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
         Rc::new(move || {
@@ -1608,7 +1587,6 @@ fn App() -> impl IntoView {
     PRECISION_RESET.with(|cell| {
         *cell.borrow_mut() = Some(precision_tracker.clone());
     });
-
     // Safety net for persistence: re-reads every persisted setting, so any
     // change - from a control without its own save trigger or from programmatic
     // updates such as MIDI profiles, adaptive sessions or imports - reaches the
@@ -1647,7 +1625,6 @@ fn App() -> impl IntoView {
         }
         listener.forget();
     }
-
     let scoring_for_finish = scoring_engine.clone();
     // Issue 181: the finish handler arms (or cancels) the pathway advancement
     // countdown; issue 284 adds the success announcement. The Rc handles are
@@ -1663,7 +1640,7 @@ fn App() -> impl IntoView {
         // any result is shown, so nothing presents a present-tense cue when
         // there is no music left to correct.
         timing_trend_for_finish.reset_for(TimingTrendBoundary::AttemptComplete);
-        set_practice_active(false);
+        set_practice_active_tracked(false);
         phase.set("finishing".into());
         // Technique drills are deliberately unscored: discard any scorer
         // state, show no result and save no history.
@@ -1900,7 +1877,6 @@ fn App() -> impl IntoView {
             cancel_for_finish();
         }
     });
-
     let frame_holder: CallbackSlot<FrameCallback> = Rc::new(RefCell::new(None));
     let done_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     // Keeps the adaptive boundary-handoff callback alive for the active run
@@ -2172,7 +2148,7 @@ fn App() -> impl IntoView {
                             Err(error) => scoring_error = Some(error),
                         }
                         if let Some(error) = scoring_error {
-                            set_practice_active(false);
+                            set_practice_active_tracked(false);
                             phase.set("error".into());
                             import_error.set(Some(format!(
                                 "Scoring stopped to preserve reliable results: {error}"
@@ -2188,7 +2164,7 @@ fn App() -> impl IntoView {
                                     return;
                                 }
                                 Err(error) => {
-                                    set_practice_active(false);
+                                    set_practice_active_tracked(false);
                                     phase.set("error".into());
                                     import_error.set(Some(format!(
                                         "Scoring could not finish the retained attempt safely: {error}"
@@ -2334,7 +2310,7 @@ fn App() -> impl IntoView {
                         phase.set("running".into());
                     }
                     if beat >= offset - 0.000_001 && !tracking_started.replace(true) {
-                        set_practice_active(true);
+                        set_practice_active_tracked(true);
                     }
                     if !repeat_enabled && beat >= range_start {
                         let current_visible_loop = frame_sequence.repetition_at(beat);
@@ -2435,7 +2411,7 @@ fn App() -> impl IntoView {
                             }
                             Ok(None) => {}
                             Err(error) => {
-                                set_practice_active(false);
+                                set_practice_active_tracked(false);
                                 phase.set("error".into());
                                 import_error.set(Some(format!(
                                     "Scoring stopped to preserve reliable results: {error}"
@@ -2481,7 +2457,7 @@ fn App() -> impl IntoView {
                 // outgoing attempt are routed separately and cannot relight
                 // the successor's cue.
                 timing_trend_for_done.reset_for(TimingTrendBoundary::AttemptComplete);
-                set_practice_active(false);
+                set_practice_active_tracked(false);
                 if technique_drill_for_done.get_untracked() {
                     observed.set(vec![]);
                     presenter_done.replace(vec![]);
@@ -2610,7 +2586,7 @@ fn App() -> impl IntoView {
                 match JsFuture::from(promise).await {
                     Ok(_) => {}
                     Err(error) => {
-                        set_practice_active(false);
+                        set_practice_active_tracked(false);
                         phase.set("error".into());
                         // A failed adopted continuation leaves the previous
                         // transport running; stop it so no clock survives a
@@ -2624,7 +2600,6 @@ fn App() -> impl IntoView {
         })
     };
     *launch_holder.borrow_mut() = Some(launch_run.clone());
-
     let presenter_for_pause = presenter.clone();
     let drain_for_pause = drain_slot.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
@@ -2634,7 +2609,7 @@ fn App() -> impl IntoView {
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         // A pause ends the measured segment; the resumed segment starts fresh.
         timing_trend_for_pause.reset_for(TimingTrendBoundary::Pause);
-        set_practice_active(false);
+        set_practice_active_tracked(false);
         // A pause stops the transport frames that drive a retained boundary
         // ledger (issue 158); drop it so the resumed run cannot route hits to
         // an ledger nobody advances. Pausing inside the two-frame drain window
@@ -2741,7 +2716,6 @@ fn App() -> impl IntoView {
             }
         })
     };
-
     let scoring_for_reset = scoring_engine.clone();
     let drain_for_reset = drain_slot.clone();
     let presenter_for_reset = presenter.clone();
@@ -2749,7 +2723,7 @@ fn App() -> impl IntoView {
     let carried_gap_bars_for_reset = carried_gap_bars;
     let reset_run: Rc<dyn Fn()> = Rc::new(move || {
         timing_trend_for_reset.reset_for(TimingTrendBoundary::AttemptStart);
-        set_practice_active(false);
+        set_practice_active_tracked(false);
         selection_changed.set(false);
         carried_gap_bars_for_reset.set(0);
         stop_audio();
@@ -2782,7 +2756,6 @@ fn App() -> impl IntoView {
         // progression. No attempt summary is consumed here, so the reset never
         // raises, lowers or re-decides the adaptive tempo.
     });
-
     let scoring_for_navigation = scoring_engine.clone();
     let drain_for_navigation = drain_slot.clone();
     let presenter_for_navigation = presenter.clone();
@@ -2798,7 +2771,7 @@ fn App() -> impl IntoView {
             "running" | "count_in" | "starting" | "paused"
         ) {
             selection_changed.set(false);
-            set_practice_active(false);
+            set_practice_active_tracked(false);
             stop_audio();
             carried_gap_bars_for_navigation.set(0);
             observed.set(vec![]);
@@ -2821,7 +2794,6 @@ fn App() -> impl IntoView {
             phase.set("idle".into());
         }
     });
-
     let toggle_bar: Rc<dyn Fn(usize)> = {
         let pause = pause_run.clone();
         let save = save_current_settings.clone();
@@ -2857,7 +2829,6 @@ fn App() -> impl IntoView {
         bind_score_selection(selection.as_ref().unchecked_ref());
         selection.forget();
     }
-
     let scoring_for_tempo = scoring_engine.clone();
     let timing_trend_for_tempo = timing_trend.clone();
     let tempo_edited = touch_hydration.clone();
@@ -3540,7 +3511,7 @@ fn App() -> impl IntoView {
                     });
                 }
                 (Err(error), _, _) => {
-                    set_practice_active(false);
+                    set_practice_active_tracked(false);
                     phase.set("error".into());
                     import_error.set(Some(format!(
                         "Scoring stopped to preserve reliable results: {error}"
@@ -3643,7 +3614,7 @@ fn App() -> impl IntoView {
                 phase.get_untracked().as_str(),
                 "running" | "count_in" | "starting" | "paused"
             ) {
-                set_practice_active(false);
+                set_practice_active_tracked(false);
                 stop_audio();
                 observed.set(vec![]);
                 accepted_observed.set(vec![]);
@@ -5150,6 +5121,24 @@ fn App() -> impl IntoView {
     let save_coach_observation = StoredValue::new_local(save_touched("coach_observation"));
     let save_timing_cue = StoredValue::new_local(save_touched("timing_cue"));
     let save_selection_all = save_touched("selected_bars");
+    Effect::new(move |_| {
+        let run_phase = matches!(
+            phase.get().as_str(),
+            "running" | "count_in" | "starting" | "paused"
+        );
+        if run_phase {
+            if coach_targeted_restore.get().is_some() {
+                coach_targeted_active.set(true);
+            }
+        } else if coach_targeted_active.get() {
+            if let Some((bars, subdivision_value)) = coach_targeted_restore.get() {
+                selected_bars.set(bars);
+                subdivision.set(subdivision_value);
+            }
+            coach_targeted_restore.set(None);
+            coach_targeted_active.set(false);
+        }
+    });
     let save_cal_reset = save_touched("latency_ms");
     let save_cal_manual = save_touched("latency_ms");
     let save_cal_apply = save_touched("latency_ms");
@@ -5238,7 +5227,6 @@ fn App() -> impl IntoView {
     let presenter_for_offer = StoredValue::new_local(presenter.clone());
     let save_for_offer = StoredValue::new_local(save_current_settings.clone());
     let apply_tempo_for_view = apply_tempo_for_offer;
-    let save_selection_for_offer = StoredValue::new_local(save_selection_all.clone());
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
     let touch_for_reset_settings = StoredValue::new_local(touch_hydration.clone());
@@ -5524,7 +5512,6 @@ fn App() -> impl IntoView {
                     let start = start_for_offer.get_value();
                     let presenter = presenter_for_offer.get_value();
                     let save = save_for_offer.get_value();
-                    let save_selection = save_selection_for_offer.get_value();
                     let apply_tempo = apply_tempo_for_view.get_value();
                     view! {
                       <button id="coach-offer-action" class="primary" type="button" aria-label=format!("{label}: {}. {}", copy.title, copy.detail) on:click=move |_| {
@@ -5537,8 +5524,11 @@ fn App() -> impl IntoView {
                             save();
                           }
                           RecommendationAction::TargetedHelp { target } => {
+                            coach_targeted_restore.set(Some((
+                                selected_bars.get_untracked(),
+                                subdivision.get_untracked(),
+                            )));
                             selected_bars.set(vec![target.bar]);
-                            save_selection();
                             subdivision.set(2);
                           }
                           _ => {}
