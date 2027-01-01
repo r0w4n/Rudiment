@@ -498,7 +498,6 @@ fn mirrored_multi_player_startup() -> bool {
     }
     true
 }
-
 fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
     let window = web_sys::window()?;
     let storage = js_sys::Reflect::get(&window, &JsValue::from_str(storage_name)).ok()?;
@@ -5524,6 +5523,7 @@ fn App() -> impl IntoView {
                             save();
                           }
                           RecommendationAction::TargetedHelp { target } => {
+                            // Temporary target only: do not persist selection or subdivision.
                             coach_targeted_restore.set(Some((
                                 selected_bars.get_untracked(),
                                 subdivision.get_untracked(),
