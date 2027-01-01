@@ -1,7 +1,7 @@
 /// Golden stage boundaries of the flattened Zero to Hero playlist. Duplicated
 /// on purpose: the snapshot must not read the production stage definitions it
 /// is checking.
-const ZERO_TO_HERO_STAGES: [(&str, usize); 12] = [
+const ZERO_TO_HERO_STAGES: [(&str, usize); 11] = [
     ("pulse", 1),
     ("subdivisions", 13),
     ("rests-and-feet", 14),
@@ -13,10 +13,9 @@ const ZERO_TO_HERO_STAGES: [(&str, usize); 12] = [
     ("compound-time-and-swing", 7),
     ("comping-and-coordination", 4),
     ("integrated-performances", 3),
-    ("assessment-probes", 4),
 ];
 
-const ZERO_TO_HERO_PROBES: [&str; 4] = [
+const ASSESSMENT_ONLY_PROBES: [&str; 4] = [
     "s01_pulse_omission_assessment",
     "g03_backbeat_ghost_control_assessment",
     "s04_eighth_displacement_assessment",
@@ -46,7 +45,7 @@ fn zero_to_hero_ids_resolve_without_repeats_and_keep_stage_headings() {
     let steps = path_steps(STAGE_JOURNEY_ID).expect("Zero to Hero resolves");
     let resolved: Vec<&str> = steps.iter().map(|step| step.exercise_id).collect();
     assert_eq!(resolved, zero_to_hero::ZERO_TO_HERO_ORDER);
-    assert_eq!(steps.len(), 123);
+    assert_eq!(steps.len(), 119);
     let unique: std::collections::HashSet<&str> = resolved.iter().copied().collect();
     assert_eq!(unique.len(), resolved.len(), "no repeated exercise IDs");
     for id in &resolved {
@@ -67,7 +66,7 @@ fn zero_to_hero_ids_resolve_without_repeats_and_keep_stage_headings() {
     let definition = path(STAGE_JOURNEY_ID).unwrap();
     let titles: Vec<&str> = definition.stages.iter().map(|stage| stage.title).collect();
     assert_eq!(
-        &titles[..11],
+        &titles[..],
         [
             "Pulse",
             "Subdivisions",
@@ -82,10 +81,10 @@ fn zero_to_hero_ids_resolve_without_repeats_and_keep_stage_headings() {
             "Integrated performances",
         ]
     );
-    assert_eq!(
-        resolved[resolved.len() - ZERO_TO_HERO_PROBES.len()..],
-        ZERO_TO_HERO_PROBES
-    );
+    for probe in ASSESSMENT_ONLY_PROBES {
+        assert!(!resolved.contains(&probe), "{probe} stays out of Zero to Hero");
+        assert!(crate::catalogue::is_assessment_only(catalogue_entry(probe).unwrap()));
+    }
 }
 
 #[test]
@@ -102,8 +101,8 @@ fn zero_to_hero_progress_and_continue_match_foundations_behaviour() {
         .collect();
     let progress = path_progress(STAGE_JOURNEY_ID, &history).unwrap();
     assert_eq!(progress.completed_steps, 5);
-    assert_eq!(progress.total_steps, 122);
-    assert_eq!(progress.percent, 100.0 * 5.0 / 122.0);
+    assert_eq!(progress.total_steps, 118);
+    assert_eq!(progress.percent, 100.0 * 5.0 / 118.0);
     assert_eq!(
         next_recommended_step(STAGE_JOURNEY_ID, &history)
             .expect("next step remains")

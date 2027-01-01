@@ -220,6 +220,32 @@ test('the learning paths button opens a responsive dialog with path overview and
   await expect(modal).toBeHidden();
 });
 
+// Issue #872: assessment-only probes stay in the manifest and matched-probe
+// bank, not in the Zero to Hero teaching route or its stage headings.
+test('Zero to Hero is a 119-step teaching route with assessment probes excluded', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+
+  const modal = await openLearningPaths(page);
+  await expect(modal.getByText('0 of 118 completed · 0% complete')).toBeVisible();
+  await modal.getByRole('button', { name: 'Continue Zero to Hero' }).click();
+  await expect(modal.getByRole('heading', { name: 'Zero to Hero' })).toBeVisible();
+
+  const list = page.locator('#learning-path-step-list');
+  await expect(list.locator('.learning-path-step')).toHaveCount(119);
+  await expect(page.locator('#learning-path-step-118')).toBeVisible();
+  await expect(page.locator('#learning-path-step-119')).toHaveCount(0);
+  await expect(list.locator('h4', { hasText: 'Assessment probes' })).toHaveCount(0);
+  for (const title of [
+    'Pulse omission assessment',
+    'Backbeat ghost-control assessment',
+    'Displacement assessment',
+    'Independent foot transfer assessment',
+  ]) {
+    await expect(list).not.toContainText(title);
+  }
+});
+
 test('opening a path selects, highlights and scrolls the first sub-three-star step into view', async ({ page }) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');

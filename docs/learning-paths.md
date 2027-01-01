@@ -63,7 +63,14 @@ Three stages, a deliberately curated **30-exercise Foundations subset** (17
 fundamentals + the canonical startup paradiddle + 12 routines), each appearing
 exactly once. The 30-item subset is not the whole non-PAS catalogue: reading,
 limb-system and generated groove studies live in their own focused paths and in
-the cross-path Zero to Hero playlist (`web/src/learning_paths/zero_to_hero.rs`):
+the cross-path Zero to Hero playlist (`web/src/learning_paths/zero_to_hero.rs`). That
+playlist has 119 teaching steps (118 required progress because PAS04 is an
+optional unscored technique lesson). The four matched assessment probes
+(`s01_pulse_omission_assessment`, `g03_backbeat_ghost_control_assessment`,
+`s04_eighth_displacement_assessment` and
+`l04_independent_foot_transfer_assessment`) are not steps in it: they stay in
+the manifest and matched-probe bank for assessment and inspection, and are
+excluded from teaching routes, pins and resolved pathway views.
 
 | Stage ID                   | Title       | Contents (practice order)                                                                                                                                                                                                                                                                                  |
 | -------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
