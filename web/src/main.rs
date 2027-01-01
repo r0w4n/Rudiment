@@ -1,3 +1,5 @@
+#[cfg(test)]
+use execution::validated_handoff_start;
 use js_sys::{Array, Date, Function, Promise, Uint8Array};
 use leptos::prelude::*;
 use lucide_leptos::{
@@ -5,14 +7,12 @@ use lucide_leptos::{
     Settings as SettingsIcon, Star, UserRound, X,
 };
 use numeric::{count_as_f64, saturating_usize};
+use rudiment_core::learning::instrument_label;
 #[cfg(test)]
 use rudiment_core::learning::{
     BarRange, DiagnosisChoice, DiagnosisOutcome, DiagnosisPolicy, DiagnosisPolicyConfig,
-    LearningState, NoteTimingRecord, PracticeConditions, PracticeMode,
-};
-use rudiment_core::learning::{
-    ClickAudibility, DecisionGuidance, ExplanationCode, MetronomeSupport, NoteTimingOutcome,
-    RepeatedTimingTarget, instrument_label, placement_word, times_word,
+    LearningState, MetronomeSupport, NoteTimingOutcome, NoteTimingRecord, PracticeConditions,
+    PracticeMode,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
@@ -33,11 +33,10 @@ use rudiment_core::timing_cue::TimingCue;
 use rudiment_core::{
     Articulation, DEFAULT_GOOD_MS, DEFAULT_MATCH_MS, DEFAULT_PERFECT_MS, DeliveryOutcome, Exercise,
     IncrementalScorer, InputSource, Instrument, MAX_MIDI_FILE_BYTES, MidiBinding, ObservedHit,
-    SCORING_VERSION, ScoringConfig, SessionSummary, classify_midi, elapsed_ms_at_beat, paradiddle,
-    parse_midi,
+    SCORING_VERSION, ScoringConfig, classify_midi, elapsed_ms_at_beat, paradiddle, parse_midi,
 };
 #[cfg(test)]
-use rudiment_core::{ExpectedHit, Judgement, ScoringFeedback, TempoChange};
+use rudiment_core::{ExpectedHit, Judgement, ScoringFeedback, SessionSummary, TempoChange};
 #[cfg(test)]
 use rudiment_core::{HitResult, performance_rating};
 use serde::{Deserialize, Serialize};
@@ -51,11 +50,8 @@ use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 mod calibration;
 mod catalogue;
-mod coach_advance;
 mod coach_observation;
 mod coach_run;
-mod coach_session;
-mod coach_status;
 mod coach_trend;
 mod coach_ui;
 mod diagnostics;
@@ -99,16 +95,13 @@ use catalogue::{
     BuiltinRudiment, Difficulty, browsable_builtin_catalogue, browsable_builtin_count,
     builtin_catalogue, canonical_library_exercise, library_display_order, parse_difficulty_label,
 };
-use coach_advance::{AdaptiveAdvanceInputs, build_adaptive_advance};
 #[cfg(test)]
 use coach_observation::diagnosis_bar_observations;
+use coach_observation::diagnosis_metronome_support;
 #[cfg(test)]
 use coach_observation::diagnosis_note_timing;
 #[cfg(test)]
 use coach_observation::diagnosis_observation;
-use coach_observation::{AttemptClick, diagnosis_metronome_support};
-use coach_session::AdaptiveSession;
-use coach_status::AdaptiveStatus;
 use coach_trend::{TimingTrendBoundary, TimingTrendHandle};
 #[cfg(test)]
 use diagnostics::format_stamp_audit_line;
@@ -130,7 +123,6 @@ use execution::{
     RepeatAttemptAggregate, confirmed_attempt_is_good, count_in_hit_is_scorable,
     count_in_origin_shift, first_two_note_missed, frame_origin_ms, rebase_hits_for_resume,
     resumable_origin, retained_owns_boundary_hit, session_start_ms_at_beat,
-    validated_handoff_start,
 };
 use library_filters::{
     Favourites, LIBRARY_INSTRUMENTS, LIBRARY_SOURCES, LIBRARY_TECHNIQUES, LIBRARY_TYPES,
@@ -180,10 +172,6 @@ type LaunchRun = Rc<dyn Fn(f64, f64, bool, bool)>;
 type LaunchSlot = Rc<RefCell<Option<LaunchRun>>>;
 type StartRun = Rc<dyn Fn(ExecutionStart)>;
 type StartSlot = CallbackSlot<StartRun>;
-/// Adaptive advance: consumes one completed attempt; the flag reports that a
-/// seamless placeholder successor is already running (issue 158 drain path).
-type AdaptiveAdvance = Rc<dyn Fn(SessionSummary, bool, Option<coach_trend::CompletedTimingTrend>)>;
-type AdvanceSlot = Rc<RefCell<Option<AdaptiveAdvance>>>;
 /// Starts the existing focused-practice cycle for one surfaced
 /// recommendation. It is filled once the shared execution start exists.
 /// A previous adaptive attempt's scoring ledger retained across the seamless
@@ -198,12 +186,6 @@ struct DrainLedger {
     /// Musical completion of the attempt that owns this ledger. Scoring may
     /// settle after this boundary; the decision waits for both.
     completion: ExecutionCompletion,
-    /// The outgoing attempt's completed trend travels with its scorer until
-    /// that scorer settles, even if a seamless successor starts meanwhile.
-    completed_timing: Option<coach_trend::CompletedTimingTrend>,
-    /// Metronome conditions the owning attempt launched with. The successor may
-    /// already play different support, so the drain must not borrow its state.
-    metronome: AttemptClick,
     /// Setup evidence belongs to this scorer until settlement. A setup change
     /// while it drains contaminates it independently of the successor.
     input_setup_evidence: coach_run::InputSetupEvidence,
@@ -231,31 +213,12 @@ fn invalidate_input_setup(active: RwSignal<coach_run::InputSetupEvidence>, drain
     }
     active.set(current);
 }
-/// A decided attempt whose launch was deferred to the running placeholder's
-/// own boundary handoff (issue 158): adopting there keeps consecutive
-/// downbeats gap-free and applies the decision at a clean musical boundary.
-/// Keep the decided tempo and scope with the launch so the displayed controls
-/// describe the audible filler until its boundary.
-struct PendingAdaptiveLaunch {
-    /// Explicit preparation/continuation choice for the deferred attempt.
-    start: ExecutionStart,
-    bpm: Tempo,
-    bars: Vec<usize>,
-}
-type PendingLaunchSlot = Rc<RefCell<Option<PendingAdaptiveLaunch>>>;
 
 thread_local! {
-    static ADAPTIVE_SAVE: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
     /// Component-scoped adaptive-precision tracker handle for closures that
     /// cannot capture an `Rc` without losing `FnMut` (issue 209).
     static PRECISION_RESET: RefCell<Option<Rc<RefCell<PrecisionTracker>>>> =
         const { RefCell::new(None) };
-}
-
-fn save_adaptive_settings() {
-    if let Some(save) = ADAPTIVE_SAVE.with(|cell| cell.borrow().clone()) {
-        save();
-    }
 }
 type HitInput = Rc<dyn Fn(f64, Instrument, Articulation, u8, InputSource, Option<u8>, Option<u8>)>;
 type MidiFileCallback = Closure<dyn FnMut(Uint8Array, String, String, JsValue, String)>;
@@ -269,8 +232,8 @@ const RESULT_DISMISS_GRACE_MS: f64 = 500.0;
 /// expires so a double gesture never starts playback in between.
 const RESTART_DOUBLE_ACTIVATION_MS: i32 = 400;
 
-fn auto_reset_toggle_available(phase: &str, adaptive_session_active: bool) -> bool {
-    !adaptive_session_active && matches!(phase, "idle" | "complete")
+fn auto_reset_toggle_available(phase: &str) -> bool {
+    matches!(phase, "idle" | "complete")
 }
 
 /// The monotonic deadline after which a drum hit may dismiss a freshly opened
@@ -497,117 +460,9 @@ extern "C" {
     fn save_favourites(value: JsValue) -> Promise;
 }
 
-/// User-configurable Coach behaviour, persisted with the other settings.
-///
-/// Every field defaults when older persisted settings lack it, so saved
-/// configurations from the previous algorithm keep loading. Values are
-/// clamped by [`AdaptiveSettings::normalized`] before a session uses them.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct AdaptiveSettings {
-    /// Lowest tempo the session may reach through slowdowns.
-    min_bpm: f64,
-    /// Highest tempo the next speed block may use.
-    max_bpm: f64,
-    /// Tempo added when a clean check offers a faster block.
-    tempo_increase_bpm: f64,
-    /// Consecutive eligible difficult passes needed to recommend slowing.
-    failures_before_slowdown: u32,
-    /// Tempo removed when Coach offers a slower block.
-    slowdown_bpm: f64,
-}
-
-impl Default for AdaptiveSettings {
-    fn default() -> Self {
-        Self {
-            min_bpm: 30.0,
-            max_bpm: 250.0,
-            tempo_increase_bpm: 10.0,
-            failures_before_slowdown: 3,
-            slowdown_bpm: 5.0,
-        }
-    }
-}
-
-impl AdaptiveSettings {
-    /// Clamp every field to its documented range.
-    #[allow(dead_code)]
-    fn normalized(self) -> Self {
-        Self {
-            min_bpm: self.min_bpm.clamp(10.0, 200.0),
-            max_bpm: self.max_bpm.clamp(50.0, 300.0),
-            tempo_increase_bpm: self.tempo_increase_bpm.clamp(1.0, 20.0),
-            failures_before_slowdown: self.failures_before_slowdown.clamp(1, 10),
-            slowdown_bpm: self.slowdown_bpm.clamp(1.0, 30.0),
-        }
-    }
-}
-
-/// Presentation phase for a Coach decision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum AdaptivePhase {
-    Inactive,
-    Finished,
-    Assessment,
-    BarPractice,
-    Consolidation,
-    Acceleration,
-    Deceleration,
-    Reassessment,
-    Diagnostic,
-}
-
-/// The concrete action the playback layer takes at an attempt boundary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum AdaptiveAction {
-    Start,
-    Repeat,
-    Finish,
-    ReduceTempo,
-    AdvanceBar,
-    BeginConsolidation,
-    BeginReassessment,
-    IncreaseTempo,
-    BeginDiagnostic,
-}
-
-/// A completed attempt presented to the Coach session.
-#[derive(Debug, Clone)]
-struct AdaptiveAttempt {
-    summary: SessionSummary,
-    /// The concrete bars that were played for this attempt, in score order.
-    performed_bars: Vec<usize>,
-}
-
-/// The next Coach step. Playback applies this only at an attempt boundary.
-#[derive(Debug, Clone, PartialEq)]
-struct AdaptiveDecision {
-    phase: AdaptivePhase,
-    action: AdaptiveAction,
-    bpm: f64,
-    bars: Vec<usize>,
-    explanation: String,
-    /// Typed policy explanation code (#771). `Some(Complete)` marks a
-    /// successful conclusion such as a held speed check, which earns its tempo.
-    explanation_code: Option<ExplanationCode>,
-    /// Structured facts and the single next action from the learning policy.
-    guidance: Option<DecisionGuidance>,
-    /// Accuracy of the just-completed whole-selection attempt, if any.
-    attempt_accuracy: Option<f64>,
-    /// Tempo the just-completed attempt was performed at.
-    attempt_bpm: f64,
-    /// Improvement in percentage points versus a comparable attempt.
-    improvement_points: Option<f64>,
-    /// Accuracy of the diagnostic baseline when this concludes a diagnostic.
-    baseline_accuracy: Option<f64>,
-}
-
-/// The brief centrally positioned phase announcement shown during the
-/// count-in before the upcoming adaptive attempt (issue 208). It carries the
-/// completed attempt's accuracy and tempo, the upcoming phase and tempo, and
-/// a comparable improvement when one exists — factual data only, no praise.
+/// The brief centrally positioned pathway announcement shown during the
+/// count-in before the upcoming path exercise. It carries factual text only,
+/// no praise.
 #[derive(Debug, Clone, PartialEq)]
 struct AdaptiveSplash {
     heading: String,
@@ -658,33 +513,6 @@ fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
 
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
-}
-
-/// The repeated timing target's accessible instruction, identical to the
-/// sentence the boundary guidance renders for it (C05b4, #680). Notation
-/// reads this string verbatim, so the marked note and the announced target
-/// can never disagree.
-fn repeated_target_sentence(target: RepeatedTimingTarget, metronome: MetronomeSupport) -> String {
-    if target.direction == NoteTimingOutcome::Missed {
-        format!(
-            "Bar {}: The {} on beat {} was missed {}. Play it on beat {}.",
-            target.bar + 1,
-            instrument_label(target.instrument),
-            target.beat_label(),
-            times_word(target.observed_count),
-            target.beat_label(),
-        )
-    } else {
-        format!(
-            "Bar {}: The {} on beat {} landed {} {}. Place it with the {}.",
-            target.bar + 1,
-            instrument_label(target.instrument),
-            target.beat_label(),
-            target.direction.direction_word(),
-            times_word(target.observed_count),
-            placement_word(metronome),
-        )
-    }
 }
 
 fn restore_stats_focus() {
@@ -982,35 +810,15 @@ fn App() -> impl IntoView {
     let coach_observation = RwSignal::new(true);
     // Timing cue is app feedback with its own persisted setting (#847).
     let timing_cue_enabled = RwSignal::new(true);
-    let adaptive_settings = RwSignal::new(AdaptiveSettings::default());
-    let adaptive_session_active = RwSignal::new(false);
-    let adaptive_bars = RwSignal::new(None::<Vec<usize>>);
-    let adaptive_status = RwSignal::new(None::<AdaptiveStatus>);
-    let coach_retry_with_eighth_click = RwSignal::new(false);
-    // The brief phase announcement (issue 208), shown only while the
-    // configured count-in precedes the upcoming attempt and cleared the
-    // moment the transport starts running so it never obscures playing notes
-    // or adds playback delay.
-    let adaptive_splash = RwSignal::new(None::<AdaptiveSplash>);
-    let adaptive_original_bpm = RwSignal::new(60.0);
-    let adaptive_original_loops = RwSignal::new(1u8);
-    // C09 finite speed check accepted from Build speed, and the prior player
-    // context restored when that speed check is cancelled.
-    let adaptive_controller = Rc::new(RefCell::new(None::<AdaptiveSession>));
     // Adaptive precision projection (issue 209): persistent, robust timing
     // capability estimate and practice-only Good tolerance. Canonical scoring
     // is never affected; the tolerance only changes at whole-attempt
     // boundaries and the displayed tolerance is frozen per attempt.
     let precision_tracker = Rc::new(RefCell::new(PrecisionTracker::new()));
     let precision_tolerance = RwSignal::new(DEFAULT_GOOD_MS);
-    let adaptive_advance_holder: AdvanceSlot = Rc::new(RefCell::new(None));
     // Retained previous attempt ledger across the adaptive handoff (issue
     // 158); empty whenever no attempt is draining across a boundary.
     let drain_slot: DrainSlot = Rc::new(RefCell::new(None));
-    // Deferred changed-attempt launch (issue 158); empty while no decision is
-    // waiting for the placeholder successor's boundary.
-    let pending_launch: PendingLaunchSlot = Rc::new(RefCell::new(None));
-    let pending_launch_for_launch = pending_launch.clone();
     // One-bar filler scope for an assessment attempt's placeholder successor
     // (issue 158): the assessment handoff cannot launch the decided attempt
     // (its results are still incomplete), so it retains the ledger and hands
@@ -1025,7 +833,7 @@ fn App() -> impl IntoView {
     let start_holder: StartSlot = Rc::new(RefCell::new(None));
     let auto_restart_holder: CallbackSlot<Rc<dyn Fn()>> = Rc::new(RefCell::new(None));
     let bar_sequence = Memo::new(move |_| {
-        let bars = adaptive_bars.get().unwrap_or_else(|| selected_bars.get());
+        let bars = selected_bars.get();
         Arc::new(BarSequence::from_selection(
             &exercise.get(),
             &BarSelection::from_bars(&bars),
@@ -1075,10 +883,8 @@ fn App() -> impl IntoView {
     let input_setup_evidence = RwSignal::new(coach_run::InputSetupEvidence::default());
     // A retained attempt's launch-time metronome, set just before its drained
     // summary is handed to the advance callback.
-    let drained_metronome = Rc::new(Cell::new(None));
     // Consume the retained attempt's setup evidence with its drained summary;
     // changes during its scoring tail have already invalidated that evidence.
-    let drained_input_revision: Rc<Cell<Option<Option<u64>>>> = Rc::new(Cell::new(None));
     // Monotonic launch token for transport callbacks. Each launch owns a
     // generation, and a frame or done callback that outlives its run (a
     // deferred scoring tick flushed during teardown, or a transport callback
@@ -1752,7 +1558,6 @@ fn App() -> impl IntoView {
         auto_reset_on_miss: Some(auto_reset_on_miss.get()),
         coach_observation: Some(coach_observation.get()),
         timing_cue: Some(timing_cue_enabled.get()),
-        adaptive: Some(adaptive_settings.get()),
         selected_track: Some(exercise.get().selected_track),
         learning_path: selected_learning_path_saved
             .get()
@@ -1787,9 +1592,6 @@ fn App() -> impl IntoView {
             }
         })
     };
-    ADAPTIVE_SAVE.with(|cell| {
-        *cell.borrow_mut() = Some(save_current_settings.clone());
-    });
     PRECISION_RESET.with(|cell| {
         *cell.borrow_mut() = Some(precision_tracker.clone());
     });
@@ -1847,7 +1649,6 @@ fn App() -> impl IntoView {
         // any result is shown, so nothing presents a present-tense cue when
         // there is no music left to correct.
         timing_trend_for_finish.reset_for(TimingTrendBoundary::AttemptComplete);
-        adaptive_splash.set(None);
         set_practice_active(false);
         phase.set("finishing".into());
         // Technique drills are deliberately unscored: discard any scorer
@@ -2076,14 +1877,9 @@ fn App() -> impl IntoView {
     let handoff_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     let launch_holder: LaunchSlot = Rc::new(RefCell::new(None));
     let auto_restart_holder_for_launch = auto_restart_holder.clone();
-    let adaptive_advance_holder_for_launch = adaptive_advance_holder.clone();
-    let adaptive_session_for_launch = adaptive_session_active;
     let filler_sequence_slot_for_launch = filler_sequence_slot.clone();
-    let filler_active_for_launch = placeholder_is_filler.clone();
     let run_metronome_for_launch = run_metronome.clone();
-    let drained_metronome_for_launch = drained_metronome.clone();
     let input_setup_evidence_for_launch = input_setup_evidence;
-    let drained_input_revision_for_launch = drained_input_revision.clone();
     let launch_run: LaunchRun = {
         let finish_run = finish_run.clone();
         let frame_holder = frame_holder.clone();
@@ -2093,12 +1889,7 @@ fn App() -> impl IntoView {
         let presenter_frame = presenter.clone();
         let timing_trend_for_frame = timing_trend.clone();
         let timing_trend_for_done = timing_trend.clone();
-        let timing_trend_for_handoff = timing_trend.clone();
         let drain_slot_for_launch = drain_slot.clone();
-        let drain_slot_for_handoff = drain_slot.clone();
-        let adaptive_controller_for_handoff = adaptive_controller.clone();
-        let pending_launch_for_handoff = pending_launch.clone();
-        let start_holder_for_handoff = start_holder.clone();
         Rc::new(move |offset, count_beats, immediate, continuation| {
             // Claim the run before any callback registration: a stale
             // callback from the replaced run can already be queued (the
@@ -2137,18 +1928,6 @@ fn App() -> impl IntoView {
             } else {
                 (offset, total)
             };
-            // Repeat the first source bar on the transport timeline directly
-            // after this attempt. The filler occupies exactly one bar from
-            // the old boundary, even when the assessment covered many bars.
-            let filler_sequence = BarSequence::new(
-                &current_exercise,
-                &[saturating_usize((range_start / bar_beats).floor())],
-            );
-            let filler_sequence = filler_sequence.with_origin(segment_end);
-            let filler_sequence_for_handoff = Arc::new(filler_sequence);
-            let filler_expected_for_handoff = Arc::<[ScoringHit]>::from(
-                expanded_sequence_scoring_hits(&current_exercise, &filler_sequence_for_handoff, 1),
-            );
             let scoring_expected: Arc<[ScoringHit]> = if repeat_enabled {
                 Arc::from(scoring_hits_in_bar(
                     run_expected.get_untracked().as_ref(),
@@ -2202,36 +1981,15 @@ fn App() -> impl IntoView {
             let scoring_tail_beats = (SCORING_TAIL_MS + latency_ms.get_untracked().max(0.0))
                 * final_effective_bpm
                 / 60_000.0;
-            let continuation_candidate = adaptive_session_for_launch.get_untracked();
+            let continuation_candidate = false;
             // The click for this run is scheduled from these values; keep it
             // and the input identity with the run for honest attempt
             // observations. Input is captured here, not at settlement,
             // because the learner can change MIDI ports during playback.
-            let click_audibility = ClickAudibility::new(
-                click_mix.get_untracked(),
-                beat_pattern.get_untracked(),
-                gap_cycle.get_untracked(),
-                click_volume.get_untracked(),
+            let (click_enabled, click_subdivision) = (
+                metronome.get_untracked(),
+                Subdivision::from_stored(subdivision.get_untracked()).steps(),
             );
-            let coach_click = {
-                let mut controller = adaptive_controller_for_handoff.borrow_mut();
-                let adaptive = adaptive_session_for_launch.get_untracked();
-                if adaptive && let Some(session) = controller.as_mut() {
-                    session.set_click_audibility(click_audibility);
-                }
-                controller
-                    .as_ref()
-                    .filter(|_| adaptive)
-                    .and_then(AdaptiveSession::requested_click)
-            };
-            let (click_enabled, click_subdivision) = if let Some((support, steps)) = coach_click {
-                (support != MetronomeSupport::Off, steps.max(1))
-            } else {
-                (
-                    metronome.get_untracked(),
-                    Subdivision::from_stored(subdivision.get_untracked()).steps(),
-                )
-            };
             run_metronome_for_launch.set((
                 diagnosis_metronome_support(click_enabled, click_subdivision),
                 click_subdivision,
@@ -2294,17 +2052,10 @@ fn App() -> impl IntoView {
             };
             let last_scoring_revision = Cell::new(u64::MAX);
             let drain_for_frame = drain_slot_for_launch.clone();
-            let pending_launch_for_frame = pending_launch_for_launch.clone();
-            let advance_holder_for_drain = adaptive_advance_holder_for_launch.clone();
-            let drained_metronome_for_drain = drained_metronome_for_launch.clone();
-            let drained_input_revision_for_drain = drained_input_revision_for_launch.clone();
             // One presenter clone per run: the frame and done closures own it
             // for the lifetime of the run.
             let presenter_frame = presenter_frame.clone();
             let presenter_done = presenter_frame.clone();
-            let scoring_for_handoff = scoring_for_launch.clone();
-            let presenter_for_handoff = presenter_done.clone();
-            let advance_holder_for_handoff = adaptive_advance_holder_for_launch.clone();
             let timing_trend_for_frame = timing_trend_for_frame.clone();
             let auto_restart_for_frame = auto_restart_holder_for_launch.clone();
             let frame = Closure::wrap(Box::new(
@@ -2399,53 +2150,17 @@ fn App() -> impl IntoView {
                         }
                         if drained {
                             match ledger.scorer.finish() {
-                                Ok(summary) => {
-                                    let drained_ids = std::mem::take(&mut ledger.settled_event_ids);
-                                    let drained_metronome = ledger.metronome;
-                                    let completed_timing = ledger.completed_timing;
-                                    let drained_input_revision =
-                                        ledger.input_setup_evidence.revision();
+                                Ok(_) => {
                                     drop(ledger);
-                                    let advance =
-                                        advance_holder_for_drain.borrow().as_ref().cloned();
-                                    if let Some(advance) = advance {
-                                        // The attempt that just settled
-                                        // launched with this support; its
-                                        // successor may already be running
-                                        // with another. Carry its launch
-                                        // support into the Coach decision.
-                                        drained_metronome_for_drain.set(Some(drained_metronome));
-                                        drained_input_revision_for_drain
-                                            .set(Some(drained_input_revision));
-                                        advance(summary, true, completed_timing);
-                                    }
-                                    if phase.get_untracked() == "coach_finished" {
-                                        return;
-                                    }
-                                    // A completed session stops the transport; no
-                                    // closure of this superseded run may finish or
-                                    // re-decide it afterwards.
-                                    if !adaptive_session_for_launch.get_untracked() {
-                                        run_generation.set(run_generation.get_untracked() + 1);
-                                        return;
-                                    }
-                                    // Issue 278 (A): the outgoing attempt's settled
-                                    // tail feedback was merged onto these frames
-                                    // during the drain and the attempt that owns it
-                                    // is now complete. On a same-bar repeat the
-                                    // confirmed placeholder continues as the new
-                                    // attempt, so erase exactly those judgements:
-                                    // every note of the new attempt begins
-                                    // unjudged, while the successor's own hits
-                                    // (keyed separately) stay visible.
-                                    presenter_frame.remove_event_ids(&drained_ids);
+                                    run_generation.set(run_generation.get_untracked() + 1);
+                                    return;
                                 }
                                 Err(error) => {
                                     set_practice_active(false);
                                     phase.set("error".into());
                                     import_error.set(Some(format!(
-                                    "Scoring could not finish the adaptive attempt safely: {error}"
-                                )));
+                                        "Scoring could not finish the retained attempt safely: {error}"
+                                    )));
                                     stop_audio();
                                     return;
                                 }
@@ -2665,8 +2380,7 @@ fn App() -> impl IntoView {
                                 // shown for one bar and then erased by the
                                 // decided attempt's start, so they are not
                                 // merged.
-                                let deferred_filler_bar =
-                                    pending_launch_for_frame.borrow().is_some();
+                                let deferred_filler_bar = false;
                                 // Keyed merge into the authoritative projection;
                                 // the serialized commit below is the only
                                 // presentation work for this frame.
@@ -2717,14 +2431,12 @@ fn App() -> impl IntoView {
             ) as Box<dyn FnMut(f64, f64, f64, f64)>);
             let done_finish = finish_run.clone();
             let timing_trend_for_done = timing_trend_for_done.clone();
-            let timing_trend_for_handoff = timing_trend_for_handoff.clone();
             let repeat_launch = launch_holder.clone();
             let carried_gap_bars_for_repeat = carried_gap_bars;
             let carried_gap_bars_for_continuous = carried_gap_bars;
             let repetition_at_launch = sequence.clone();
             let sequence_for_repeat = sequence.clone();
             let scoring_for_done = scoring_for_launch.clone();
-            let value = adaptive_advance_holder_for_launch.clone();
             let technique_drill_for_done = technique_drill;
             let done = Closure::wrap(Box::new(move || {
                 // A replaced run's completion must not finish the successor.
@@ -2746,60 +2458,6 @@ fn App() -> impl IntoView {
                     clear_score_feedback_preserve_viewport();
                     done_finish();
                     technique_drill_for_done.set(false);
-                    return;
-                }
-                if adaptive_session_active.get_untracked() {
-                    let attempt_summary = {
-                        let mut scoring = scoring_for_done.borrow_mut();
-                        match scoring.as_mut().map(IncrementalScorer::finish) {
-                            Some(Ok(summary)) => summary,
-                            Some(Err(error)) => {
-                                phase.set("error".into());
-                                import_error.set(Some(format!(
-                                    "Scoring could not finish the adaptive attempt safely: {error}"
-                                )));
-                                // The bridge left the continuous adaptive transport
-                                // running for a successor launch that will not
-                                // happen now.
-                                stop_audio();
-                                return;
-                            }
-                            None => {
-                                phase.set("error".into());
-                                import_error.set(Some(
-                                    "Scoring state was unavailable for the adaptive attempt."
-                                        .into(),
-                                ));
-                                stop_audio();
-                                return;
-                            }
-                        }
-                    };
-                    observed.set(vec![]);
-                    live_matched_expected.set(HashSet::new());
-                    scoring_for_done.borrow_mut().take();
-                    // #514: precision is policy-owned in an adaptive session.
-                    // The completed attempt is observed by the learning
-                    // session, which resolves the tolerance through the single
-                    // authority; the legacy tracker is never advanced here.
-                    let advance = value.borrow().as_ref().cloned();
-                    if let Some(advance) = advance {
-                        advance(
-                            attempt_summary,
-                            false,
-                            timing_trend_for_done.completed_context(),
-                        );
-                    }
-                    if phase.get_untracked() == "coach_finished" {
-                        if let Some(values) = presenter_done.take_commit() {
-                            queue_score_feedback(values);
-                        }
-                        flush_score_feedback();
-                    } else {
-                        presenter_done.replace(vec![]);
-                        clear_score_feedback_preserve_viewport();
-                    }
-                    save_adaptive_settings();
                     return;
                 }
                 if !repeat_enabled {
@@ -2906,287 +2564,7 @@ fn App() -> impl IntoView {
                     }
                 }
             }) as Box<dyn FnMut()>);
-            // Adaptive handoff (issue 127/158): the bridge invokes this
-            // slightly before the attempt's musical boundary purely to
-            // prepare the successor's seamless audio. The attempt's ledger
-            // is only closed here when its results are already complete
-            // (every expected note's decision frontier has passed).
-            // Otherwise (issue 158) the ledger is retained with event
-            // ownership through its actual end and matching tail, and it
-            // drains on the successor's transport frames: a correctly timed
-            // boundary hit can neither be finalized as missed nor discarded,
-            // and the adaptive decision is made only from the complete
-            // summary.
-            let drain_for_handoff = drain_slot_for_handoff.clone();
-            let launch_for_handoff = launch_holder.clone();
-            let run_start_ms_for_handoff = run_start_ms;
-            let run_metronome_for_handoff = run_metronome_for_launch.clone();
-            let input_setup_evidence_for_handoff = input_setup_evidence_for_launch;
-            let drained_metronome_for_handoff = drained_metronome_for_launch.clone();
-            let drained_input_revision_for_handoff = drained_input_revision_for_launch.clone();
-            let adaptive_controller_for_handoff = adaptive_controller_for_handoff.clone();
-            let pending_launch_for_handoff = pending_launch_for_handoff.clone();
-            let start_holder_for_handoff = start_holder_for_handoff.clone();
-            let filler_sequence_for_handoff = filler_sequence_for_handoff.clone();
-            let drain_sequence_for_handoff = sequence.clone();
-            let filler_expected_for_handoff = filler_expected_for_handoff.clone();
-            let filler_slot_for_handoff = filler_sequence_slot_for_launch.clone();
-            let filler_active_for_handoff = filler_active_for_launch.clone();
-            let handoff = Closure::wrap(Box::new(move || {
-                if run_generation.get_untracked() != generation {
-                    return;
-                }
-                if !adaptive_session_active.get_untracked() {
-                    return;
-                }
-                // Deferred changed attempt (issue 158): a boundary drain whose
-                // decision changed the next attempt deferred its launch to
-                // this handoff. Execute it here, where the still-running
-                // transport adopts the decided attempt exactly at the musical
-                // boundary, and this placeholder run's filler bar ends
-                // unscored by design.
-                if let Some(pending) = pending_launch_for_handoff.borrow_mut().take() {
-                    run_generation.set(generation + 1);
-                    bpm.set(pending.bpm.bpm());
-                    adaptive_bars.set(Some(pending.bars.clone()));
-                    let start_choice = validated_handoff_start(
-                        &exercise.get_untracked(),
-                        &drain_sequence_for_handoff,
-                        segment_end,
-                        &pending.bars,
-                        pending.bpm,
-                        pending.start,
-                    );
-                    if let Some(start) = start_holder_for_handoff.borrow().as_ref().cloned() {
-                        spawn_local(async move {
-                            if run_generation.get_untracked() == generation + 1 {
-                                start(start_choice);
-                            }
-                        });
-                    }
-                    return;
-                }
-                let results_complete = scoring_for_handoff
-                    .borrow()
-                    .as_ref()
-                    .map(IncrementalScorer::unsettled_expected);
-                match results_complete {
-                    Some(0) => {}
-                    Some(_) => {
-                        // Full-piece decisions with a configured count-in
-                        // always restart the next attempt with that count-in.
-                        // Keep this run alive through its scoring tail and
-                        // let its done callback decide from complete results;
-                        // an unscored seamless filler would appear as a
-                        // spurious run before the required count-in.
-                        // A finite Coach check can stop as soon as this
-                        // result settles. Wait on the outgoing scorer's
-                        // tail before launching anything the player could
-                        // mistake for another pass. Settled handoffs still
-                        // take the seamless path below.
-                        let count_in_on = !CountIn::from_stored(count_in.get_untracked()).is_off();
-                        if adaptive_controller_for_handoff
-                            .borrow()
-                            .as_ref()
-                            .is_some_and(|controller| {
-                                controller.may_finish_at_next_boundary()
-                                    || (count_in_on && !controller.repeats_focus_at_next_boundary())
-                            })
-                        {
-                            return;
-                        }
-                        // Incomplete results at the handoff (issue 158):
-                        // retain this attempt's ledger with event ownership
-                        // through its actual end and matching tail, and hand
-                        // the musical boundary to a seamless placeholder
-                        // successor so consecutive downbeats stay gap-free.
-                        // The successor's transport frames drive the retained
-                        // ledger's drain; when its summary lands, the
-                        // adaptive decision either confirms this successor
-                        // (same repeat) or defers the changed attempt to this
-                        // successor's own boundary handoff. For a full-sheet
-                        // assessment the placeholder is a one-bar filler at
-                        // the current tempo: launching the whole sheet again
-                        // would keep a Count-in Off assessment playing an
-                        // entire unscored playthrough, while the drained
-                        // summary lands within one bar and the decided
-                        // attempt replaces the filler exactly at the
-                        // filler's own musical boundary.
-                        let assessment_phase = drain_sequence_for_handoff.bars().len() > 1
-                            && adaptive_controller_for_handoff
-                                .borrow()
-                                .as_ref()
-                                .is_some_and(|controller| {
-                                    controller.phase() == AdaptivePhase::Assessment
-                                });
-                        let stalled_ledger = drain_for_handoff.borrow_mut().take();
-                        // The handoff takes ownership of the next pass and
-                        // bumps the run generation below, so the outgoing
-                        // done callback will not run. Discard the outgoing
-                        // attempt's trend here, before the placeholder can
-                        // score into it, while leaving the transport running.
-                        timing_trend_for_handoff.reset_for(TimingTrendBoundary::AttemptComplete);
-                        if let Some(mut ledger) = stalled_ledger {
-                            if ledger.scorer.unsettled_expected() == 0 {
-                                let drained_metronome = ledger.metronome;
-                                let drained_input_revision = ledger.input_setup_evidence.revision();
-                                match ledger.scorer.finish() {
-                                    Ok(summary) => {
-                                        let advance =
-                                            advance_holder_for_handoff.borrow().as_ref().cloned();
-                                        if let Some(advance) = advance {
-                                            // Record the support this drained
-                                            // attempt actually launched with;
-                                            // the advance consumes it before
-                                            // any early return.
-                                            drained_metronome_for_handoff
-                                                .set(Some(drained_metronome));
-                                            drained_input_revision_for_handoff
-                                                .set(Some(drained_input_revision));
-                                            advance(summary, true, ledger.completed_timing);
-                                        }
-                                        if phase.get_untracked() == "coach_finished" {
-                                            return;
-                                        }
-                                    }
-                                    Err(error) => {
-                                        phase.set("error".into());
-                                        import_error.set(Some(format!(
-                                            "Scoring could not finish the adaptive attempt safely: {error}"
-                                        )));
-                                        run_generation.set(generation + 1);
-                                        stop_audio();
-                                        return;
-                                    }
-                                }
-                            } else {
-                                phase.set("error".into());
-                                import_error.set(Some(
-                                    "A previous adaptive attempt never completed its scoring tail."
-                                        .into(),
-                                ));
-                                run_generation.set(generation + 1);
-                                stop_audio();
-                                return;
-                            }
-                            // A completed session stops the transport; no
-                            // placeholder successor may be launched for it.
-                            if !adaptive_session_active.get_untracked() {
-                                run_generation.set(generation + 1);
-                                return;
-                            }
-                        }
-                        observed.set(vec![]);
-                        presenter_for_handoff.replace(vec![]);
-                        live_matched_expected.set(HashSet::new());
-                        clear_score_feedback_preserve_viewport();
-                        let scorer = scoring_for_handoff.borrow_mut().take();
-                        *drain_for_handoff.borrow_mut() = scorer.map(|scorer| DrainLedger {
-                            last_revision: Cell::new(scorer.revision()),
-                            origin_ms: run_start_ms_for_handoff.get_untracked(),
-                            sequence: drain_sequence_for_handoff.clone(),
-                            scorer,
-                            completion: repetition.completion(),
-                            completed_timing: timing_trend_for_handoff.completed_context(),
-                            metronome: run_metronome_for_handoff.get(),
-                            input_setup_evidence: input_setup_evidence_for_handoff.get_untracked(),
-                            gap: GapFeedbackContext {
-                                cycle: gap,
-                                bar_origin: gap_bar_origin,
-                            },
-                            settled_event_ids: Vec::new(),
-                        });
-                        // An assessment placeholder is the one-bar filler;
-                        // any other placeholder already is the decided scope
-                        // repeat (issue 158). The drained decision confirms
-                        // only a non-filler placeholder.
-                        filler_active_for_handoff.set(assessment_phase);
-                        if assessment_phase {
-                            *filler_slot_for_handoff.borrow_mut() =
-                                Some(filler_sequence_for_handoff.clone());
-                            run_expected.set(filler_expected_for_handoff.clone());
-                        }
-                        run_generation.set(generation + 1);
-                        if let Some(launch) = launch_for_handoff.borrow().as_ref().cloned() {
-                            launch(
-                                if assessment_phase {
-                                    segment_end
-                                } else {
-                                    offset
-                                },
-                                0.0,
-                                true,
-                                true,
-                            );
-                        }
-                        return;
-                    }
-                    None => {
-                        phase.set("error".into());
-                        import_error.set(Some(
-                            "Scoring state was unavailable for the adaptive attempt.".into(),
-                        ));
-                        run_generation.set(generation + 1);
-                        stop_audio();
-                        return;
-                    }
-                }
-                set_practice_active(false);
-                let attempt_summary = {
-                    let mut scoring = scoring_for_handoff.borrow_mut();
-                    match scoring.as_mut().map(IncrementalScorer::finish) {
-                        Some(Ok(summary)) => summary,
-                        Some(Err(error)) => {
-                            phase.set("error".into());
-                            import_error.set(Some(format!(
-                                "Scoring could not finish the adaptive attempt safely: {error}"
-                            )));
-                            run_generation.set(generation + 1);
-                            stop_audio();
-                            return;
-                        }
-                        None => {
-                            phase.set("error".into());
-                            import_error.set(Some(
-                                "Scoring state was unavailable for the adaptive attempt.".into(),
-                            ));
-                            run_generation.set(generation + 1);
-                            stop_audio();
-                            return;
-                        }
-                    }
-                };
-                observed.set(vec![]);
-                live_matched_expected.set(HashSet::new());
-                scoring_for_handoff.borrow_mut().take();
-                // Boundary-hit ownership policy (issue 127/158): with the
-                // results complete, no expected note can still match a
-                // boundary hit, so closing the ledger here discards nothing;
-                // hits delivered after the handoff belong to the successor
-                // attempt by their own event identity.
-                run_generation.set(generation + 1);
-                // The settled attempt's done callback is generation-guarded
-                // out above, so clear its trend at this completion boundary
-                // too; a successor start would reset again harmlessly.
-                timing_trend_for_handoff.reset_for(TimingTrendBoundary::AttemptComplete);
-                let advance = advance_holder_for_handoff.borrow().as_ref().cloned();
-                if let Some(advance) = advance {
-                    advance(
-                        attempt_summary,
-                        false,
-                        timing_trend_for_handoff.completed_context(),
-                    );
-                }
-                if phase.get_untracked() == "coach_finished" {
-                    if let Some(values) = presenter_for_handoff.take_commit() {
-                        queue_score_feedback(values);
-                    }
-                    flush_score_feedback();
-                } else {
-                    presenter_for_handoff.replace(vec![]);
-                    clear_score_feedback_preserve_viewport();
-                }
-            }) as Box<dyn FnMut()>);
+            let handoff = Closure::wrap(Box::new(move || {}) as Box<dyn FnMut()>);
             let promise = start_audio(
                 options,
                 frame.as_ref().unchecked_ref(),
@@ -3217,7 +2595,6 @@ fn App() -> impl IntoView {
 
     let presenter_for_pause = presenter.clone();
     let drain_for_pause = drain_slot.clone();
-    let pending_launch_for_pause = pending_launch.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
     let filler_active_for_pause = placeholder_is_filler.clone();
     let scoring_for_pause = scoring_engine.clone();
@@ -3231,7 +2608,6 @@ fn App() -> impl IntoView {
         // an ledger nobody advances. Pausing inside the two-frame drain window
         // is a user-initiated stop: the attempt ends without a decision.
         drain_for_pause.borrow_mut().take();
-        pending_launch_for_pause.borrow_mut().take();
         // The filler scope belongs to the paused handoff chain; drop it with
         // the rest so the resumed run cannot inherit it (issue 158).
         filler_slot_for_pause.borrow_mut().take();
@@ -3336,7 +2712,6 @@ fn App() -> impl IntoView {
 
     let scoring_for_reset = scoring_engine.clone();
     let drain_for_reset = drain_slot.clone();
-    let pending_launch_for_reset = pending_launch.clone();
     let presenter_for_reset = presenter.clone();
     let timing_trend_for_reset = timing_trend.clone();
     let carried_gap_bars_for_reset = carried_gap_bars;
@@ -3357,7 +2732,6 @@ fn App() -> impl IntoView {
         repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
         scoring_for_reset.borrow_mut().take();
         drain_for_reset.borrow_mut().take();
-        pending_launch_for_reset.borrow_mut().take();
         presenter_for_reset.replace(vec![]);
         live_matched_expected.set(HashSet::new());
         result.set(None);
@@ -3379,7 +2753,6 @@ fn App() -> impl IntoView {
 
     let scoring_for_navigation = scoring_engine.clone();
     let drain_for_navigation = drain_slot.clone();
-    let pending_launch_for_navigation = pending_launch.clone();
     let presenter_for_navigation = presenter.clone();
     let timing_trend_for_navigation = timing_trend.clone();
     let carried_gap_bars_for_navigation = carried_gap_bars;
@@ -3388,10 +2761,9 @@ fn App() -> impl IntoView {
         // whose cue is still on screen): discard the trend at the shared
         // boundary and clear any stale splash, whether or not a run is active.
         timing_trend_for_navigation.reset_for(TimingTrendBoundary::Navigation);
-        adaptive_splash.set(None);
         if matches!(
             phase.get_untracked().as_str(),
-            "running" | "count_in" | "starting" | "paused" | "coach_finished"
+            "running" | "count_in" | "starting" | "paused"
         ) {
             selection_changed.set(false);
             set_practice_active(false);
@@ -3408,7 +2780,6 @@ fn App() -> impl IntoView {
             repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
             scoring_for_navigation.borrow_mut().take();
             drain_for_navigation.borrow_mut().take();
-            pending_launch_for_navigation.borrow_mut().take();
             presenter_for_navigation.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -3417,52 +2788,6 @@ fn App() -> impl IntoView {
             clear_score_feedback();
             phase.set("idle".into());
         }
-        if adaptive_session_active.get_untracked() {
-            coach_retry_with_eighth_click.set(false);
-            adaptive_session_active.set(false);
-            adaptive_bars.set(None);
-            adaptive_status.set(None);
-
-            bpm.set(adaptive_original_bpm.get_untracked());
-            loops.set(adaptive_original_loops.get_untracked());
-        }
-    });
-
-    let stop_for_comparison_change = stop_for_navigation.clone();
-    let coach_for_comparison_change = adaptive_controller.clone();
-    let end_coach_comparison = Rc::new(move || {
-        if adaptive_session_active.get_untracked() {
-            run_generation.update(|generation| *generation += 1);
-            stop_for_comparison_change();
-            coach_for_comparison_change.borrow_mut().take();
-        }
-    });
-    let end_coach_for_setup_change = end_coach_comparison.clone();
-    Effect::new(move |previous| {
-        let comparison = (
-            selected_bars.get(),
-            selected_midi.get(),
-            midi_bindings.get(),
-            metronome.get(),
-            count_in.get(),
-            subdivision.get(),
-            (
-                click_volume.get(),
-                click_mix.get(),
-                beat_pattern.get(),
-                gap_cycle.get(),
-            ),
-            on_time_ms.get(),
-            excellent_ms.get(),
-            latency_ms.get(),
-            adaptive_settings.get(),
-        );
-        if let Some(previous) = previous
-            && previous != comparison
-        {
-            end_coach_for_setup_change();
-        }
-        comparison
     });
 
     let toggle_bar: Rc<dyn Fn(usize)> = {
@@ -3510,7 +2835,6 @@ fn App() -> impl IntoView {
         // here, so one typed clamp governs every tempo mechanism.
         let value = Tempo::clamped(value);
         if (bpm.get_untracked() - value.bpm()).abs() > f64::EPSILON {
-            end_coach_comparison();
             timing_trend_for_tempo.reset_for(TimingTrendBoundary::TempoChange);
         }
         bpm.set(value.bpm());
@@ -3544,7 +2868,6 @@ fn App() -> impl IntoView {
         let carried_gap_bars_for_start = carried_gap_bars;
         let scoring_for_start = scoring_engine.clone();
         let drain_for_start = drain_slot.clone();
-        let pending_launch_for_start = pending_launch.clone();
         let presenter_for_start = presenter.clone();
         let filler_slot_for_start = filler_sequence_slot.clone();
         let filler_active_for_start = placeholder_is_filler.clone();
@@ -3616,7 +2939,6 @@ fn App() -> impl IntoView {
             repeat_attempt_aggregate.set(RepeatAttemptAggregate::default());
             scoring_for_start.borrow_mut().take();
             drain_for_start.borrow_mut().take();
-            pending_launch_for_start.borrow_mut().take();
             presenter_for_start.replace(vec![]);
             live_matched_expected.set(HashSet::new());
             result.set(None);
@@ -3681,7 +3003,6 @@ fn App() -> impl IntoView {
         let touch_hydration = touch_hydration.clone();
         let reset_transport = reset_run.clone();
         let cancel_path = cancel_path_advance.clone();
-        let controller = adaptive_controller.clone();
         let filler = filler_sequence_slot.clone();
         let placeholder = placeholder_is_filler.clone();
         let save = save_current_settings.clone();
@@ -3696,16 +3017,8 @@ fn App() -> impl IntoView {
             // so stale remediation scope, tempo or a queued launch cannot
             // immediately reapply the settings just cleared. Persistent
             // adaptive settings and pathway progress are untouched.
-            adaptive_session_active.set(false);
-            adaptive_bars.set(None);
-            adaptive_status.set(None);
-            adaptive_splash.set(None);
-            coach_retry_with_eighth_click.set(false);
-            controller.borrow_mut().take();
             filler.borrow_mut().take();
             placeholder.set(false);
-            adaptive_original_bpm.set(default_bpm.get_untracked());
-            adaptive_original_loops.set(1);
             // The loaded exercise's own metadata is the only tempo source, so
             // built-in and imported MIDI both resolve their original value.
             for field in [
@@ -3744,10 +3057,7 @@ fn App() -> impl IntoView {
             // and never starts a restart or the double-tap reset gesture. The
             // double-tap-to-defaults gesture applies whenever Reset restarts a
             // run, and Shift+R always reaches the full reset directly.
-            if auto_reset_toggle_available(
-                &phase.get_untracked(),
-                adaptive_session_active.get_untracked(),
-            ) {
+            if auto_reset_toggle_available(&phase.get_untracked()) {
                 cancel();
                 touch("auto_reset_on_miss");
                 auto_reset.set(!auto_reset.get_untracked());
@@ -3799,44 +3109,14 @@ fn App() -> impl IntoView {
     // session, so the visible hint always describes the double-tap reset
     // exercise action, also when the exercise matches its defaults and
     // auto-reset is off.
-    let restart_shows_reset_action =
-        move || !auto_reset_toggle_available(&phase.get(), adaptive_session_active.get());
+    let restart_shows_reset_action = move || !auto_reset_toggle_available(&phase.get());
     let reset_exercise_defaults_for_keys = reset_exercise_defaults.clone();
-
-    let adaptive_advance = build_adaptive_advance(AdaptiveAdvanceInputs {
-        start: start_new_run.clone(),
-        controller: adaptive_controller.clone(),
-        bpm_signal: bpm,
-        adaptive_bars_signal: adaptive_bars,
-        adaptive_status_signal: adaptive_status,
-        retry_with_eighth_click: coach_retry_with_eighth_click,
-        adaptive_splash_signal: adaptive_splash,
-        phase,
-        run_generation,
-        progress,
-        timeline_beat,
-        pending_launch_for_advance: pending_launch.clone(),
-        filler_active_for_advance: placeholder_is_filler.clone(),
-        run_metronome_for_advance: run_metronome.clone(),
-        drained_metronome_for_advance: drained_metronome.clone(),
-        input_setup_evidence_for_advance: input_setup_evidence,
-        drained_input_revision_for_advance: drained_input_revision.clone(),
-        precision_for_advance: precision_tolerance,
-        excellent_for_advance: excellent_ms,
-        on_time_for_advance: on_time_ms,
-        exercise_for_advance: exercise,
-        bar_sequence,
-        count_in,
-        original_bpm_for_advance: adaptive_original_bpm,
-    });
-    *adaptive_advance_holder.borrow_mut() = Some(adaptive_advance);
 
     let start_for_hit = start_new_run.clone();
     let resume_for_hit = resume_run.clone();
     let scoring_for_hit = scoring_engine.clone();
     let technique_drill_for_hit = technique_drill;
     let drain_for_hit = drain_slot.clone();
-    let pending_launch_for_hit = pending_launch.clone();
     let presenter_hit = presenter.clone();
     let timing_trend_for_hit = timing_trend.clone();
     let auto_restart_for_hit = auto_restart_holder.clone();
@@ -4209,9 +3489,6 @@ fn App() -> impl IntoView {
                     // placeholder's filler bar is unscored by design: its
                     // judgements would be visible for one bar and then erased
                     // by the decided attempt's start, so they are not merged.
-                    if pending_launch_for_hit.borrow().is_some() {
-                        return;
-                    }
                     presenter_hit.merge(update, |visible| {
                         if repeat_bar_until_good.get_untracked() {
                             false
@@ -4240,7 +3517,6 @@ fn App() -> impl IntoView {
     let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
-    let adaptive_controller_for_path = adaptive_controller.clone();
     let timing_trend_for_file = timing_trend.clone();
     // Issue 167: the file callback consumes the pending path tag set by the
     // learning-paths load action, so exactly the load it initiated carries the
@@ -4315,7 +3591,6 @@ fn App() -> impl IntoView {
             // pathway): clear the live cue and trend before the new content
             // arrives, even when the previous attempt had already completed.
             timing_trend_for_file.reset_for(TimingTrendBoundary::Navigation);
-            adaptive_splash.set(None);
             warm_up_request.update(|request| *request += 1);
             let is_warm_up = pending_warm_up_load.get_untracked();
             pending_warm_up_load.set(false);
@@ -4348,12 +3623,6 @@ fn App() -> impl IntoView {
                 timeline_beat.set(-1.0);
                 clear_score_feedback();
                 phase.set("idle".into());
-                if adaptive_session_active.get_untracked() {
-                    adaptive_session_active.set(false);
-                    adaptive_bars.set(None);
-                    adaptive_status.set(None);
-                    coach_retry_with_eighth_click.set(false);
-                }
             }
             let save_to_library = save_to_library.as_bool().unwrap_or(true);
             {
@@ -4441,11 +3710,6 @@ fn App() -> impl IntoView {
                         // Loads not initiated by a pathway (library, imports,
                         // restores) keep the existing settings, and merely
                         // opening or browsing the picker never resets anything.
-                        adaptive_session_active.set(false);
-                        adaptive_bars.set(None);
-                        adaptive_status.set(None);
-                        coach_retry_with_eighth_click.set(false);
-                        adaptive_controller_for_path.borrow_mut().take();
                         if !automatic_startup_path_load {
                             touch_hydration_for_file("loops");
                             touch_hydration_for_file("selected_bars");
@@ -4931,76 +4195,6 @@ fn App() -> impl IntoView {
         }
         comparison
     });
-    // Adaptive remediation focus (issue 195): while adaptive training guides
-    // single-bar practice, the notation emphasises the active remediation bar
-    // and subdues every other bar, including completed and upcoming ones.
-    // Full-sheet assessment phases, an inactive or ended session, exiting
-    // adaptive mode and stopping the exercise all clear the focus, so the
-    // whole sheet returns to normal contrast. The active bar stays in view
-    // through the existing attempt-start scrolling; no second clock,
-    // scheduler or scroll mechanism is involved here.
-    Effect::new(move |_| {
-        let session_active = adaptive_session_active.get();
-        let focus = adaptive_status
-            .get()
-            .filter(|status| {
-                session_active
-                    && status.phase == AdaptivePhase::BarPractice
-                    && status.bars.len() == 1
-            })
-            .and_then(|status| status.bars.first().copied());
-        if let Ok(value) = json_compatible(&focus) {
-            set_adaptive_focus_bar(value);
-        }
-    });
-    // C05b4 (#680): mark the one Rust-selected repeated timing target on the
-    // authored expected note in notation. The Rust decision owns the target
-    // identity (source bar, within-bar micro-beat position, instrument and
-    // authored order) and its instruction; notation only engraves a non-colour
-    // ring with the accessible instruction beside that note. Only a target
-    // from an active adaptive session is marked; exiting Coach, stopping,
-    // changing exercise or comparison, or any decision without a repeated
-    // target clears it, because the status the effect tracks becomes `None`
-    // or loses the target. Switching score views does not pass through this
-    // state, so the active marker survives view changes and is re-engraved on
-    // re-render by the notation module itself.
-    Effect::new(move |_| {
-        let session_active = adaptive_session_active.get();
-        let target = adaptive_status
-            .get()
-            .filter(|_status| session_active)
-            .and_then(|status| {
-                status.guidance.as_ref().and_then(|guidance| {
-                    guidance.repeated_timing.map(|target| {
-                        serde_json::json!({
-                            "bar": target.bar,
-                            "offset_micro_beats": target.offset_micro_beats,
-                            "instrument": target.instrument,
-                            "authored_order": target.authored_order,
-                            "expected_id": exercise.with_untracked(|exercise| {
-                                exercise.hits.get(target.authored_order).map(|hit| hit.id.clone())
-                            }),
-                            "instruction": repeated_target_sentence(target, guidance.next.metronome),
-                        })
-                    })
-                })
-            });
-        if let Ok(value) = json_compatible(&target) {
-            set_repeated_target(value);
-        }
-    });
-    // The transition announcement (issue 208) lives only in the count-in
-    // before the upcoming attempt: it clears the moment the transport starts
-    // running, is paused or the session stops, so it never obscures playing
-    // notes or adds playback delay. Uninterrupted same-tempo repetitions
-    // without a count-in never show one — the status line carries the phase.
-    Effect::new(move |_| {
-        let session_active = adaptive_session_active.get();
-        let phase_name = phase.get();
-        if !session_active || !matches!(phase_name.as_str(), "count_in" | "starting") {
-            adaptive_splash.set(None);
-        }
-    });
     {
         let callback = midi_callback.clone();
         spawn_local(async move {
@@ -5373,14 +4567,6 @@ fn App() -> impl IntoView {
                     .filter(|_| untouched!(repeat_tolerance.get_untracked(), repeat_tolerance))
                 {
                     repeat_tolerance.set(v);
-                }
-                // A legacy saved "adaptiveEnabled" toggle is intentionally
-                // ignored: session mode is chosen at start, not restored.
-                if let Some(v) = saved
-                    .adaptive
-                    .filter(|_| untouched!(adaptive_settings.get_untracked(), adaptive))
-                {
-                    adaptive_settings.set(v);
                 }
                 if has_explicit_learning_path
                     && untouched!(selected_learning_path.get_untracked(), learning_path)
@@ -6200,14 +5386,14 @@ fn App() -> impl IntoView {
                   <button id="bar-selection-trigger" class="bar-selection-trigger" type="button" aria-labelledby="bar-selection-label bar-selection-current" aria-haspopup="dialog" aria-controls="bar-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Bars)).to_string() on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Bars){None}else{Some(ContextPopup::Bars)})><span id="bar-selection-label" class="sr-only">"Select bars"</span><span id="bar-selection-current">{move || {let sequence=bar_sequence.get();let total=sequence.total_bars();let current=displayed_bar.get();if repeat_bar_until_good.get(){format!("BAR {current} / {total} · TRY {}",bar_attempt.get())}else{format!("BAR {current} / {total}")}}}</span></button>
                   <div id="bar-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Bars){"bar-selection-popover"}else{"bar-selection-popover hidden"} role="dialog" aria-label="Bar selection">
                     <div class="bar-selection-popover-head"><strong>"Practise bars"</strong><button class="bar-selection-close" type="button" aria-label="Close bar selection" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Bars);}><X size=15/></button></div>
-                    <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=total_bars(&exercise.get());let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" disabled=move || adaptive_session_active.get() aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
+                    <div class="bar-checkboxes" role="group" aria-label="Individual practice bars">{move || {let count=total_bars(&exercise.get());let toggle=toggle_bar.get_value();(0..count).map(|bar|{let toggle=toggle.clone();view!{<label><input type="checkbox" aria-label=format!("Bar {}",bar+1) prop:checked=move || selected_bars.get().binary_search(&bar).is_ok() on:change=move |_|toggle(bar)/><span>{format!("Bar {}",bar+1)}</span></label>}}).collect_view()}}</div>
                     <button class="select-all-bars" type="button" on:click=move |_|{if phase.get_untracked()=="paused" && !selected_bars.get_untracked().is_empty(){selection_changed.set(true);}selected_bars.set(vec![]);save_selection_all();}>"All bars"</button>
                     <small>{move || {let bars=selected_bars.get();if bars.is_empty(){"All bars · Performance when played once".into()}else{format!("{} selected · Practice",bars.iter().map(|bar|format!("{}",bar+1)).collect::<Vec<_>>().join(", "))}}}</small>
                   </div>
                 </div>
                 <div class="timeline"><i style=move || {let sequence=bar_sequence.get();let fraction=(((timeline_beat.get().max(sequence.origin())-sequence.origin())/sequence.length()*100.0).rem_euclid(100.0).clamp(0.0,100.0))/100.0;format!("transform:scaleX({fraction:.4})")}></i></div>
                 <div class=move || if context_popup.get()==Some(ContextPopup::Loops){"loop-control open"}else{"loop-control"}>
-                  <button id="loop-control-trigger" class="loop-control-trigger" type="button" disabled=move || adaptive_session_active.get() aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
+                  <button id="loop-control-trigger" class="loop-control-trigger" type="button" aria-haspopup="dialog" aria-controls="loop-selection-popover" aria-expanded=move || (context_popup.get()==Some(ContextPopup::Loops)).to_string() aria-label=move || format!("Loops: {}", displayed_loop.get()) title="Choose how many times to play the selected bars" on:click=move |_|context_popup.update(|popup|*popup=if *popup==Some(ContextPopup::Loops){None}else{Some(ContextPopup::Loops)})>{move || displayed_loop.get()}</button>
                   <div id="loop-selection-popover" class=move || if context_popup.get()==Some(ContextPopup::Loops){"bar-selection-popover loop-selection-popover"}else{"bar-selection-popover loop-selection-popover hidden"} role="dialog" aria-label="Loop count">
                     <div class="bar-selection-popover-head"><strong>"Loops"</strong><button class="bar-selection-close" type="button" aria-label="Close loop count selector" on:click=move |_|{context_popup.set(None);focus_popup_trigger(ContextPopup::Loops);}><X size=15/></button></div>
                     <div class="loop-selection-options" role="group" aria-label="Loop count choices">{move || {let save=save_loops.get_value();[(1u8,"1 LOOP"),(2,"2 LOOPS"),(3,"3 LOOPS"),(4,"4 LOOPS"),(5,"5 LOOPS"),(6,"6 LOOPS"),(0,"\u{221e} LOOPS")].into_iter().map(|(value,label)|{let save=save.clone();view!{<button class=move || if loops.get()==value{"loop-option selected"}else{"loop-option"} type="button" aria-pressed=move || (loops.get()==value).to_string() on:click=move |_|{if phase.get_untracked()=="paused" && value!=loops.get_untracked(){selection_changed.set(true);}loops.set(value);save();context_popup.set(None);focus_popup_trigger(ContextPopup::Loops);}>{label}</button>}}).collect_view()}}</div>
@@ -6303,7 +5489,7 @@ fn App() -> impl IntoView {
             })}
             <section class="practice-controls">
               <div class="transport">
-                <button id="restart-button" class=move || {let toggle=auto_reset_toggle_available(&phase.get(), adaptive_session_active.get());let idle_toggle=if toggle{" idle-reset-toggle"}else{""};let armed=if auto_reset_on_miss.get(){" auto-reset-armed"}else{""};format!("restart-button{idle_toggle}{armed}")} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_reset_action() {String::from("Restart practice. Double-tap to reset the exercise")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap to reset the exercise, or press Shift+R to restore defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap to reset the exercise"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {"Reset toggles auto-reset"} else {"Double-tap to reset the exercise, or press Shift+R to restore defaults."}}</span></button>
+                <button id="restart-button" class=move || {let toggle=auto_reset_toggle_available(&phase.get());let idle_toggle=if toggle{" idle-reset-toggle"}else{""};let armed=if auto_reset_on_miss.get(){" auto-reset-armed"}else{""};format!("restart-button{idle_toggle}{armed}")} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_reset_action() {String::from("Restart practice. Double-tap to reset the exercise")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap to reset the exercise, or press Shift+R to restore defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap to reset the exercise"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get()) {"Reset toggles auto-reset"} else {"Double-tap to reset the exercise, or press Shift+R to restore defaults."}}</span></button>
                 <technique_lesson::technique_controls::TechniquePracticeMode exercise=exercise technique_drill=technique_drill phase=phase/>
                 <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 {coach_ui::timing_key_view()}
@@ -6507,7 +5693,7 @@ fn App() -> impl IntoView {
                                 "snare_volume", "snare_muted", "snare_reference_mode",
                                 "loops", "repeat_bar_until_good", "repeat_tolerance",
                                 "selected_bars", "latency_ms", "on_time_ms", "excellent_ms",
-                                "snare_note", "snare_channel", "midi_bindings", "adaptive",
+                                "snare_note", "snare_channel", "midi_bindings",
                                 "precision",
                             ] {
                                 touch_for_reset_settings.get_value()(field);
@@ -6519,7 +5705,7 @@ fn App() -> impl IntoView {
                                 drain_for_reset_dialog.with_value(|drain| invalidate_input_setup(input_setup_evidence_for_reset_dialog, drain));
                             }
                              app_mode.set(AppMode::Practice);
-                             bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());coach_observation.set(true);timing_cue_enabled.set(true);adaptive_settings.set(AdaptiveSettings::default());PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
+                             bpm.set(60.0);count_in.set(1);subdivision.set(1);timbre.set("woodblock".into());metronome.set(true);auto_show_statistics.set(true);click_volume.set(0.72);click_mix.set(ClickMix::default());apply_click_mix(ClickMix::default());beat_pattern.set(BeatPattern::default());set_beat_pattern("");gap_cycle.set(GapCycle::default());snare_volume.set(0.72);snare_muted.set(false);snare_reference_mode.set("hits".into());loops.set(1);repeat_bar_until_good.set(false);repeat_tolerance.set(RepeatTolerance::Standard);selected_bars.set(vec![]);latency_ms.set(0.0);on_time_ms.set(DEFAULT_GOOD_MS);excellent_ms.set(DEFAULT_PERFECT_MS);snare_note.set(38);snare_channel.set(10);midi_bindings.set(default_midi_bindings());midi_learn.set(None);selected_midi.set(None);midi_status.set("Not connected".into());coach_observation.set(true);timing_cue_enabled.set(true);PRECISION_RESET.with(|cell|{if let Some(tracker)=cell.borrow().as_ref(){tracker.borrow_mut().reset();}});precision_tolerance.set(DEFAULT_GOOD_MS);selected_import.set(None);library_search.set(String::new());library_source.set("All".into());library_difficulty.set(None);library_type.set("All".into());library_technique.set("All".into());library_instruments.set("All".into());library_favourites_only.set(false);
                            spawn_local(async move{if let Err(error)=JsFuture::from(promise).await{settings_error.set(Some(format!("Local setup could not be reset: {}",error.as_string().unwrap_or_else(||format!("{error:?}")))));}});
                          }>"Reset"</button>
                        </div>
@@ -6919,8 +6105,6 @@ mod tests {
 
     #[test]
     fn unsettled_scorer_carries_its_completed_trend_past_a_seamless_start() {
-        use rudiment_core::timing_trend::TimingVoice;
-
         let trend = TimingTrendHandle::new();
         for beat in 0..8 {
             for (instrument, midi_note, offset, error) in [
@@ -6977,8 +6161,6 @@ mod tests {
             origin_ms: origin,
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
-            completed_timing: trend.completed_context(),
-            metronome: (MetronomeSupport::Off, 1),
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
                 cycle: GapCycle::default(),
@@ -6997,13 +6179,6 @@ mod tests {
             .advance_event_time(origin + 1_000.0 + 2.0 * DEFAULT_MATCH_MS)
             .unwrap();
         assert_eq!(ledger.scorer.finish().unwrap().matched, 1);
-        let outgoing = ledger
-            .completed_timing
-            .expect("the scorer owns its voice trend");
-        assert_eq!(outgoing.snapshot.voice_sample_count(TimingVoice::Kick), 8);
-        assert_eq!(outgoing.snapshot.voice_sample_count(TimingVoice::HiHat), 8);
-        assert!(outgoing.snapshot.voice_bias(TimingVoice::Kick) < -20.0);
-        assert!(outgoing.snapshot.voice_bias(TimingVoice::HiHat).abs() < 5.0);
     }
 
     #[test]
@@ -7031,8 +6206,6 @@ mod tests {
             origin_ms: origin,
             sequence: Arc::new(BarSequence::new(&paradiddle(), &[0])),
             completion: Repetition::Fixed(1).completion(),
-            completed_timing: None,
-            metronome: (MetronomeSupport::Click, 1),
             input_setup_evidence: coach_run::InputSetupEvidence::default().launch(10, false),
             gap: GapFeedbackContext {
                 cycle: GapCycle::default(),
