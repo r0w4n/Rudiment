@@ -18,12 +18,11 @@ exercises:
   structured routines (`w01`–`w12`), and the canonical startup paradiddle
   (`single-paradiddle`, sharing one identity with its library entry).
 - 57 profiled entries across 20 authoring families: reading and
-  omission/offbeat/displacement studies (`s01`–`s04`), soft-stroke and
-  displacement-ghost studies (`s05`), swing-ride time studies (`s08`), comping
-  studies (`s09`), two/three/four-limb reading systems (`l01`–`l04`),
-  kick/ghost/fill/feel and orchestration families (`g01`–`g07`),
-  compound-meter studies (`c01`–`c03`) and integrated performances (`p10`),
-  including four matched assessment probes kept out of teaching routes.
+  omission/offbeat/displacement studies, soft-stroke and displacement-ghost
+  studies, swing-ride time studies, comping studies, two/three/four-limb
+  reading systems, kick/ghost/fill/feel and orchestration families,
+  compound-meter studies and integrated performances, including four matched
+  assessment probes kept out of teaching routes.
 
 The manifest is the authoritative inventory: 57 entries have structured
 authoring profiles and the 70 IDs frozen at commit `1f38620` keep the documented
