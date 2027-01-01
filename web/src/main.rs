@@ -514,11 +514,9 @@ fn browser_storage_get(storage_name: &str, key: &str) -> Option<String> {
         .ok()?
         .as_string()
 }
-
 fn json_compatible<T: Serialize>(value: &T) -> Result<JsValue, serde_wasm_bindgen::Error> {
     value.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
 }
-
 fn restore_stats_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -528,7 +526,6 @@ fn restore_stats_focus() {
         let _ = button.focus();
     }
 }
-
 fn focus_stats_close() {
     let callback = Closure::once_into_js(|| {
         if let Some(button) = web_sys::window()
@@ -543,7 +540,6 @@ fn focus_stats_close() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 fn restore_settings_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -553,7 +549,6 @@ fn restore_settings_focus() {
         let _ = button.focus();
     }
 }
-
 fn restore_restart_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -563,7 +558,6 @@ fn restore_restart_focus() {
         let _ = button.focus();
     }
 }
-
 fn focus_settings_close() {
     let callback = Closure::once_into_js(|| {
         if let Some(button) = web_sys::window()
@@ -578,7 +572,6 @@ fn focus_settings_close() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 /// Restore Settings focus after the workspace leaves its inert state; focusing
 /// while the setup page is still open would target an inert subtree and fail.
 fn restore_settings_focus_deferred() {
@@ -587,7 +580,6 @@ fn restore_settings_focus_deferred() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 /// Moving from the Settings drawer to the setup page drops focus from the
 /// clicked control, so place it on the setup heading once the page is shown.
 fn focus_onboarding_heading() {
@@ -604,7 +596,6 @@ fn focus_onboarding_heading() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 fn restore_result_focus() {
     if let Some(button) = web_sys::window()
         .and_then(|window| window.document())
@@ -614,7 +605,6 @@ fn restore_result_focus() {
         let _ = button.focus();
     }
 }
-
 fn focus_result_close() {
     let callback = Closure::once_into_js(|| {
         if let Some(button) = web_sys::window()
@@ -629,14 +619,12 @@ fn focus_result_close() {
         let _ = window.request_animation_frame(callback.unchecked_ref());
     }
 }
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ContextPopup {
     Bars,
     Metronome,
     Loops,
 }
-
 fn focus_popup_trigger(popup: ContextPopup) {
     let id = match popup {
         ContextPopup::Bars => "bar-selection-trigger",
@@ -651,7 +639,6 @@ fn focus_popup_trigger(popup: ContextPopup) {
         let _ = element.focus();
     }
 }
-
 fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
     event
         .target()
@@ -5135,7 +5122,11 @@ fn App() -> impl IntoView {
     let save_timing_cue = StoredValue::new_local(save_touched("timing_cue"));
     let save_selection_all = save_touched("selected_bars");
     Effect::new(move |_| {
-        if coach_practice_active.get() {
+        let run_phase = matches!(
+            phase.get().as_str(),
+            "running" | "count_in" | "starting" | "paused"
+        );
+        if run_phase {
             if coach_targeted_restore.get().is_some() {
                 coach_targeted_active.set(true);
             }
