@@ -402,7 +402,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = rudiment, js_name = clearHistory)]
     fn clear_history() -> Promise;
     #[wasm_bindgen(js_namespace = rudiment, js_name = setPracticeActive)]
-    fn set_practice_active(active: bool);
+    fn set_practice_active_tracked(active: bool);
     // Issue 244: the bridge keeps the screen awake via the Screen Wake Lock
     // API while the exercise view is open; unsupported or denied locks are
     // handled there without affecting practice.
@@ -659,7 +659,6 @@ fn keyboard_targets_control(event: &web_sys::KeyboardEvent) -> bool {
         .and_then(|element| element.closest("button, summary, a[href]").ok().flatten())
         .is_some()
 }
-
 // Keyboard demo kit: every kit element has a shortcut. `j` keeps its
 // established snare role; the rest use letter mnemonics and follow the drum
 // kit's physical layout — T/Y/U sit left to right like high/mid/floor toms
@@ -679,7 +678,6 @@ fn keyboard_event_time_ms(stamp: f64, receipt_ms: f64) -> f64 {
         receipt_ms
     }
 }
-
 fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
     match key {
         "k" => Some((Instrument::Kick, Articulation::Center)),
@@ -695,7 +693,6 @@ fn keyboard_drum_binding(key: &str) -> Option<(Instrument, Articulation)> {
         _ => None,
     }
 }
-
 // Library search and filter controls accept free typing, so dialog-level
 // shortcuts (j/r/space) must not swallow their keystrokes.
 fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
@@ -705,7 +702,6 @@ fn keyboard_targets_form_field(event: &web_sys::KeyboardEvent) -> bool {
         .and_then(|element| element.closest("input, select, textarea").ok().flatten())
         .is_some()
 }
-
 fn dismiss_result(
     result_modal_open: RwSignal<bool>,
     result_dismiss_after_ms: RwSignal<f64>,
@@ -730,7 +726,6 @@ fn dismiss_result(
         restore_result_focus();
     }
 }
-
 /// Push a click mix to the browser scheduler: one level per click role.
 fn apply_click_mix(mix: ClickMix) {
     set_click_mix(
@@ -800,6 +795,12 @@ fn App() -> impl IntoView {
     // no result is shown and no session history is saved.
     let technique_drill = RwSignal::new(false);
     let coach_targeted_restore = RwSignal::new(None::<(Vec<usize>, u8)>);
+    let coach_targeted_active = RwSignal::new(false);
+    let coach_practice_active = RwSignal::new(false);
+    let set_practice_active_tracked = move |active: bool| {
+        set_practice_active_tracked(active);
+        coach_practice_active.set(active);
+    };
     let technique_practised = RwSignal::new(technique_lesson::load_practised());
     let highway = RwSignal::new(saved_highway_mode());
     let notation_dark = RwSignal::new(saved_notation_theme());
@@ -1652,7 +1653,7 @@ fn App() -> impl IntoView {
         // any result is shown, so nothing presents a present-tense cue when
         // there is no music left to correct.
         timing_trend_for_finish.reset_for(TimingTrendBoundary::AttemptComplete);
-        set_practice_active(false);
+        set_practice_active_tracked(false);
         phase.set("finishing".into());
         // Technique drills are deliberately unscored: discard any scorer
         // state, show no result and save no history.
@@ -2160,7 +2161,7 @@ fn App() -> impl IntoView {
                             Err(error) => scoring_error = Some(error),
                         }
                         if let Some(error) = scoring_error {
-                            set_practice_active(false);
+                            set_practice_active_tracked(false);
                             phase.set("error".into());
                             import_error.set(Some(format!(
                                 "Scoring stopped to preserve reliable results: {error}"
@@ -2176,7 +2177,7 @@ fn App() -> impl IntoView {
                                     return;
                                 }
                                 Err(error) => {
-                                    set_practice_active(false);
+                                    set_practice_active_tracked(false);
                                     phase.set("error".into());
                                     import_error.set(Some(format!(
                                         "Scoring could not finish the retained attempt safely: {error}"
@@ -2322,7 +2323,7 @@ fn App() -> impl IntoView {
                         phase.set("running".into());
                     }
                     if beat >= offset - 0.000_001 && !tracking_started.replace(true) {
-                        set_practice_active(true);
+                        set_practice_active_tracked(true);
                     }
                     if !repeat_enabled && beat >= range_start {
                         let current_visible_loop = frame_sequence.repetition_at(beat);
@@ -2423,7 +2424,7 @@ fn App() -> impl IntoView {
                             }
                             Ok(None) => {}
                             Err(error) => {
-                                set_practice_active(false);
+                                set_practice_active_tracked(false);
                                 phase.set("error".into());
                                 import_error.set(Some(format!(
                                     "Scoring stopped to preserve reliable results: {error}"
@@ -2469,19 +2470,13 @@ fn App() -> impl IntoView {
                 // outgoing attempt are routed separately and cannot relight
                 // the successor's cue.
                 timing_trend_for_done.reset_for(TimingTrendBoundary::AttemptComplete);
-                set_practice_active(false);
+                set_practice_active_tracked(false);
                 if technique_drill_for_done.get_untracked() {
                     observed.set(vec![]);
                     presenter_done.replace(vec![]);
                     live_matched_expected.set(HashSet::new());
                     scoring_for_done.borrow_mut().take();
                     clear_score_feedback_preserve_viewport();
-                    if let Some((bars, subdivision_value)) = coach_targeted_restore.get_untracked()
-                    {
-                        selected_bars.set(bars);
-                        subdivision.set(subdivision_value);
-                        coach_targeted_restore.set(None);
-                    }
                     done_finish();
                     technique_drill_for_done.set(false);
                     return;
@@ -2604,7 +2599,7 @@ fn App() -> impl IntoView {
                 match JsFuture::from(promise).await {
                     Ok(_) => {}
                     Err(error) => {
-                        set_practice_active(false);
+                        set_practice_active_tracked(false);
                         phase.set("error".into());
                         // A failed adopted continuation leaves the previous
                         // transport running; stop it so no clock survives a
@@ -2627,7 +2622,7 @@ fn App() -> impl IntoView {
     let pause_run: Rc<dyn Fn()> = Rc::new(move || {
         // A pause ends the measured segment; the resumed segment starts fresh.
         timing_trend_for_pause.reset_for(TimingTrendBoundary::Pause);
-        set_practice_active(false);
+        set_practice_active_tracked(false);
         // A pause stops the transport frames that drive a retained boundary
         // ledger (issue 158); drop it so the resumed run cannot route hits to
         // an ledger nobody advances. Pausing inside the two-frame drain window
@@ -2741,7 +2736,7 @@ fn App() -> impl IntoView {
     let carried_gap_bars_for_reset = carried_gap_bars;
     let reset_run: Rc<dyn Fn()> = Rc::new(move || {
         timing_trend_for_reset.reset_for(TimingTrendBoundary::AttemptStart);
-        set_practice_active(false);
+        set_practice_active_tracked(false);
         selection_changed.set(false);
         carried_gap_bars_for_reset.set(0);
         stop_audio();
@@ -2789,7 +2784,7 @@ fn App() -> impl IntoView {
             "running" | "count_in" | "starting" | "paused"
         ) {
             selection_changed.set(false);
-            set_practice_active(false);
+            set_practice_active_tracked(false);
             stop_audio();
             carried_gap_bars_for_navigation.set(0);
             observed.set(vec![]);
@@ -3529,7 +3524,7 @@ fn App() -> impl IntoView {
                     });
                 }
                 (Err(error), _, _) => {
-                    set_practice_active(false);
+                    set_practice_active_tracked(false);
                     phase.set("error".into());
                     import_error.set(Some(format!(
                         "Scoring stopped to preserve reliable results: {error}"
@@ -3632,7 +3627,7 @@ fn App() -> impl IntoView {
                 phase.get_untracked().as_str(),
                 "running" | "count_in" | "starting" | "paused"
             ) {
-                set_practice_active(false);
+                set_practice_active_tracked(false);
                 stop_audio();
                 observed.set(vec![]);
                 accepted_observed.set(vec![]);
@@ -5140,12 +5135,17 @@ fn App() -> impl IntoView {
     let save_timing_cue = StoredValue::new_local(save_touched("timing_cue"));
     let save_selection_all = save_touched("selected_bars");
     Effect::new(move |_| {
-        if !technique_drill.get()
-            && let Some((bars, subdivision_value)) = coach_targeted_restore.get()
-        {
-            selected_bars.set(bars);
-            subdivision.set(subdivision_value);
+        if coach_practice_active.get() {
+            if coach_targeted_restore.get().is_some() {
+                coach_targeted_active.set(true);
+            }
+        } else if coach_targeted_active.get() {
+            if let Some((bars, subdivision_value)) = coach_targeted_restore.get() {
+                selected_bars.set(bars);
+                subdivision.set(subdivision_value);
+            }
             coach_targeted_restore.set(None);
+            coach_targeted_active.set(false);
         }
     });
     let save_cal_reset = save_touched("latency_ms");
