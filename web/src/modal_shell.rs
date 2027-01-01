@@ -4,7 +4,6 @@
 
 use leptos::prelude::*;
 use lucide_leptos::X;
-
 #[component]
 pub(super) fn ModalShell(
     id: &'static str,

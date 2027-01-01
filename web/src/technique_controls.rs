@@ -65,12 +65,19 @@ pub(super) fn TechniqueNotesDialog(
                 <p class="technique-notes-disclaimer">"The scored timing study measures hand-pulse timing only; it is not evidence of buzz technique."</p>
               </section>
             }.into_any()
-          } else {
+          } else if let Some(practice) = lesson {
             view! {
               <section class="technique-notes-section">
                 <span class="eyebrow">"EXACT-SPACING TIMING STUDY"</span>
                 <p class="timing-study-note">{cue}</p>
-                <p class="technique-practice-note">{lesson.unwrap_or_default()}</p>
+                <p class="technique-practice-note">{practice}</p>
+              </section>
+            }.into_any()
+          } else {
+            view! {
+              <section class="technique-notes-section">
+                <span class="eyebrow">"PRACTICE NOTE"</span>
+                <p>{cue}</p>
               </section>
             }.into_any()
           }}

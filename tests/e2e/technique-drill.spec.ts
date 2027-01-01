@@ -31,6 +31,15 @@ async function loadFlam(page: Page) {
   await expect(page.locator('.exercise-heading strong')).toHaveText('Flam');
 }
 
+async function loadPas35(page: Page) {
+  await openApp(page);
+  await page.locator('#midi-library-trigger').click();
+  const library = page.getByRole('dialog', { name: 'Exercise library' });
+  await library.getByLabel('Search exercises').fill('Single Dragadiddle');
+  await library.locator('.bundled-entry').filter({ hasText: 'Single Dragadiddle' }).locator('.library-load').click();
+  await expect(library).toBeHidden();
+}
+
 test('technique notes stay out of the notation workspace at desktop and narrow sizes', async ({ page }) => {
   await loadPas04(page);
   for (const size of [
@@ -143,6 +152,7 @@ test('PAS04 notes open accessibly and unscored practice uses the ordinary transp
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(notes).toBeVisible();
+  await expect(page.locator('#technique-notes-close')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(notes).toHaveCount(0);
 
@@ -191,4 +201,16 @@ test('Flam exact-spacing practice note uses the same modal affordance in the oth
   await page.getByRole('button', { name: 'Close exercise notes' }).click();
   await expect(notes).toHaveCount(0);
   await expect(trigger).toBeFocused();
+});
+
+test('general PAS35 practice guidance keeps its note label in the modal', async ({ page }) => {
+  await loadPas35(page);
+  const title = 'Single Dragadiddle';
+  await expect(page.locator('.exercise-heading strong')).toHaveText(title);
+  const trigger = page.getByRole('button', { name: `Exercise notes for ${title}` });
+  await trigger.click();
+  const notes = page.getByRole('dialog', { name: title });
+  await expect(notes).toContainText('PRACTICE NOTE');
+  await expect(notes).toContainText('measured opening double');
+  await expect(notes).not.toContainText('EXACT-SPACING TIMING STUDY');
 });
