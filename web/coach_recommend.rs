@@ -65,6 +65,7 @@ impl CoachSession {
             .observe_with_intent(&observation, RecommendationIntent::ScoredPractice)
     }
 
+    // Acceptance is executed by the app using the typed RecommendationAction.
     pub(super) fn accept(&mut self) -> Option<Recommendation> {
         self.policy.accept()
     }
