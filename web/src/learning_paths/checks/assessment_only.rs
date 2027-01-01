@@ -16,12 +16,12 @@ fn assessment_only_probes_cannot_enter_curated_teaching_routes() {
     );
 }
 
-    #[test]
-    fn unknown_path_ids_and_unknown_exercise_ids_fall_back_deterministically() {
-        assert!(path("no-such-path").is_none());
-        assert!(path_steps("no-such-path").is_none());
-        assert!(path_progress("no-such-path", &[]).is_none());
-        assert!(!path_complete("no-such-path", &[]));
-        assert!(next_recommended_step("no-such-path", &[]).is_none());
-        assert_eq!(best_gold_stars("retired_exercise", &[]), 0);
-    }
+#[test]
+fn unknown_path_ids_and_unknown_exercise_ids_fall_back_deterministically() {
+    assert!(path("no-such-path").is_none());
+    assert!(path_steps("no-such-path").is_none());
+    assert!(path_progress("no-such-path", &[]).is_none());
+    assert!(!path_complete("no-such-path", &[]));
+    assert!(next_recommended_step("no-such-path", &[]).is_none());
+    assert_eq!(best_gold_stars("retired_exercise", &[]), 0);
+}
