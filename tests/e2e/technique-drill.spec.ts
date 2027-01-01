@@ -129,6 +129,42 @@ test('technique drill is gated by Coach, ends cleanly and manual starts return t
   await expect(resultDialog).toBeHidden();
   await expect(startButton).toContainText(/Start (practice|performance)/);
   await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(1);
+
+  // A selection change while an unscored run is paused also returns to
+  // scored practice through the main transport action.
+  await drill.click();
+  await expect(drill).toHaveAttribute('aria-pressed', 'true');
+  await startButton.click();
+  await expect(drillIndicator).toBeVisible();
+  await startButton.click();
+  await expect(startButton).toContainText('Resume');
+  const barOne = page.locator('.score-note[data-score-bar="1"]').first();
+  await barOne.click();
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(1);
+  await barOne.click();
+  await expect(page.locator('.score-bar-highlight.selected')).toHaveCount(0);
+  await expect(startButton).toContainText('Start selected bars');
+  await startButton.click();
+  await expect(startButton).toContainText('Pause');
+  await expect(drillIndicator).toBeHidden();
+  await expect(resultDialog).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(2);
+  await resultDialog.getByRole('button', { name: 'Back to score' }).click();
+  await expect(resultDialog).toBeHidden();
+
+  // A drum-key start after an unscored run completes must be scored too.
+  await drill.click();
+  await expect(drill).toHaveAttribute('aria-pressed', 'true');
+  await startButton.click();
+  await expect(drillIndicator).toBeVisible();
+  await expect(startButton).toContainText(/Start (practice|performance)/, { timeout: 20_000 });
+  await expect(drillIndicator).toBeHidden();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('j');
+  await expect(startButton).toContainText('Pause');
+  await expect(drillIndicator).toBeHidden();
+  await expect(resultDialog).toBeVisible({ timeout: 20_000 });
+  await expect.poll(async () => (await page.evaluate(() => (window as any).rudiment.loadSessions())).length).toBe(3);
 });
 
 test('PAS04 notes open accessibly and unscored practice uses the ordinary transport control', async ({ page }) => {
