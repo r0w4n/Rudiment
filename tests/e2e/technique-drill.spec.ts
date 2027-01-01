@@ -3,7 +3,7 @@ import { openApp, setCountIn, test, expect } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
 // Z00a review follow-up: the PAS04 technique drill is an explicit unscored
-// mode with one lifecycle. It is available only outside Coach while idle or
+// mode with one lifecycle. It is available while idle or
 // complete, ends at completion, and every normal manual start returns to
 // scored practice.
 
@@ -82,30 +82,20 @@ test('technique notes stay out of the notation workspace at desktop and narrow s
   }
 });
 
-test('technique drill is gated by Coach, ends cleanly and manual starts return to scored practice', async ({
-  page,
-}) => {
+test('technique drill ends cleanly and manual starts return to scored practice', async ({ page }) => {
   test.setTimeout(150_000);
   await loadPas04(page);
   await setCountIn(page, '0');
   await setTempo(page, '240');
 
   const drill = page.locator('#technique-practice-mode');
-  const coach = page.getByRole('button', { name: 'Coach' });
+  await expect(drill).toBeEnabled();
   const startButton = page.locator('.start-button');
   const drillIndicator = page.locator('.technique-drill-active');
   const resultDialog = page.getByRole('dialog', { name: 'Session Complete' });
 
-  // Coach mode owns the session: the drill cannot start an adaptive run.
-  await coach.click();
-  await expect(coach).toHaveAttribute('aria-pressed', 'true');
-  await expect(drill).toBeDisabled();
-  await coach.click();
-  await expect(coach).toHaveAttribute('aria-pressed', 'false');
-  await expect(drill).toBeEnabled();
-
-  // Arm unscored technique mode from ordinary controls, then use the one main
-  // transport action. The toggle is unavailable while the run is active.
+  // Start a drill: it runs unscored, is unavailable while running, and ends
+  // cleanly without a result or saved history. Manual starts return to scored practice.
   await drill.click();
   await expect(drill).toHaveAttribute('aria-pressed', 'true');
   await startButton.click();

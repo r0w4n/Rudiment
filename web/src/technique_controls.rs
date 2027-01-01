@@ -90,7 +90,6 @@ pub(super) fn TechniqueNotesDialog(
 pub(crate) fn TechniquePracticeMode(
     exercise: RwSignal<Exercise>,
     technique_drill: RwSignal<bool>,
-    adaptive_mode: RwSignal<bool>,
     phase: RwSignal<String>,
 ) -> impl IntoView {
     view! {
@@ -100,7 +99,7 @@ pub(crate) fn TechniquePracticeMode(
           class="technique-practice-mode"
           type="button"
           aria-pressed=move || technique_drill.get().to_string()
-          disabled=move || adaptive_mode.get() || !matches!(phase.get().as_str(),"idle"|"complete")
+          disabled=move || !matches!(phase.get().as_str(),"idle"|"complete")
           on:click=move |_| technique_drill.update(|enabled| *enabled = !*enabled)
         >
           {move || if technique_drill.get() { "Unscored technique practice on" } else { "Unscored technique practice" }}
