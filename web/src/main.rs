@@ -800,6 +800,7 @@ fn App() -> impl IntoView {
     // the transport and notation run normally, but strikes are not scored,
     // no result is shown and no session history is saved.
     let technique_drill = RwSignal::new(false);
+    let coach_targeted_restore = RwSignal::new(None::<(Vec<usize>, u8)>);
     let technique_practised = RwSignal::new(technique_lesson::load_practised());
     let highway = RwSignal::new(saved_highway_mode());
     let notation_dark = RwSignal::new(saved_notation_theme());
@@ -1434,7 +1435,6 @@ fn App() -> impl IntoView {
     let excellent_ms = RwSignal::new(DEFAULT_PERFECT_MS);
     let runtime_tempo_map = RwSignal::new(scaled_tempo_map(&paradiddle(), 1, 60.0));
     let scoring_engine = Rc::new(RefCell::new(None::<IncrementalScorer>));
-
     // The optional presentation renderer reads the same state as notation.
     // Its position is supplied by the existing Tone frame in the bridge, not
     // by a reactive per-frame effect or an additional transport subscription.
@@ -1538,7 +1538,6 @@ fn App() -> impl IntoView {
             midi_bindings.set(profile.bindings);
         }
     });
-
     let precision_for_snapshot = precision_tracker.clone();
     let snapshot_settings: Rc<dyn Fn() -> Settings> = Rc::new(move || Settings {
         mode: Some(app_mode.get()),
@@ -1579,7 +1578,6 @@ fn App() -> impl IntoView {
         active_pathway: active_pathway.get(),
         precision: Some(precision_for_snapshot.borrow().state().clone()),
     });
-
     // A field that has been explicitly edited must win even when the player
     // picked its startup value. The baseline also catches programmatic changes
     // that did not go through a control.
@@ -1596,7 +1594,6 @@ fn App() -> impl IntoView {
             }
         })
     };
-
     let save_current_settings: Rc<dyn Fn()> = {
         let snapshot = snapshot_settings.clone();
         Rc::new(move || {
@@ -1608,7 +1605,6 @@ fn App() -> impl IntoView {
     PRECISION_RESET.with(|cell| {
         *cell.borrow_mut() = Some(precision_tracker.clone());
     });
-
     // Safety net for persistence: re-reads every persisted setting, so any
     // change - from a control without its own save trigger or from programmatic
     // updates such as MIDI profiles, adaptive sessions or imports - reaches the
@@ -1647,7 +1643,6 @@ fn App() -> impl IntoView {
         }
         listener.forget();
     }
-
     let scoring_for_finish = scoring_engine.clone();
     // Issue 181: the finish handler arms (or cancels) the pathway advancement
     // countdown; issue 284 adds the success announcement. The Rc handles are
@@ -1900,7 +1895,6 @@ fn App() -> impl IntoView {
             cancel_for_finish();
         }
     });
-
     let frame_holder: CallbackSlot<FrameCallback> = Rc::new(RefCell::new(None));
     let done_holder: CallbackSlot<DoneCallback> = Rc::new(RefCell::new(None));
     // Keeps the adaptive boundary-handoff callback alive for the active run
@@ -2488,6 +2482,12 @@ fn App() -> impl IntoView {
                     live_matched_expected.set(HashSet::new());
                     scoring_for_done.borrow_mut().take();
                     clear_score_feedback_preserve_viewport();
+                    if let Some((bars, subdivision_value)) = coach_targeted_restore.get_untracked()
+                    {
+                        selected_bars.set(bars);
+                        subdivision.set(subdivision_value);
+                        coach_targeted_restore.set(None);
+                    }
                     done_finish();
                     technique_drill_for_done.set(false);
                     return;
@@ -2624,7 +2624,6 @@ fn App() -> impl IntoView {
         })
     };
     *launch_holder.borrow_mut() = Some(launch_run.clone());
-
     let presenter_for_pause = presenter.clone();
     let drain_for_pause = drain_slot.clone();
     let filler_slot_for_pause = filler_sequence_slot.clone();
@@ -2741,7 +2740,6 @@ fn App() -> impl IntoView {
             }
         })
     };
-
     let scoring_for_reset = scoring_engine.clone();
     let drain_for_reset = drain_slot.clone();
     let presenter_for_reset = presenter.clone();
@@ -2782,7 +2780,6 @@ fn App() -> impl IntoView {
         // progression. No attempt summary is consumed here, so the reset never
         // raises, lowers or re-decides the adaptive tempo.
     });
-
     let scoring_for_navigation = scoring_engine.clone();
     let drain_for_navigation = drain_slot.clone();
     let presenter_for_navigation = presenter.clone();
@@ -2821,7 +2818,6 @@ fn App() -> impl IntoView {
             phase.set("idle".into());
         }
     });
-
     let toggle_bar: Rc<dyn Fn(usize)> = {
         let pause = pause_run.clone();
         let save = save_current_settings.clone();
@@ -2857,7 +2853,6 @@ fn App() -> impl IntoView {
         bind_score_selection(selection.as_ref().unchecked_ref());
         selection.forget();
     }
-
     let scoring_for_tempo = scoring_engine.clone();
     let timing_trend_for_tempo = timing_trend.clone();
     let tempo_edited = touch_hydration.clone();
@@ -5537,6 +5532,10 @@ fn App() -> impl IntoView {
                             save();
                           }
                           RecommendationAction::TargetedHelp { target } => {
+                            coach_targeted_restore.set(Some((
+                                selected_bars.get_untracked(),
+                                subdivision.get_untracked(),
+                            )));
                             selected_bars.set(vec![target.bar]);
                             save_selection();
                             subdivision.set(2);
