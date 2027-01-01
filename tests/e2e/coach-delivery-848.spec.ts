@@ -17,59 +17,94 @@ async function closeSettings(page: import('@playwright/test').Page) {
   await expect(page.locator('#settings-dialog')).not.toHaveClass(/open/);
 }
 
+// Simulated Web MIDI input that plays every written reference note at its
+// exact scheduled performance time, so ordinary results are identical in every
+// run and with Coach observation on or off.
+async function installScoredHitHarness(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'coach-848-harness-kit',
+      name: 'Coach 848 Harness Kit',
+      manufacturer: 'Rudiment',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as ((event: { data: Uint8Array; timeStamp: number }) => void) | null,
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatch: (data: number[], timestamp: number) =>
+        input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: timestamp }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true,
+      value: async () => access,
+    });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    const NOTES: Record<string, number> = {
+      snare: 38,
+      kick: 36,
+      closed_hat: 42,
+      open_hat: 46,
+      ride: 51,
+      crash: 49,
+      tom1: 50,
+      tom2: 47,
+      tom3: 43,
+    };
+    Object.assign(window, { __coach848Input: input });
+    const dispatched = new Set<string>();
+    const step = () => {
+      const runtime = window as unknown as {
+        rudiment?: {
+          audioDiagnostics(): {
+            referenceSchedule: Array<{ performanceTime: number; beat: number; instrument: string }>;
+          };
+        };
+        __coach848Input?: { dispatch: (data: number[], timestamp: number) => void };
+      };
+      if (runtime.rudiment?.audioDiagnostics && runtime.__coach848Input) {
+        const dispatchHorizon = performance.now() + 150;
+        const due = runtime.rudiment
+          .audioDiagnostics()
+          .referenceSchedule.filter(
+            (entry) => Number.isFinite(entry.performanceTime) && entry.performanceTime <= dispatchHorizon,
+          )
+          .sort((a, b) => a.performanceTime - b.performanceTime);
+        for (const entry of due) {
+          const key = `${entry.performanceTime.toFixed(1)}|${entry.instrument}|${entry.beat}`;
+          if (dispatched.has(key)) continue;
+          dispatched.add(key);
+          const note = NOTES[entry.instrument];
+          if (note === undefined) continue;
+          runtime.__coach848Input.dispatch([0x99, note, 100], entry.performanceTime);
+        }
+      }
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 async function playScriptedPerformance(page: import('@playwright/test').Page) {
+  await openSettings(page);
+  await page.getByLabel('Reference drum timing').selectOption('notes');
+  await closeSettings(page);
   await setTempo(page, '240');
   await page.locator('.start-button').click();
-  // Play every scheduled note on its exact audio-clock time. The event
-  // timestamp is authoritative, so the same script produces the same score and
-  // stars in every run and with observation on or off.
-  await page.evaluate(async () => {
-    const runtime = window as unknown as {
-      rudiment: {
-        audioDiagnostics(): {
-          activeRun: boolean;
-          referenceSchedule?: Array<{ performanceTime: number; beat: number; instrument: string }>;
-        };
-      };
-    };
-    const keys: Record<string, string> = {
-      snare: 'j',
-      kick: 'k',
-      closed_hat: 'h',
-      open_hat: 'o',
-      pedal_hat: 'n',
-      tom1: 't',
-      tom2: 'y',
-      tom3: 'u',
-      ride: 'p',
-      crash: 'c',
-    };
-    const seen = new Set<string>();
-    for (;;) {
-      const audio = runtime.rudiment.audioDiagnostics();
-      const due = (audio.referenceSchedule ?? [])
-        .filter(
-          (entry) =>
-            Number.isFinite(entry.performanceTime) &&
-            entry.performanceTime <= performance.now() + 4 &&
-            !seen.has(`${entry.performanceTime.toFixed(2)}|${entry.beat}|${entry.instrument}`),
-        )
-        .sort((a, b) => a.performanceTime - b.performanceTime);
-      for (const entry of due) {
-        const key = `${entry.performanceTime.toFixed(2)}|${entry.beat}|${entry.instrument}`;
-        seen.add(key);
-        const mapping = keys[entry.instrument];
-        if (!mapping) continue;
-        const wait = entry.performanceTime - performance.now();
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-        const event = new KeyboardEvent('keydown', { key: mapping, bubbles: true });
-        Object.defineProperty(event, 'timeStamp', { value: entry.performanceTime });
-        window.dispatchEvent(event);
-      }
-      if (!runtime.rudiment.audioDiagnostics().activeRun) break;
-      await new Promise((resolve) => setTimeout(resolve, 8));
-    }
-  });
   const dialog = page.getByRole('dialog', { name: 'Session Complete' });
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   const summary = await dialog.evaluate((node) => {
@@ -122,8 +157,15 @@ test('Coach has no button or session mode and both quiet settings persist', asyn
 
 test('ordinary scoring, stars and saved history match with observation on and off', async ({ page }) => {
   test.setTimeout(90_000);
+  await installScoredHitHarness(page);
   await openApp(page);
   await setCountIn(page, '0');
+  // One settling run before measurement keeps the timed harness past first-run
+  // audio start-up jitter on both sides of the comparison.
+  await playScriptedPerformance(page);
+  const settle = page.getByRole('dialog', { name: 'Session Complete' });
+  await settle.getByRole('button', { name: 'Back to score' }).click();
+  await expect(settle).toBeHidden();
 
   const on = await playScriptedPerformance(page);
   const dialog = page.getByRole('dialog', { name: 'Session Complete' });
@@ -142,12 +184,20 @@ test('ordinary scoring, stars and saved history match with observation on and of
   expect(off.summary.classification).toBe(on.summary.classification);
   expect(off.summary.breakdown).toBe(on.summary.breakdown);
   expect(off.summary.resultTitle).toBe(on.summary.resultTitle);
-  expect(off.latest?.summary?.score ?? null).toBe(on.latest?.summary?.score ?? null);
-  expect(off.latest?.stars ?? null).toBe(on.latest?.stars ?? null);
+  // Timing metrics are floating-point means over exact scheduled timestamps;
+  // round sub-microsecond noise when comparing the two persisted records.
+  const stable = (value: unknown) =>
+    JSON.parse(JSON.stringify(value), (_key, item: unknown) =>
+      typeof item === 'number' ? Math.round(item * 1e6) / 1e6 : item,
+    );
+  expect(stable(off.latest.summary)).toEqual(stable(on.latest.summary));
+  expect(stable(off.latest.aggregates)).toEqual(stable(on.latest.aggregates));
+  expect(off.latest.aggregates.stars).toBe(on.latest.aggregates.stars);
 });
 
 test('ordinary play works in both views with count-in on and observation off', async ({ page }) => {
   test.setTimeout(120_000);
+  await installScoredHitHarness(page);
   await openApp(page);
   await openSettings(page);
   await page.getByLabel('Coach observation').uncheck();

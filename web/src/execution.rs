@@ -1,22 +1,19 @@
-//! Shared practice-execution helpers.
-//!
-//! These are the pure pieces of the execution lifecycle - origin rebasing,
-//! handoff validation, attempt aggregation and test timing helpers. App still
-//! owns the incremental scorer, run launch/finish, hit input, pause, reset and
-//! the transport lifecycle, which share one ledger and generation across
-//! practice modes.
+//! Shared practice-execution helpers: origin rebasing, attempt aggregation
+//! and test timing helpers for the single execution lifecycle.
 
+use rudiment_core::practice::ScoringHit;
+#[cfg(test)]
 use rudiment_core::practice::{
-    BarSelection, BarSequence, CountIn, ExecutionStart, ScoringHit, SeamlessTransition, Tempo,
+    BarSelection, BarSequence, CountIn, ExecutionStart, SeamlessTransition, Tempo,
 };
 use rudiment_core::{
-    DEFAULT_MATCH_MS, Exercise, IncrementalScorer, Instrument, Judgement, ObservedHit,
+    DEFAULT_MATCH_MS, IncrementalScorer, Instrument, Judgement, ObservedHit,
     SCORING_INVALID_HIT_PENALTY, SCORING_VERSION, ScoringFeedback, SessionSummary, TempoChange,
     elapsed_ms_at_beat, performance_rating_with_perfect,
 };
 #[cfg(test)]
 use rudiment_core::{
-    ExpectedHit, HitResult, ScoringConfig, beat_at_elapsed_ms, summary_from_results,
+    Exercise, ExpectedHit, HitResult, ScoringConfig, beat_at_elapsed_ms, summary_from_results,
 };
 #[cfg(test)]
 use std::collections::HashSet;
@@ -124,6 +121,7 @@ pub(super) fn first_two_note_missed(
 /// transport off the bar grid would desynchronise notation from the clock, so
 /// a rejected request falls back to a fresh clock with no preparation instead.
 /// A restart keeps its configured count-in unchanged.
+#[cfg(test)]
 pub(super) fn validated_handoff_start(
     exercise: &Exercise,
     running: &BarSequence,
