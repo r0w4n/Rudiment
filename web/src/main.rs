@@ -743,7 +743,6 @@ fn apply_click_mix(mix: ClickMix) {
         mix.subdivisions[4],
     );
 }
-
 #[component]
 fn App() -> impl IntoView {
     let exercise = RwSignal::new(paradiddle());
@@ -1257,7 +1256,6 @@ fn App() -> impl IntoView {
     let calibration_error = RwSignal::new(None::<String>);
     let calibration_epoch = Rc::new(Cell::new(0usize));
     let calibration_timers = Rc::new(RefCell::new(Vec::<CalibrationTimer>::new()));
-
     // Guided calibration control (issue 274). Finalisation is idempotent and
     // guarded by the session epoch, so a late window-closure timer or a
     // stale hit can never overwrite a finished result.
@@ -1285,7 +1283,6 @@ fn App() -> impl IntoView {
         calibration_result.set(Some(outcome));
         calibration_stage.set(CalibrationStage::Result);
     });
-
     // Cancel, audio failure, MIDI disconnect and navigation all release the
     // same state: stop and silence the bridge clicks, invalidate pending
     // timers, clear the session and return to idle without touching the
@@ -1308,7 +1305,6 @@ fn App() -> impl IntoView {
         calibration_cue_number.set(0);
         calibration_stage.set(CalibrationStage::Idle);
     });
-
     // Leaving an active calibration surface stops a running calibration:
     // audio stops, state is released and the previous offset is preserved.
     // Calibration lives on the onboarding/MIDI setup surface (issue 345), so
@@ -1320,7 +1316,6 @@ fn App() -> impl IntoView {
             cal_cancel_for_close();
         }
     });
-
     // Start a guided attempt: unlock audio before arming the test, then rely
     // on the bridge's audio-scheduled cues. The synchronous Preparing stage
     // guards against double-starts; a stale pending start is dropped by the
@@ -1430,7 +1425,6 @@ fn App() -> impl IntoView {
             }
         });
     });
-
     let on_time_ms = RwSignal::new(DEFAULT_GOOD_MS);
     let excellent_ms = RwSignal::new(DEFAULT_PERFECT_MS);
     let runtime_tempo_map = RwSignal::new(scaled_tempo_map(&paradiddle(), 1, 60.0));
@@ -5145,6 +5139,15 @@ fn App() -> impl IntoView {
     let save_coach_observation = StoredValue::new_local(save_touched("coach_observation"));
     let save_timing_cue = StoredValue::new_local(save_touched("timing_cue"));
     let save_selection_all = save_touched("selected_bars");
+    Effect::new(move |_| {
+        if !technique_drill.get()
+            && let Some((bars, subdivision_value)) = coach_targeted_restore.get()
+        {
+            selected_bars.set(bars);
+            subdivision.set(subdivision_value);
+            coach_targeted_restore.set(None);
+        }
+    });
     let save_cal_reset = save_touched("latency_ms");
     let save_cal_manual = save_touched("latency_ms");
     let save_cal_apply = save_touched("latency_ms");
@@ -5233,7 +5236,6 @@ fn App() -> impl IntoView {
     let presenter_for_offer = StoredValue::new_local(presenter.clone());
     let save_for_offer = StoredValue::new_local(save_current_settings.clone());
     let apply_tempo_for_view = apply_tempo_for_offer;
-    let save_selection_for_offer = StoredValue::new_local(save_selection_all.clone());
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
     let touch_for_reset_settings = StoredValue::new_local(touch_hydration.clone());
@@ -5519,7 +5521,6 @@ fn App() -> impl IntoView {
                     let start = start_for_offer.get_value();
                     let presenter = presenter_for_offer.get_value();
                     let save = save_for_offer.get_value();
-                    let save_selection = save_selection_for_offer.get_value();
                     let apply_tempo = apply_tempo_for_view.get_value();
                     view! {
                       <button id="coach-offer-action" class="primary" type="button" aria-label=format!("{label}: {}. {}", copy.title, copy.detail) on:click=move |_| {
@@ -5537,7 +5538,6 @@ fn App() -> impl IntoView {
                                 subdivision.get_untracked(),
                             )));
                             selected_bars.set(vec![target.bar]);
-                            save_selection();
                             subdivision.set(2);
                           }
                           _ => {}
