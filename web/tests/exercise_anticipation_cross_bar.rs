@@ -265,7 +265,7 @@ fn catalogue_entries_and_profiles_are_complete() {
         .iter()
         .map(|e| e["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids.len(), 133, "catalogue count includes the additions");
+    assert_eq!(ids.len(), 134, "catalogue count includes the additions");
     let catalogue = profiles();
     validate_profile(&profile(ENTRY_A)).expect("A profile valid");
     validate_profile(&profile(ENTRY_B)).expect("B profile valid");

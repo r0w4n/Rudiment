@@ -27,6 +27,7 @@
     "tests/unit/reference-clock.test.mjs",
     "tests/unit/flake-accounting.test.mjs",
     "web/tests/exercise_graded_foot_hat.rs",
-    "web/tests/exercise_dynamic_layer.rs"
+    "web/tests/exercise_dynamic_layer.rs",
+    "web/tests/exercise_fill_recovery_consolidation.rs"
   ]
 }

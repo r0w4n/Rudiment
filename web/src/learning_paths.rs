@@ -2147,7 +2147,7 @@ mod tests {
         // ride studies (#726), the four Z05c comping studies (#727) and the
         // three Z05d integrated performances (#728), two rest-and-tie studies
         // (#874) and two anticipation/cross-bar studies (#875); assessment-only probes stay excluded.
-        assert_eq!(entries.len(), 89);
+        assert_eq!(entries.len(), 90);
         assert!(
             entries
                 .iter()

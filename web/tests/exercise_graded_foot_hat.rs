@@ -76,7 +76,7 @@ fn catalogue_entry_and_profile_are_complete() {
         .iter()
         .map(|e| e["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids.len(), 133);
+    assert_eq!(ids.len(), 134);
     let profile = profile(NEW);
     validate_profile(&profile).unwrap();
     assert_eq!(profile.family_id, "graded-foot-hat-independence");
