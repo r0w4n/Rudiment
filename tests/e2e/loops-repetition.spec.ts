@@ -1,6 +1,6 @@
 // Split from rudiment.spec.ts by feature area (issue 461).
 import { fixedExerciseTest as test, expect, setCountIn } from './fixtures';
-import { selectLoops, setTempo } from './rudiment-helpers';
+import { installRepeatBarRetryHits, selectLoops, setTempo } from './rudiment-helpers';
 
 test('loop and restart restart practice with the same loop settings', async ({ page }) => {
   await page.goto('/');
@@ -9,7 +9,7 @@ test('loop and restart restart practice with the same loop settings', async ({ p
   await setCountIn(page, '0');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
   await page.getByLabel('Select bars').click();
-  await page.getByLabel('Bar 1',{exact:true}).check();
+  await page.getByLabel('Bar 1', { exact: true }).check();
   await expect(page.getByText('1 selected · Practice', { exact: true })).toBeVisible();
   await page.getByLabel('Close bar selection').click();
   await selectLoops(page, '2');
@@ -30,7 +30,9 @@ test('loop and restart restart practice with the same loop settings', async ({ p
     observer.observe(score, { attributes: true, subtree: true });
     (window as any).__loopFeedbackObserver = observer;
   });
-  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat)).toBeGreaterThan(4.1);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().currentBeat))
+    .toBeGreaterThan(4.1);
   await expect.poll(() => page.evaluate(() => (window as any).__sawLoopFeedbackClear)).toBe(true);
   await page.evaluate(() => (window as any).__loopFeedbackObserver.disconnect());
   await expect(page.locator('.unmatched-hit-marker')).toHaveCount(0);
@@ -52,37 +54,23 @@ test('repeat-until-good setting persists and retries a failed bar', async ({ pag
   await expect(page.getByLabel('Repeat tolerance')).toHaveValue('strict');
   await page.getByLabel('Repeat tolerance').selectOption('standard');
   await page.getByRole('button', { name: 'Close settings' }).first().click();
-  await expect.poll(() => page.evaluate(() => new Promise<boolean | undefined>((resolve, reject) => {
-    const request = indexedDB.open('rudiment');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const get = request.result.transaction('settings').objectStore('settings').get('app');
-      get.onerror = () => reject(get.error);
-      get.onsuccess = () => resolve(get.result?.value?.repeatBarUntilGood);
-    };
-  }))).toBe(true);
-  await page.evaluate(() => {
-    let started = false;
-    const label = document.querySelector('#bar-selection-current')!;
-    new MutationObserver(() => {
-      if (started || !label.textContent?.includes('TRY 2')) return;
-      started = true;
-      void (async () => {
-        // The attempt label can update during Tone's scheduling look-ahead.
-        // Strike on the actual audio-output timeline, not on that UI change.
-        while (!Number.isFinite((window as any).rudiment.currentAudioBeat())
-          || (window as any).rudiment.currentAudioBeat() < 0.04) {
-          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-        }
-        const firstHit = performance.now();
-        for (let index = 0; index < 8; index += 1) {
-          const delay = Math.max(0, firstHit + index * 125 - performance.now());
-          await new Promise(resolve => setTimeout(resolve, delay));
-          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
-        }
-      })();
-    }).observe(label, { childList: true, subtree: true, characterData: true });
-  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<boolean | undefined>((resolve, reject) => {
+            const request = indexedDB.open('rudiment');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const get = request.result.transaction('settings').objectStore('settings').get('app');
+              get.onerror = () => reject(get.error);
+              get.onsuccess = () => resolve(get.result?.value?.repeatBarUntilGood);
+            };
+          }),
+      ),
+    )
+    .toBe(true);
+  await installRepeatBarRetryHits(page);
   await page.getByRole('button', { name: /Start practice/ }).click();
 
   await expect(page.getByText(/BAR 1 \/ 4 · TRY 2/)).toBeVisible({ timeout: 4_000 });
@@ -97,6 +85,35 @@ test('repeat-until-good setting persists and retries a failed bar', async ({ pag
   await expect(page.getByLabel('Repeat tolerance')).toHaveValue('standard');
 });
 
+test('repeat-until-good retry scores strikes by intended time when dispatch stalls', async ({ page }) => {
+  await page.goto('/');
+  await setTempo(page, '240');
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await setCountIn(page, '0');
+  await page.getByLabel('Repeat bar until Good').check();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await page.evaluate(() => {
+    const label = document.querySelector('#bar-selection-current')!;
+    let armed = false;
+    new MutationObserver(() => {
+      if (armed || !label.textContent?.includes('TRY 2')) return;
+      armed = true;
+      // Block the main thread across a scheduled retry strike. Its timer is
+      // delivered >60 ms late (outside the Good window) unless the synthetic
+      // event carries its intended strike time, as a real input event does.
+      setTimeout(() => {
+        const end = performance.now() + 150;
+        while (performance.now() < end) {}
+      }, 200);
+    }).observe(label, { childList: true, subtree: true, characterData: true });
+  });
+  await installRepeatBarRetryHits(page);
+  await page.getByRole('button', { name: /Start practice/ }).click();
+
+  await expect(page.getByText(/BAR 1 \/ 4 · TRY 2/)).toBeVisible({ timeout: 4_000 });
+  await expect(page.getByText(/BAR 2 \/ 4 · TRY 1/)).toBeVisible({ timeout: 4_000 });
+});
+
 test('single-bar repetition preserves the visible score and reuses its SVG', async ({ page }) => {
   // The viewport must leave the notation panel shorter than the four engraved
   // systems so the camera actually scrolls to the selected bar: since issue
@@ -107,7 +124,7 @@ test('single-bar repetition preserves the visible score and reuses its SVG', asy
   await page.goto('/');
   await setTempo(page, '240');
   await page.getByLabel('Select bars').click();
-  await page.getByLabel('Bar 3',{exact:true}).check();
+  await page.getByLabel('Bar 3', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
@@ -122,18 +139,22 @@ test('single-bar repetition preserves the visible score and reuses its SVG', asy
     new MutationObserver(() => {
       if (!label.textContent?.includes('TRY 2') || (window as any).__repeatViewport.before >= 0) return;
       (window as any).__repeatViewport.before = notation.scrollTop;
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        (window as any).__repeatViewport.after = notation.scrollTop;
-        (window as any).__repeatViewport.sameSvg = notation.querySelector('svg') === originalSvg;
-        (window as any).__repeatViewport.playheadBeat = (window as any).rudiment.audioDiagnostics().currentBeat;
-      }));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          (window as any).__repeatViewport.after = notation.scrollTop;
+          (window as any).__repeatViewport.sameSvg = notation.querySelector('svg') === originalSvg;
+          (window as any).__repeatViewport.playheadBeat = (window as any).rudiment.audioDiagnostics().currentBeat;
+        }),
+      );
     }).observe(label, { childList: true, subtree: true, characterData: true });
   });
 
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.getByText(/BAR 3 \/ 4 · TRY 2/)).toBeVisible({ timeout: 4_000 });
   await expect.poll(() => page.evaluate(() => (window as any).__repeatViewport.after)).toBeGreaterThanOrEqual(0);
-  const viewport = await page.evaluate(() => (window as any).__repeatViewport as { before: number; after: number; sameSvg: boolean; playheadBeat: number });
+  const viewport = await page.evaluate(
+    () => (window as any).__repeatViewport as { before: number; after: number; sameSvg: boolean; playheadBeat: number },
+  );
   expect(viewport.before).toBeGreaterThan(0);
   expect(Math.abs(viewport.after - viewport.before)).toBeLessThan(2);
   expect(viewport.sameSvg).toBe(true);
@@ -163,18 +184,18 @@ test('bar retries stay on tempo and pause/resume preserves position without scor
   await expect(page.getByText(/BAR 1 \/ 4 · TRY 5/)).toBeVisible({ timeout: 20_000 });
   const attempts = await page.evaluate(() => (window as any).__attemptTimes as { attempt: number; at: number }[]);
   for (let attempt = 3; attempt <= 5; attempt += 1) {
-    const previous = attempts.find(item => item.attempt === attempt - 1)!;
-    const current = attempts.find(item => item.attempt === attempt)!;
+    const previous = attempts.find((item) => item.attempt === attempt - 1)!;
+    const current = attempts.find((item) => item.attempt === attempt)!;
     expect(current.at - previous.at).toBeGreaterThan(3_450);
     expect(current.at - previous.at).toBeLessThan(3_700);
   }
 
   const diagnostics = () => page.evaluate(() => (window as any).rudiment.audioDiagnostics());
-  await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThan(1);
+  await expect.poll(() => diagnostics().then((value) => value.currentBeat)).toBeGreaterThan(1);
   await page.getByRole('button', { name: /Pause/ }).click();
   await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
   const feedbackCount = await page.locator('.score-note[data-judgement]').count();
-  const pausedBeat = await diagnostics().then(value => value.currentBeat);
+  const pausedBeat = await diagnostics().then((value) => value.currentBeat);
   await page.waitForTimeout(200);
   expect((await diagnostics()).currentBeat).toBeCloseTo(pausedBeat, 2);
   await page.keyboard.press('j');
@@ -182,8 +203,8 @@ test('bar retries stay on tempo and pause/resume preserves position without scor
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(feedbackCount);
 
   await page.getByRole('button', { name: /Resume/ }).click();
-  await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThanOrEqual(pausedBeat - 0.03);
-  await expect.poll(() => diagnostics().then(value => value.currentBeat)).toBeGreaterThan(pausedBeat + 0.15);
+  await expect.poll(() => diagnostics().then((value) => value.currentBeat)).toBeGreaterThanOrEqual(pausedBeat - 0.03);
+  await expect.poll(() => diagnostics().then((value) => value.currentBeat)).toBeGreaterThan(pausedBeat + 0.15);
   await page.getByRole('button', { name: /Restart/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
   await expect(page.locator('.score-note[data-judgement]')).toHaveCount(0);
@@ -210,10 +231,14 @@ test('the loop indicator counts passes through a repeated two-bar selection', as
   // The readout advances at the loop boundary, not on bar transitions: wait
   // for the second pass, then pause early inside it (beats 8-16 are pass 2).
   await expect(loopProgress).toHaveText('2/4 LOOPS', { timeout: 15_000 });
-  await page.waitForFunction(() => {
-    const beat = (window as any).rudiment.audioDiagnostics().currentBeat;
-    return typeof beat === 'number' && beat >= 8.5 && beat < 14;
-  }, null, { timeout: 15_000 });
+  await page.waitForFunction(
+    () => {
+      const beat = (window as any).rudiment.audioDiagnostics().currentBeat;
+      return typeof beat === 'number' && beat >= 8.5 && beat < 14;
+    },
+    null,
+    { timeout: 15_000 },
+  );
   await page.getByRole('button', { name: /Pause/ }).click();
   await expect.poll(() => page.evaluate(() => !(window as any).rudiment.audioDiagnostics().activeRun)).toBe(true);
   // The iteration is preserved while paused and across resume, while the bar
