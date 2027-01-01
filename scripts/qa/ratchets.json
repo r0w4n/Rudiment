@@ -33,7 +33,7 @@
         "crates/core/src/learning/diagnosis.rs": 1065,
         "crates/core/src/learning/guidance.rs": 1132,
         "crates/core/src/learning/mechanisms.rs": 1193,
-        "crates/core/src/learning/mod.rs": 609,
+        "crates/core/src/learning/mod.rs": 603,
         "crates/core/src/learning/observation.rs": 684,
         "crates/core/src/learning/patterns.rs": 1021,
         "crates/core/src/learning/policy.rs": 3309,

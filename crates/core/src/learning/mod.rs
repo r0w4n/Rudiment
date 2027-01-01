@@ -23,7 +23,6 @@
 //! [`diagnosis::DiagnosisPolicy`] is the observation/diagnosis slice: it reads
 //! settled comparable attempts and reports a persistent difficult section
 //! without changing any practice setting.
-
 mod coach_retest;
 pub use coach_retest::{CoachRetest, CoachRetestResult};
 mod coach_speed;
@@ -76,11 +75,7 @@ pub use policy::{
     LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
     PrecisionPolicyConfig, PrecisionRequest, SteadyCoachPolicy, TempoPolicyConfig, TempoRequest,
 };
-pub use recommendation::{
-    BroadDifficultyReason, ManualPracticeChange, Recommendation, RecommendationAction,
-    RecommendationConfigError, RecommendationEvidence, RecommendationIntent, RecommendationPolicy,
-    RecommendationPolicyConfig, RecommendationPriority, TempoDirection, TimingDistribution,
-};
+pub use recommendation::*;
 pub use recurrence::{
     MIN_REPEATED_TIMING_PASSES, RepeatedTimingTarget, instrument_label, placement_word,
     select_repeated_timing_target, times_word,
@@ -102,7 +97,6 @@ pub use trial::{
     TrialAcceptanceCriteria, TrialAttempt, TrialConfigError, TrialEvent, TrialReassessment,
     TrialRestoration, TrialSession, TrialStage, baseline_accuracy_pct,
 };
-
 /// Runtime integration of one policy with learning state and a single
 /// precision authority.
 #[derive(Debug, Clone)]
