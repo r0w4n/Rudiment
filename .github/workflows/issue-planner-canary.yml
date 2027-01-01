@@ -1,0 +1,43 @@
+# Isolated planning-only trial for #856 (a duplicate of #845). No delivery
+# labels or Central dispatch: the reusable planner owns all readiness, model,
+# validation and publication decisions.
+name: Issue planner swing canary
+
+on:
+  issues:
+    types: [status_changed]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: The isolated swing fixture issue number
+        type: string
+        required: true
+      command:
+        description: Explicit owner reconciliation, if needed
+        type: choice
+        options: [confirm, inspect, recover, replan]
+        required: true
+      retained_children:
+        description: Former child node IDs to retain (replan only)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    if: >-
+      (github.event_name == 'issues' && github.event.issue.number == 856) ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref_name == github.event.repository.default_branch &&
+       inputs.issue_number == '856')
+    uses: r0w4n/issue-planner/.github/workflows/plan.yml@1177c6b6f3cdcb3ed675719b3f7d19187fab3313
+    with:
+      owner-id: 6553343
+      todo-id: 3
+      model: opencode-go/subq-savant-1.5
+    secrets:
+      app-id: ${{ secrets.ISSUE_PLANNER_APP_ID }}
+      app-private-key: ${{ secrets.ISSUE_PLANNER_APP_PRIVATE_KEY }}
+      opencode-go-api-key: ${{ secrets.OPENCODE_GO_API_KEY }}
