@@ -92307,6 +92307,1212 @@
           "reason": "No declared fixed-limb cycle"
         }
       ]
+    },
+    {
+      "schema_version": 1,
+      "family_id": "anticipation-cross-bar-reading",
+      "pedagogical_method": "reed-like",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 2
+      },
+      "reading_line_id": "s07-anticipation-reading",
+      "system_id": null,
+      "system_cycle": null,
+      "fixed_limbs": [],
+      "reading_limb": null,
+      "declared_patterns": [],
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Issue #875, original practice arrangement",
+        "originality": "Issue #875, original practice arrangement"
+      },
+      "exercise_id": "s07_anticipation",
+      "learning_objective": "Read a sounded quarter anticipated to its preceding eighth offbeat",
+      "role": "teaching",
+      "progression_parent": "s03_isolated_offbeat_placement",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "displacement",
+      "fixed_dimensions": {
+        "silence": "weak beat (two inherited omissions)",
+        "subdivision": "eighths",
+        "offbeat": "isolated & (three or four events)",
+        "sticking": "alternating singles from R by attack",
+        "dynamics": "uniform taps at 80",
+        "limb-count": "two hands",
+        "reading-variation": "changing bar patterns",
+        "orchestration": "snare only"
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 2,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Quarter rest on the reading line: no attack occupies this beat."
+        },
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 3,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Quarter rest on the reading line: no attack occupies this beat."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Quarter rest on the reading line: no attack occupies this beat."
+        }
+      ],
+      "reading_event_selector": {
+        "description": "All snare attacks on the single reading line",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          }
+        ]
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "Eighth rests or empty beats where the reading line is absent; no ties; anticipated and cross-bar onsets are separate short taps.",
+        "sticking": "Alternating singles from R by attack, printed above each stroke.",
+        "articulation": "No accents, ghosts or ornaments: every stroke is a uniform tap.",
+        "rendering_verification": "Compare engraved onsets, rests, sticking and bar boundaries with declared attacks and silences; no stroke may be tied."
+      },
+      "expected_parent_edit": {
+        "summary": "From #571 B, anticipate the bar-1 beat-3 quarter to the preceding 2& in the same bar.",
+        "invariants": [
+          "All inherited onsets except the declared moved quarter are unchanged.",
+          "The file keeps 16 attacks; exactly one quarter is removed and one adjacent eighth is added.",
+          "Meter, tempo, instrument, uniform velocity and alternating sticking are unchanged."
+        ]
+      },
+      "inapplicable_fields": [
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        },
+        {
+          "field": "system-id",
+          "reason": "No repeating system"
+        },
+        {
+          "field": "system-cycle",
+          "reason": "No repeating system"
+        },
+        {
+          "field": "fixed-limbs",
+          "reason": "No fixed limbs"
+        },
+        {
+          "field": "reading-limb",
+          "reason": "No designated reading limb"
+        },
+        {
+          "field": "declared-patterns",
+          "reason": "No declared cycle"
+        },
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        }
+      ]
+    },
+    {
+      "schema_version": 1,
+      "family_id": "anticipation-cross-bar-reading",
+      "pedagogical_method": "reed-like",
+      "meter": {
+        "numerator": 4,
+        "denominator": 4
+      },
+      "grid": {
+        "subdivisions_per_beat": 2
+      },
+      "reading_line_id": "s07-cross-bar-displacement-reading",
+      "system_id": null,
+      "system_cycle": null,
+      "fixed_limbs": [],
+      "reading_limb": null,
+      "declared_patterns": [],
+      "authorship": {
+        "author": "Rudiment",
+        "provenance": "Issue #875, original practice arrangement",
+        "originality": "Issue #875, original practice arrangement"
+      },
+      "exercise_id": "s07_cross_bar_displacement",
+      "learning_objective": "Read a sounded quarter displaced across the barline into the next bar",
+      "role": "teaching",
+      "progression_parent": "s03_isolated_offbeat_placement",
+      "learner_prerequisite": null,
+      "assessment_reference": null,
+      "implementation_blocker": null,
+      "primary_dimension": "displacement",
+      "fixed_dimensions": {
+        "silence": "weak beat (two inherited omissions)",
+        "subdivision": "eighths",
+        "offbeat": "isolated & (three or four events)",
+        "sticking": "alternating singles from R by attack",
+        "dynamics": "uniform taps at 80",
+        "limb-count": "two hands",
+        "reading-variation": "changing bar patterns",
+        "orchestration": "snare only"
+      },
+      "expected_attacks": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
+        }
+      ],
+      "expected_silences": [
+        {
+          "bar": 1,
+          "offset": {
+            "numerator": 3,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Quarter rest on the reading line: no attack occupies this beat."
+        },
+        {
+          "bar": 2,
+          "offset": {
+            "numerator": 3,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Quarter rest on the reading line: no attack occupies this beat."
+        },
+        {
+          "bar": 3,
+          "offset": {
+            "numerator": 1,
+            "denominator": 1
+          },
+          "line": "reading",
+          "reason": "Quarter rest on the reading line: no attack occupies this beat."
+        }
+      ],
+      "reading_event_selector": {
+        "description": "All snare attacks on the single reading line",
+        "events": [
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          }
+        ]
+      },
+      "limb_assignments": [
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 0,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 4,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 6,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        }
+      ],
+      "notation_intent": {
+        "rest_or_tie": "Eighth rests or empty beats where the reading line is absent; no ties; anticipated and cross-bar onsets are separate short taps.",
+        "sticking": "Alternating singles from R by attack, printed above each stroke.",
+        "articulation": "No accents, ghosts or ornaments: every stroke is a uniform tap.",
+        "rendering_verification": "Compare engraved onsets, rests, sticking and bar boundaries with declared attacks and silences; no stroke may be tied."
+      },
+      "expected_parent_edit": {
+        "summary": "From #571 B, displace the bar-2 beat-4 quarter to 1& of bar 3.",
+        "invariants": [
+          "All inherited onsets except the declared moved quarter are unchanged.",
+          "The file keeps 16 attacks; exactly one quarter is removed and one adjacent eighth is added.",
+          "Meter, tempo, instrument, uniform velocity and alternating sticking are unchanged."
+        ]
+      },
+      "inapplicable_fields": [
+        {
+          "field": "assessment-reference",
+          "reason": "Not assessment material"
+        },
+        {
+          "field": "system-id",
+          "reason": "No repeating system"
+        },
+        {
+          "field": "system-cycle",
+          "reason": "No repeating system"
+        },
+        {
+          "field": "fixed-limbs",
+          "reason": "No fixed limbs"
+        },
+        {
+          "field": "reading-limb",
+          "reason": "No designated reading limb"
+        },
+        {
+          "field": "declared-patterns",
+          "reason": "No declared cycle"
+        },
+        {
+          "field": "learner-prerequisite",
+          "reason": "The progression parent already records the learner prerequisite"
+        }
+      ]
     }
   ]
 }
