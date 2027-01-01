@@ -87,7 +87,7 @@
         "web/src/checks/execution.rs": 757,
         "web/src/checks/grace_timing_study.rs": 131,
         "web/src/checks/records.rs": 509,
-        "web/src/coach_observation.rs": 281,
+        "web/src/coach_observation.rs": 271,
         "web/src/coach_run.rs": 119,
         "web/src/coach_trend.rs": 147,
         "web/src/coach_ui.rs": 54,
