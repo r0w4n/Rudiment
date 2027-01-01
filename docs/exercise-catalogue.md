@@ -23,7 +23,7 @@ exercises:
   compound-meter and integrated-performance studies, including four matched
   assessment probes kept out of teaching routes.
 
-The manifest is the authoritative inventory: 61 entries have structured
+The manifest is the authoritative inventory: 62 entries have structured
 authoring profiles and the 70 IDs frozen at commit `1f38620` keep the documented
 legacy profile exemption.
 

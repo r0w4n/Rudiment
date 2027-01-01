@@ -86,12 +86,13 @@ fn catalogue_entry_and_profile_are_complete() {
         profile.fixed_limbs,
         vec![
             rudiment_core::authoring::Limb::Lh,
-            rudiment_core::authoring::Limb::Rh
+            rudiment_core::authoring::Limb::Rh,
+            rudiment_core::authoring::Limb::Rf
         ]
     );
     assert_eq!(
         profile.reading_limb,
-        Some(rudiment_core::authoring::Limb::Rf)
+        Some(rudiment_core::authoring::Limb::Lf)
     );
     let exercise = parsed(NEW);
     assert_eq!(exercise.hits.len(), 46);
@@ -131,4 +132,23 @@ fn wrong_alternative_is_rejected() {
     let allowed: BTreeSet<OnsetKey> = [onset(1, 1, 44), onset(1, 3, 44)].into_iter().collect();
     let failures = check_r8_parent_objective(&wrong_keys, &parent_keys, &allowed);
     assert!(!failures.is_empty(), "undeclared edit must be rejected");
+
+    // A shuffled pedal position is also rejected.
+    let mut shuffled = new_set.clone();
+    shuffled.remove(&(1, 3, 44));
+    shuffled.insert((1, 7, 44));
+    let shuffled_keys: Vec<OnsetKey> = shuffled.iter().map(|(b, e, n)| onset(*b, *e, *n)).collect();
+    let shuffled_failures = check_r8_parent_objective(&shuffled_keys, &parent_keys, &allowed);
+    assert!(
+        !shuffled_failures.is_empty(),
+        "shuffled pedal must be rejected"
+    );
+
+    // A relabelled reading line is rejected by profile validation.
+    let mut bad_profile = profile(NEW);
+    bad_profile.reading_limb = Some(rudiment_core::authoring::Limb::Rf);
+    assert!(
+        validate_profile(&bad_profile).is_err(),
+        "relabelled reading limb must be rejected"
+    );
 }

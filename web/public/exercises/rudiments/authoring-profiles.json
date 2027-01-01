@@ -93528,7 +93528,7 @@
       "primary_dimension": "reading-limb-demand",
       "fixed_dimensions": {
         "subdivision": "quarters with isolated eighth pedal offbeats",
-        "sticking": "one LH snare backbeat, one RH hat quarter pulse, RF kick reader and LF pedal hi-hat",
+        "sticking": "one LH snare backbeat, one RH hat quarter pulse, RF kick reader and LF pedal hi-hat (LF is the reading limb)",
         "dynamics": "uniform taps (snare 80, hat 80, kick 90, pedal hat 80)",
         "silence": "two omitted weak beats on the odd-bar kick",
         "reading-variation": "one changed pedal event in bar 1, otherwise the inherited two-bar cycle",
@@ -93553,7 +93553,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93570,23 +93570,12 @@
           "event": {
             "bar": 1,
             "offset": {
-              "numerator": 3,
-              "denominator": 2
-            },
-            "note": 44
-          },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
               "numerator": 1,
               "denominator": 1
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93619,7 +93608,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93631,6 +93620,39 @@
             "note": 42
           },
           "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 44
+          },
+          "line": "reading"
         },
         {
           "event": {
@@ -93641,29 +93663,7 @@
             },
             "note": 44
           },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 42
-          },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
@@ -93674,7 +93674,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93696,7 +93696,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93729,7 +93729,7 @@
             },
             "note": 44
           },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
@@ -93740,7 +93740,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93762,7 +93762,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93795,7 +93795,7 @@
             },
             "note": 44
           },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
@@ -93806,13 +93806,46 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
             "bar": 3,
             "offset": {
               "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
               "denominator": 1
             },
             "note": 42
@@ -93828,27 +93861,16 @@
             },
             "note": 44
           },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 1,
-              "denominator": 1
-            },
-            "note": 36
-          },
           "line": "reading"
         },
         {
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
-            "note": 38
+            "note": 36
           },
           "line": "system"
         },
@@ -93856,7 +93878,7 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
             "note": 42
@@ -93867,18 +93889,18 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 2,
+              "numerator": 3,
               "denominator": 1
             },
-            "note": 36
+            "note": 38
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 2,
+              "numerator": 3,
               "denominator": 1
             },
             "note": 42
@@ -93894,29 +93916,7 @@
             },
             "note": 44
           },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 42
-          },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
@@ -93927,7 +93927,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93949,7 +93949,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -93982,7 +93982,7 @@
             },
             "note": 44
           },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
@@ -93993,7 +93993,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -94015,7 +94015,7 @@
             },
             "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -94048,7 +94048,7 @@
             },
             "note": 44
           },
-          "line": "system"
+          "line": "reading"
         }
       ],
       "expected_silences": [
@@ -94072,39 +94072,23 @@
         }
       ],
       "reading_event_selector": {
-        "description": "All RF kick attacks on the single reading line",
+        "description": "All LF pedal hi-hat attacks on the single reading line",
         "events": [
           {
             "bar": 1,
             "offset": {
-              "numerator": 0,
-              "denominator": 1
+              "numerator": 3,
+              "denominator": 2
             },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 1,
             "offset": {
-              "numerator": 1,
-              "denominator": 1
+              "numerator": 5,
+              "denominator": 2
             },
-            "note": 36
-          },
-          {
-            "bar": 1,
-            "offset": {
-              "numerator": 2,
-              "denominator": 1
-            },
-            "note": 36
-          },
-          {
-            "bar": 2,
-            "offset": {
-              "numerator": 0,
-              "denominator": 1
-            },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 2,
@@ -94112,15 +94096,7 @@
               "numerator": 1,
               "denominator": 1
             },
-            "note": 36
-          },
-          {
-            "bar": 2,
-            "offset": {
-              "numerator": 2,
-              "denominator": 1
-            },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 2,
@@ -94128,39 +94104,23 @@
               "numerator": 3,
               "denominator": 1
             },
-            "note": 36
-          },
-          {
-            "bar": 3,
-            "offset": {
-              "numerator": 0,
-              "denominator": 1
-            },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 3,
             "offset": {
               "numerator": 1,
-              "denominator": 1
+              "denominator": 2
             },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 3,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 5,
+              "denominator": 2
             },
-            "note": 36
-          },
-          {
-            "bar": 4,
-            "offset": {
-              "numerator": 0,
-              "denominator": 1
-            },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 4,
@@ -94168,15 +94128,7 @@
               "numerator": 1,
               "denominator": 1
             },
-            "note": 36
-          },
-          {
-            "bar": 4,
-            "offset": {
-              "numerator": 2,
-              "denominator": 1
-            },
-            "note": 36
+            "note": 44
           },
           {
             "bar": 4,
@@ -94184,7 +94136,7 @@
               "numerator": 3,
               "denominator": 1
             },
-            "note": 36
+            "note": 44
           }
         ]
       },
@@ -94220,17 +94172,6 @@
           "event": {
             "bar": 1,
             "offset": {
-              "numerator": 3,
-              "denominator": 2
-            },
-            "note": 44
-          },
-          "limb": "LF"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
               "numerator": 1,
               "denominator": 1
             },
@@ -94281,6 +94222,39 @@
             "note": 42
           },
           "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 44
+          },
+          "limb": "LF"
         },
         {
           "event": {
@@ -94295,28 +94269,6 @@
         },
         {
           "event": {
-            "bar": 1,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "limb": "LH"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 42
-          },
-          "limb": "RH"
-        },
-        {
-          "event": {
             "bar": 2,
             "offset": {
               "numerator": 0,
@@ -94463,6 +94415,39 @@
             "bar": 3,
             "offset": {
               "numerator": 0,
+              "denominator": 1
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 1,
               "denominator": 1
             },
             "note": 42
@@ -94484,7 +94469,7 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
             "note": 36
@@ -94495,18 +94480,7 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 1,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "limb": "LH"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
             "note": 42
@@ -94517,18 +94491,18 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 2,
+              "numerator": 3,
               "denominator": 1
             },
-            "note": 36
+            "note": 38
           },
-          "limb": "RF"
+          "limb": "LH"
         },
         {
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 2,
+              "numerator": 3,
               "denominator": 1
             },
             "note": 42
@@ -94545,28 +94519,6 @@
             "note": 44
           },
           "limb": "LF"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "limb": "LH"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 42
-          },
-          "limb": "RH"
         },
         {
           "event": {
@@ -94701,8 +94653,8 @@
           "limb": "LF"
         }
       ],
-      "fixed_limbs": ["LH", "RH"],
-      "reading_limb": "RF",
+      "fixed_limbs": ["LH", "RH", "RF"],
+      "reading_limb": "LF",
       "declared_patterns": [
         {
           "id": "snare-backbeat",
@@ -94717,6 +94669,13 @@
           "bars": 1,
           "repeats": 4,
           "description": "Closed hat on all four quarters of every bar, unchanged by the foot decisions."
+        },
+        {
+          "id": "kick-quarter-pulse",
+          "limb": "RF",
+          "bars": 1,
+          "repeats": 4,
+          "description": "Kick on the inherited quarter pulse of every bar, unchanged by the pedal-hat variation."
         }
       ],
       "notation_intent": {

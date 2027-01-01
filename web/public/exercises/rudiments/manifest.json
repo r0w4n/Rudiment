@@ -13393,7 +13393,7 @@
         ],
         "style_tags": ["concert"],
         "technique_tags": ["coordination", "singles"],
-        "prerequisites": ["l04_reading_foot_transfer"],
+        "prerequisites": ["l04_pedal_foot_independence"],
         "tempo_benchmarks": {
           "foundation": 60,
           "gig_ready": 80,
