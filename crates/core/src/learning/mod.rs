@@ -33,6 +33,7 @@ pub mod mechanisms;
 pub mod observation;
 pub mod patterns;
 pub mod policy;
+pub mod recommendation;
 pub mod recurrence;
 pub mod state;
 pub mod support;
@@ -74,6 +75,11 @@ pub use policy::{
     DifficultyDimension, ExplanationCode, FixedRepeatPolicy, LearningDecision, LearningPolicy,
     LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
     PrecisionPolicyConfig, PrecisionRequest, SteadyCoachPolicy, TempoPolicyConfig, TempoRequest,
+};
+pub use recommendation::{
+    BroadDifficultyReason, ManualPracticeChange, Recommendation, RecommendationAction,
+    RecommendationConfigError, RecommendationEvidence, RecommendationIntent, RecommendationPolicy,
+    RecommendationPolicyConfig, RecommendationPriority, TempoDirection, TimingDistribution,
 };
 pub use recurrence::{
     MIN_REPEATED_TIMING_PASSES, RepeatedTimingTarget, instrument_label, placement_word,
