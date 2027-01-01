@@ -50,4 +50,10 @@ export const diagnosticSpecPattern = /\/_[^/]*\.spec\.ts$/;
 
 // Temporary exclusions must name the owning issue and the observed failure.
 // Remove an entry only when its owning issue restores the regression coverage.
-export const temporaryBrowserExclusions = {};
+export const temporaryBrowserExclusions = {
+  'tests/e2e/adaptive-repeated-timing.spec.ts': {
+    issue: '#848',
+    reason:
+      'Spec drives the retired Coach session mode and adaptive guidance surfaces; replacement quiet-observer and timing-cue coverage lives in coach-delivery-848.spec.ts and timing-key.spec.ts.',
+  },
+};

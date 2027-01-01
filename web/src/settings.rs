@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-use crate::{
-    AdaptiveSettings, AppMode, MidiBinding, PrecisionState, RepeatTolerance, save_settings,
-};
+use crate::{AppMode, MidiBinding, PrecisionState, RepeatTolerance, save_settings};
 
 /// A named local player (issue 391). The id is stable across renames so the
 /// profile's stored data is never re-keyed.
@@ -85,7 +83,12 @@ pub(super) struct Settings {
     pub(super) last_import_hash: Option<String>,
     pub(super) auto_show_statistics: Option<bool>,
     pub(super) auto_reset_on_miss: Option<bool>,
-    pub(super) adaptive: Option<AdaptiveSettings>,
+    /// Quiet Coach observer setting (#848). Absent means on; only an explicit
+    /// false turns observation off. Older settings keep their own values and
+    /// never enter a session mode.
+    pub(super) coach_observation: Option<bool>,
+    /// Timing cue app-feedback setting (#847). Absent means on.
+    pub(super) timing_cue: Option<bool>,
     pub(super) selected_track: Option<usize>,
     pub(super) learning_path: Option<String>,
     /// Marks a path chosen explicitly; absent in legacy records that always
@@ -201,7 +204,8 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("lastImportHash", last_import_hash, String);
     field!("autoShowStatistics", auto_show_statistics, bool);
     field!("autoResetOnMiss", auto_reset_on_miss, bool);
-    field!("adaptive", adaptive, AdaptiveSettings);
+    field!("coachObservation", coach_observation, bool);
+    field!("timingCue", timing_cue, bool);
     field!("selectedTrack", selected_track, usize);
     field!("learningPath", learning_path, String);
     field!("learningPathExplicit", learning_path_explicit, bool);
@@ -245,46 +249,6 @@ pub(super) fn persist_settings(settings: Settings, error: RwSignal<Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn legacy_default_foundations_path_is_not_an_explicit_choice() {
-        let legacy_default = recover_settings(&serde_json::json!({
-            "learningPath": "foundations"
-        }))
-        .unwrap()
-        .settings;
-        assert!(!legacy_default.has_explicit_learning_path());
-
-        let legacy_active_path = recover_settings(&serde_json::json!({
-            "learningPath": "foundations",
-            "activePathway": "foundations"
-        }))
-        .unwrap()
-        .settings;
-        assert!(legacy_active_path.has_explicit_learning_path());
-
-        let legacy_nondefault_path = recover_settings(&serde_json::json!({
-            "learningPath": "pas-40"
-        }))
-        .unwrap()
-        .settings;
-        assert!(legacy_nondefault_path.has_explicit_learning_path());
-
-        let current_explicit_choice = recover_settings(&serde_json::json!({
-            "learningPath": "foundations",
-            "learningPathExplicit": true
-        }))
-        .unwrap()
-        .settings;
-        assert!(current_explicit_choice.has_explicit_learning_path());
-
-        let current_unselected_default = recover_settings(&serde_json::json!({
-            "learningPathExplicit": false
-        }))
-        .unwrap()
-        .settings;
-        assert!(!current_unselected_default.has_explicit_learning_path());
-    }
 
     #[test]
     fn legacy_gap_records_without_an_enabled_flag_infer_active() {

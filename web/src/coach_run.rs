@@ -22,7 +22,7 @@ impl InputSetupEvidence {
         self.contaminated = true;
         self
     }
-
+    #[cfg(test)]
     pub(super) fn revision(self) -> Option<u64> {
         (!self.contaminated).then_some(self.revision)
     }

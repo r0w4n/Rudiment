@@ -26,19 +26,6 @@ const webkitProject = 'desktop-webkit';
 export const browserProjects = { chrome: chromeProject, webkit: webkitProject };
 
 const measuredChromeSeconds = {
-  'tests/e2e/adaptive-bar-practice-entry.spec.ts': 71.7,
-  'tests/e2e/adaptive-coach-preview.spec.ts': 11.4,
-  'tests/e2e/adaptive-continuity.spec.ts': 65.5,
-  'tests/e2e/adaptive-count-in.spec.ts': 73.2,
-  'tests/e2e/adaptive-handoff-dense.spec.ts': 226.4,
-  'tests/e2e/adaptive-learning-session.spec.ts': 32.3,
-  'tests/e2e/adaptive-legend.spec.ts': 6.1,
-  'tests/e2e/adaptive-remediation-feedback-reset.spec.ts': 22.2,
-  'tests/e2e/adaptive-remediation-focus.spec.ts': 41.5,
-  'tests/e2e/adaptive-reset.spec.ts': 38.6,
-  'tests/e2e/adaptive-restart-scroll.spec.ts': 59.3,
-  'tests/e2e/adaptive-session-modes.spec.ts': 27.1,
-  'tests/e2e/adaptive-wrong-instrument.spec.ts': 36.2,
   'tests/e2e/bar-progress-footer.spec.ts': 10.5,
   'tests/e2e/calibration-ordinal.spec.ts': 41.8,
   'tests/e2e/coach-timing-cue.spec.ts': 27.9,

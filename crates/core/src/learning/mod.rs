@@ -23,7 +23,6 @@
 //! [`diagnosis::DiagnosisPolicy`] is the observation/diagnosis slice: it reads
 //! settled comparable attempts and reports a persistent difficult section
 //! without changing any practice setting.
-
 mod coach_retest;
 pub use coach_retest::{CoachRetest, CoachRetestResult};
 mod coach_speed;
@@ -33,6 +32,8 @@ pub mod mechanisms;
 pub mod observation;
 pub mod patterns;
 pub mod policy;
+#[path = "../../recommendation.rs"]
+pub mod recommendation;
 pub mod recurrence;
 pub mod state;
 pub mod support;
@@ -75,6 +76,7 @@ pub use policy::{
     LearningPolicyConfig, MetronomePolicyConfig, MetronomeRequest, PracticeIntent, PracticeScope,
     PrecisionPolicyConfig, PrecisionRequest, SteadyCoachPolicy, TempoPolicyConfig, TempoRequest,
 };
+pub use recommendation::*;
 pub use recurrence::{
     MIN_REPEATED_TIMING_PASSES, RepeatedTimingTarget, instrument_label, placement_word,
     select_repeated_timing_target, times_word,
@@ -96,7 +98,6 @@ pub use trial::{
     TrialAcceptanceCriteria, TrialAttempt, TrialConfigError, TrialEvent, TrialReassessment,
     TrialRestoration, TrialSession, TrialStage, baseline_accuracy_pct,
 };
-
 /// Runtime integration of one policy with learning state and a single
 /// precision authority.
 #[derive(Debug, Clone)]
@@ -320,7 +321,6 @@ mod tests {
         }];
         observation
     }
-
     #[test]
     fn session_records_familiarisation_then_assesses() {
         let mut session = LearningSession::new(FixedRepeatPolicy, config()).unwrap();

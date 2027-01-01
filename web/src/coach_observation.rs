@@ -1,8 +1,12 @@
+use rudiment_core::learning::MetronomeSupport;
+#[cfg(test)]
 use rudiment_core::learning::{
-    AttemptObservation, BarObservation, CanonicalAttemptResult, MetronomeSupport,
-    NoteTimingOutcome, NoteTimingRecord, PracticeConditions,
+    AttemptObservation, BarObservation, CanonicalAttemptResult, NoteTimingOutcome,
+    NoteTimingRecord, PracticeConditions,
 };
+#[cfg(test)]
 use rudiment_core::{HitResult, Instrument, Judgement, SessionSummary};
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 pub(super) fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSupport {
@@ -16,13 +20,16 @@ pub(super) fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> M
 }
 
 /// The metronome support and exact subdivision captured at launch.
+#[cfg(test)]
 pub(super) type AttemptClick = (MetronomeSupport, u8);
 
+#[cfg(test)]
 /// The metronome conditions an attempt actually ran with.
 ///
 /// A drained attempt keeps the value captured at its own launch; support
 /// applied while its seamless successor is already playing must not be
 /// attributed to it. An ordinary attempt uses its own launched conditions.
+#[cfg(test)]
 pub(super) fn attempt_metronome_support(
     drained: Option<AttemptClick>,
     launched: AttemptClick,
@@ -30,6 +37,7 @@ pub(super) fn attempt_metronome_support(
     drained.unwrap_or(launched)
 }
 
+#[cfg(test)]
 /// Maps timeline beats back to source bars for diagnosis.
 ///
 /// `expected_beat` is a timeline beat from the expanded sequence, not a source
@@ -42,6 +50,7 @@ pub(super) struct DiagnosisBarMap<'a> {
     performed_bars: &'a [usize],
 }
 
+#[cfg(test)]
 impl<'a> DiagnosisBarMap<'a> {
     pub(super) fn new(bar_beats: f64, performed_bars: &'a [usize]) -> Option<Self> {
         if !bar_beats.is_finite() || bar_beats <= 0.0 || performed_bars.is_empty() {
@@ -66,97 +75,7 @@ impl<'a> DiagnosisBarMap<'a> {
     }
 }
 
-/// Signed mean timing error of the selected target note in the settled
-/// original-selection check. Whole-run movement is not evidence of the
-/// target's own direction, so only hits matched to that expected note count.
-pub(super) fn target_signed_error_ms(
-    exercise: &rudiment_core::Exercise,
-    performed_bars: &[usize],
-    summary: &SessionSummary,
-    target: rudiment_core::learning::RepeatedTimingTarget,
-) -> Option<f64> {
-    let bar_beats = rudiment_core::practice::beats_per_bar(exercise);
-    let bar_map = DiagnosisBarMap::new(bar_beats, performed_bars)?;
-    let source_order: BTreeMap<&str, usize> = exercise
-        .hits
-        .iter()
-        .enumerate()
-        .map(|(index, hit)| (hit.id.as_str(), index))
-        .collect();
-    let mut sum = 0.0;
-    let mut count = 0usize;
-    for result in &summary.results {
-        if !matches!(
-            result.judgement,
-            Judgement::Perfect
-                | Judgement::Good
-                | Judgement::OnTime
-                | Judgement::Early
-                | Judgement::Late
-        ) {
-            continue;
-        }
-        let Some(error) = result.error_ms.filter(|error| error.is_finite()) else {
-            continue;
-        };
-        let Some(beat) = result.expected_beat else {
-            continue;
-        };
-        let Some(bar) = bar_map.source_bar(beat) else {
-            continue;
-        };
-        if bar != target.bar || result.instrument != target.instrument {
-            continue;
-        }
-        let beat = beat.max(0.0);
-        let offset = beat - (beat / bar_beats).floor() * bar_beats;
-        if (offset * 1_000_000.0).round() as i64 != target.offset_micro_beats {
-            continue;
-        }
-        let Some(expected_id) = result
-            .expected_id
-            .as_deref()
-            .map(crate::live_feedback::display_expected_id)
-        else {
-            continue;
-        };
-        if source_order.get(expected_id.as_str()) != Some(&target.authored_order) {
-            continue;
-        }
-        sum += error;
-        count += 1;
-    }
-    (count > 0).then_some(sum / count as f64)
-}
-
-pub(super) fn empty_bar_observation(bar: usize) -> BarObservation {
-    BarObservation {
-        bar,
-        expected: 0,
-        perfect: 0,
-        good: 0,
-        early: 0,
-        late: 0,
-        missed: 0,
-        extra: 0,
-        wrong_instrument: 0,
-        matched_errors_ms: Vec::new(),
-    }
-}
-
-pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgement) {
-    entry.expected += 1;
-    match judgement {
-        Judgement::Perfect => entry.perfect += 1,
-        Judgement::Good | Judgement::OnTime => entry.good += 1,
-        Judgement::Early => entry.early += 1,
-        Judgement::Late => entry.late += 1,
-        Judgement::Missed => entry.missed += 1,
-        Judgement::Extra => entry.extra += 1,
-        Judgement::WrongInstrument => entry.wrong_instrument += 1,
-    }
-}
-
+#[cfg(test)]
 /// Per-note matched timing outcomes with expected note identity (#677).
 ///
 /// Only canonically matched hits participate: a matched hit carries the
@@ -175,6 +94,7 @@ pub(super) fn diagnosis_note_timing(
     note_timing_with_authored_order(results, bar_beats, performed_bars, None)
 }
 
+#[cfg(test)]
 pub(super) fn note_timing_with_authored_order(
     results: &[HitResult],
     bar_beats: f64,
@@ -249,10 +169,41 @@ pub(super) fn note_timing_with_authored_order(
         .collect()
 }
 
+#[cfg(test)]
+pub(super) fn empty_bar_observation(bar: usize) -> BarObservation {
+    BarObservation {
+        bar,
+        expected: 0,
+        perfect: 0,
+        good: 0,
+        early: 0,
+        late: 0,
+        missed: 0,
+        extra: 0,
+        wrong_instrument: 0,
+        matched_errors_ms: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgement) {
+    entry.expected += 1;
+    match judgement {
+        Judgement::Perfect => entry.perfect += 1,
+        Judgement::Good | Judgement::OnTime => entry.good += 1,
+        Judgement::Early => entry.early += 1,
+        Judgement::Late => entry.late += 1,
+        Judgement::Missed => entry.missed += 1,
+        Judgement::Extra => entry.extra += 1,
+        Judgement::WrongInstrument => entry.wrong_instrument += 1,
+    }
+}
+
 /// Group canonical hit results into per-bar observations for diagnosis.
 ///
 /// Extra hits carry no expected beat and stay in the attempt-level canonical
 /// counts.
+#[cfg(test)]
 pub(super) fn diagnosis_bar_observations(
     results: &[rudiment_core::HitResult],
     bar_beats: f64,
@@ -309,6 +260,7 @@ pub(super) fn diagnosis_observation(
     )
 }
 
+#[cfg(test)]
 pub(super) fn diagnosis_observation_with_order(
     attempt: u64,
     exercise: &str,

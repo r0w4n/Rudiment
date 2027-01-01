@@ -1,15 +1,13 @@
 //! Saved sessions, MIDI imports and history loading.
 
+use crate::progress::{is_white_mastery, timing_hit_counts};
+use crate::{AppMode, load_session_page};
 use js_sys::Array;
 use leptos::prelude::*;
 use rudiment_core::{InputSource, MidiBinding, ObservedHit, SessionSummary, performance_rating};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
-
-use crate::progress::{is_white_mastery, timing_hit_counts};
-use crate::{AppMode, load_session_page};
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct SavedMidiImport {
@@ -256,12 +254,14 @@ pub(super) async fn reload_history(
 /// falls back to the ordinary plan instead of treating uncertainty as MIDI.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub(super) struct SessionDetailSource {
     pub(super) id: String,
     pub(super) ended_at: String,
     pub(super) observed: Vec<ObservedHit>,
 }
 
+#[allow(dead_code)]
 pub(super) async fn load_session_detail(id: &str) -> Option<SessionDetailSource> {
     let value = JsFuture::from(crate::load_session_detail(id)).await.ok()?;
     if value.is_null() || value.is_undefined() {

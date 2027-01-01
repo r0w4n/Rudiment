@@ -12,12 +12,11 @@ settings and Continue behaviour resolve as before.
   with take-count stage headings.
 - The plain curated model does not support repeated IDs in one list, so the
   nine revisit occurrences collapse to their first occurrence. The four
-  held-out assessment probes become ordinary steps at the end under an
-  Assessment probes heading.
-- The playlist lists 123 steps: 119 distinct teaching steps plus 4 assessment
-  probes. PAS04 Multiple Bounce Roll is an optional unscored technique lesson,
-  so required progress counts 122 steps. Stage take-counts are 1, 13, 14, 9,
-  46, 7, 9, 6, 7, 4, 3, 4.
+  held-out assessment probes stay out of this teaching playlist; they remain
+  in the manifest and matched-probe bank for assessment and inspection.
+- The playlist lists 119 teaching steps. PAS04 Multiple Bounce Roll is an
+  optional unscored technique lesson, so required progress counts 118 steps.
+  Stage take-counts are 1, 13, 14, 9, 46, 7, 9, 6, 7, 4, 3.
 - `stage_programme.rs` is no longer compiled or referenced, and `stage_map.json`,
   `StageProgrammeBinding` and the programme-only stage-map UI are deleted.
   The retired `stage_programme.rs` source is deleted. `pathway_ui.rs` uses the

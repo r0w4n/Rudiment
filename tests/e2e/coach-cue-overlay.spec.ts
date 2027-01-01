@@ -1,20 +1,17 @@
 import { expect, setCountIn, test } from './fixtures';
 import { setTempo } from './rudiment-helpers';
 
-// Issue 760: the Coach timing cue is a true overlay. It must never reserve
-// space or move the engraved notation, and the composited playhead overlay
-// must stay on the rendered bar in every Coach state. This checks rendered
-// rectangles rather than the data-row/data-bar attributes, which already
-// agreed while the visual geometry was wrong.
-test('Coach cue overlays the notation without moving it and the playhead stays aligned', async ({ page }) => {
+// Issue 760/847: the timing cue is a true overlay. It must never reserve space
+// or move the engraved notation, and the composited playhead overlay must stay
+// on the rendered bar with the cue setting on or off. This checks rendered
+// rectangles rather than the data-row/data-bar attributes.
+test('timing cue overlays the notation without moving it and the playhead stays aligned', async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto('/');
   await setTempo(page, '240');
   await page.locator('#visual-metronome').click();
   await setCountIn(page, '0');
   await page.getByLabel('Close metronome settings').click();
-  // Expose the hidden mirror row so the geometry check can name the presented
-  // system; the alignment assertion below compares actual rendered rectangles.
   await page.evaluate(() => (window as any).rudiment.setDiagnostic('perfCounters', true));
 
   const layout = () =>
@@ -24,12 +21,16 @@ test('Coach cue overlays the notation without moving it and the playhead stays a
       const note = document.querySelector('#notation .score-note')!.getBoundingClientRect();
       return { notationTop: notation.top, svgTop: svg.top, noteTop: note.top, noteLeft: note.left };
     });
-  const beforeCoach = await layout();
-  const expectSameLayout = (after: Awaited<ReturnType<typeof layout>>, label: string) => {
-    expect(after.notationTop, `${label}: notation top`).toBeCloseTo(beforeCoach.notationTop, 1);
-    expect(after.svgTop, `${label}: score top`).toBeCloseTo(beforeCoach.svgTop, 1);
-    expect(after.noteTop, `${label}: first note top`).toBeCloseTo(beforeCoach.noteTop, 1);
-    expect(after.noteLeft, `${label}: first note left`).toBeCloseTo(beforeCoach.noteLeft, 1);
+  const beforeCue = await layout();
+  const expectSameLayout = (
+    expected: Awaited<ReturnType<typeof layout>>,
+    after: Awaited<ReturnType<typeof layout>>,
+    label: string,
+  ) => {
+    expect(after.notationTop, `${label}: notation top`).toBeCloseTo(expected.notationTop, 1);
+    expect(after.svgTop, `${label}: score top`).toBeCloseTo(expected.svgTop, 1);
+    expect(after.noteTop, `${label}: first note top`).toBeCloseTo(expected.noteTop, 1);
+    expect(after.noteLeft, `${label}: first note left`).toBeCloseTo(expected.noteLeft, 1);
   };
   const alignment = () =>
     page.evaluate(() => {
@@ -63,36 +64,41 @@ test('Coach cue overlays the notation without moving it and the playhead stays a
     expect(Math.abs(state!.heightError), `${label}: playhead height`).toBeLessThan(1);
   };
 
-  await page.getByRole('button', { name: 'Coach' }).click();
+  // The cue is on by default independent of Coach observation.
   await expect(page.locator('.coach-cue')).toHaveCount(1);
-  expectSameLayout(await layout(), 'Coach on while idle');
+  expectSameLayout(beforeCue, await layout(), 'cue on while idle');
 
-  await page.getByRole('button', { name: /Start practice/ }).click();
+  await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
-  await expectAligned('Coach on after Start');
-  await expectAligned('Coach on on a later system', 1);
+  await expectAligned('cue on after Start');
+  await expectAligned('cue on on a later system', 1);
 
-  // Pause and resume with Coach on: the playhead still lands on the bar.
   await page.getByRole('button', { name: /Pause/ }).click();
   await page.getByRole('button', { name: /Resume/ }).click();
-  await expectAligned('Coach on after Resume');
+  await expectAligned('cue on after Resume');
 
-  // Toggling Coach off stops the attempt but must not move the notation or
-  // break the playhead alignment when practice starts again.
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await expect(page.locator('.coach-cue')).toHaveCount(0);
-  expectSameLayout(await layout(), 'Coach off');
-  await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
-  await expectAligned('Coach off after toggle');
-
-  // Toggling Coach back on after pausing must not move the notation, and the
-  // playhead stays aligned when practice starts again.
+  // Turning the setting off removes the overlay without moving the notation;
+  // the playhead stays aligned when practice starts again.
   await page.getByRole('button', { name: /Pause/ }).click();
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await expect(page.locator('.coach-cue')).toHaveCount(1);
-  expectSameLayout(await layout(), 'Coach on again');
-  await page.getByRole('button', { name: /Start practice/ }).click();
+  const pausedBeforeOff = await layout();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByLabel('Timing cue').uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await expect(page.locator('.coach-cue')).toHaveCount(0);
+  expectSameLayout(pausedBeforeOff, await layout(), 'cue off');
+  await page.locator('.start-button').click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
-  await expectAligned('Coach on after restarting');
+  await expectAligned('cue off after toggle');
+
+  // Turning the setting back on restores the overlay and layout.
+  await page.getByRole('button', { name: /Pause/ }).click();
+  const pausedBeforeOn = await layout();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByLabel('Timing cue').check();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
+  await expect(page.locator('.coach-cue')).toHaveCount(1);
+  expectSameLayout(pausedBeforeOn, await layout(), 'cue on again');
+  await page.locator('.start-button').click();
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
+  await expectAligned('cue on after restarting');
 });
