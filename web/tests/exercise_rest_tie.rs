@@ -300,7 +300,7 @@ fn catalogue_entries_and_profiles_are_complete_and_reconcile() {
         .iter()
         .map(|entry| entry["id"].as_str().expect("id"))
         .collect();
-    assert_eq!(ids.len(), 132, "catalogue count includes the additions");
+    assert_eq!(ids.len(), 133, "catalogue count includes the additions");
     let catalogue = profiles();
     validate_catalogue(&ids, &catalogue.profiles).expect("catalogue profiles validate");
     assert_eq!(
