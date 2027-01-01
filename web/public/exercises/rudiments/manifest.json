@@ -13274,7 +13274,7 @@
         "source": {
           "kind": "builtin-manifest",
           "owner": "Rudiment",
-          "provenance": "Issue #572, original practice arrangement"
+          "provenance": "Issue #875, original practice arrangement"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"]
       }
@@ -13353,7 +13353,7 @@
         "source": {
           "kind": "builtin-manifest",
           "owner": "Rudiment",
-          "provenance": "Issue #572, original practice arrangement"
+          "provenance": "Issue #875, original practice arrangement"
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"]
       }

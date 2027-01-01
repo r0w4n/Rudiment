@@ -3,8 +3,8 @@
 
 use rudiment_core::authoring::{AuthoringCatalogue, ExerciseAuthoringProfile, validate_profile};
 use rudiment_core::authoring_validation::{
-    MusicalEvidence, MusicalExpectation, OnsetKey, QuarterPosition, check_r8_parent_objective,
-    check_reed_like, reconcile_with_midi,
+    Criterion, MusicalEvidence, MusicalExpectation, OnsetKey, QuarterPosition,
+    check_r8_parent_objective, check_reed_like, reconcile_with_midi,
 };
 use rudiment_core::{Exercise, parse_midi};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 
 const ENTRY_A: &str = "s07_anticipation";
 const ENTRY_B: &str = "s07_cross_bar_displacement";
-const PARENT_BRIEF: &[&[u32]] = &[&[0, 2, 4], &[0, 1, 2, 4, 6], &[0, 4, 6], &[0, 2, 3, 4, 6]];
 const BRIEF_A: &[&[u32]] = &[&[0, 2, 3], &[0, 1, 2, 4, 6], &[0, 4, 6], &[0, 2, 3, 4, 6]];
 const BRIEF_B: &[&[u32]] = &[&[0, 2, 4], &[0, 1, 2, 4], &[0, 1, 4, 6], &[0, 2, 3, 4, 6]];
 
@@ -88,6 +87,20 @@ fn brief_keys(brief: &[&[u32]]) -> Vec<OnsetKey> {
 
 fn brief_set(brief: &[&[u32]]) -> BTreeSet<OnsetKey> {
     brief_keys(brief).into_iter().collect()
+}
+
+fn parent_keys_from_manifest() -> BTreeSet<OnsetKey> {
+    let exercise = parsed("s03_isolated_offbeat_placement");
+    exercise
+        .hits
+        .iter()
+        .map(|hit| {
+            let bar = u32::try_from(hit.tick / bar_ticks(&exercise)).unwrap() + 1;
+            let eighths =
+                (hit.tick % bar_ticks(&exercise)) / (u64::from(exercise.ticks_per_beat) / 2);
+            position(bar, eighths as u32)
+        })
+        .collect()
 }
 
 fn brief_quarter_silences(brief: &[&[u32]]) -> Vec<(u32, u32)> {
@@ -197,19 +210,6 @@ fn assert_entry(id: &str, brief: &[&[u32]]) {
         .map(|(bar, beat)| (bar, u64::from(beat)))
         .collect();
     assert_eq!(profile_silences, brief_silences, "{id} silence positions");
-    // hands
-    for hit in &exercise.hits {
-        let _key = OnsetKey {
-            bar: u32::try_from(hit.tick / bar_ticks(&exercise)).unwrap() + 1,
-            offset: QuarterPosition::new(
-                (hit.tick % bar_ticks(&exercise)) / u64::from(exercise.ticks_per_beat),
-                2,
-            ),
-            note: hit.note,
-            channel: hit.channel,
-        };
-        // map by global attack order not needed; check alternating by sorted hits
-    }
     // catalogue entries
     let entry = manifest_entry(id);
     assert_eq!(entry["bars"], 4);
@@ -228,7 +228,7 @@ fn entries_reconcile_and_satisfy_reed_like() {
 
 #[test]
 fn parent_edits_are_measured() {
-    let parent_keys: BTreeSet<OnsetKey> = brief_set(PARENT_BRIEF);
+    let parent_keys: BTreeSet<OnsetKey> = parent_keys_from_manifest();
     let a_keys: BTreeSet<OnsetKey> = brief_set(BRIEF_A);
     let b_keys: BTreeSet<OnsetKey> = brief_set(BRIEF_B);
     let allowed_a: BTreeSet<OnsetKey> = [position(1, 3), position(1, 4)].into_iter().collect();
@@ -249,7 +249,7 @@ fn parent_edits_are_measured() {
         allowed_b,
         "B edit"
     );
-    let pa = brief_keys(PARENT_BRIEF);
+    let pa: Vec<OnsetKey> = parent_keys.iter().copied().collect();
     let aa = brief_keys(BRIEF_A);
     let ba = brief_keys(BRIEF_B);
     assert_eq!(check_r8_parent_objective(&aa, &pa, &allowed_a), Vec::new());
@@ -296,16 +296,20 @@ fn catalogue_entries_and_profiles_are_complete() {
 fn named_wrong_alternative_is_rejected() {
     // Wrong alternative: keep the original quarter and add the anticipated onset,
     // creating an extra attack. R8 must reject the undeclared edit.
-    let parent_keys: BTreeSet<OnsetKey> = brief_set(PARENT_BRIEF);
+    let parent_keys: BTreeSet<OnsetKey> = parent_keys_from_manifest();
     let mut wrong: BTreeSet<OnsetKey> = brief_set(BRIEF_A);
-    wrong.insert(position(1, 4)); // keep original anticipated quarter
+    wrong.insert(position(2, 3)); // undeclared extra attack
     let allowed: BTreeSet<OnsetKey> = [position(1, 3), position(1, 4)].into_iter().collect();
-    let _failures = check_r8_parent_objective(
+    let failures = check_r8_parent_objective(
         &wrong.iter().copied().collect::<Vec<_>>(),
         &parent_keys.iter().copied().collect::<Vec<_>>(),
         &allowed,
     );
-    // Either R8 rejects or the symmetric difference no longer matches; assert not silently accepted.
-    // We simply ensure the wrong set differs from the authored A set.
+    assert!(
+        failures
+            .iter()
+            .any(|(criterion, _)| *criterion == Criterion::R8),
+        "undeclared edit must be rejected by R8: {failures:?}"
+    );
     assert_ne!(wrong, brief_set(BRIEF_A));
 }
