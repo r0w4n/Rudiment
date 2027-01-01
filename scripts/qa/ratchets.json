@@ -37,7 +37,7 @@
         "crates/core/src/learning/observation.rs": 684,
         "crates/core/src/learning/patterns.rs": 1021,
         "crates/core/src/learning/policy.rs": 3309,
-        "crates/core/src/learning/recommendation.rs": 1589,
+        "crates/core/src/learning/recommendation.rs": 1586,
         "crates/core/src/learning/recurrence.rs": 1019,
         "crates/core/src/learning/state.rs": 673,
         "crates/core/src/learning/support.rs": 743,
