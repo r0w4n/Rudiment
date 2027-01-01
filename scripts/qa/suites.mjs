@@ -38,11 +38,11 @@ function loadSuite(file, pattern) {
 }
 
 const browserSpec = /^tests\/e2e\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(spec|test)\.[cm]?[jt]sx?$/;
-const unitTest = /^tests\/unit\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.test\.(js|cjs|mjs)$/;
+const unitTest = /^(?:tests\/unit\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.test\.(js|cjs|mjs)|web\/tests\/[\w-][\w.-]*\.rs)$/;
 
 export const browserSuites = loadSuite('browser.json', browserSpec);
 export const accessibilitySuites = loadSuite('accessibility.json', browserSpec);
-export const jsUnitTests = loadSuite('unit.json', unitTest);
+export const jsUnitTests = loadSuite('unit.json', unitTest).filter((entry) => !entry.endsWith('.rs'));
 
 // Underscore-prefixed specs are diagnostic reproductions, excluded from
 // default collection by `playwright.config.ts` (`testIgnore`).

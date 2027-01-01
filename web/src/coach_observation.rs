@@ -1,12 +1,9 @@
 use rudiment_core::learning::MetronomeSupport;
-#[cfg(test)]
 use rudiment_core::learning::{
     AttemptObservation, BarObservation, CanonicalAttemptResult, NoteTimingOutcome,
     NoteTimingRecord, PracticeConditions,
 };
-#[cfg(test)]
 use rudiment_core::{HitResult, Instrument, Judgement, SessionSummary};
-#[cfg(test)]
 use std::collections::BTreeMap;
 
 pub(super) fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSupport {
@@ -37,7 +34,6 @@ pub(super) fn attempt_metronome_support(
     drained.unwrap_or(launched)
 }
 
-#[cfg(test)]
 /// Maps timeline beats back to source bars for diagnosis.
 ///
 /// `expected_beat` is a timeline beat from the expanded sequence, not a source
@@ -50,7 +46,6 @@ pub(super) struct DiagnosisBarMap<'a> {
     performed_bars: &'a [usize],
 }
 
-#[cfg(test)]
 impl<'a> DiagnosisBarMap<'a> {
     pub(super) fn new(bar_beats: f64, performed_bars: &'a [usize]) -> Option<Self> {
         if !bar_beats.is_finite() || bar_beats <= 0.0 || performed_bars.is_empty() {
@@ -94,7 +89,6 @@ pub(super) fn diagnosis_note_timing(
     note_timing_with_authored_order(results, bar_beats, performed_bars, None)
 }
 
-#[cfg(test)]
 pub(super) fn note_timing_with_authored_order(
     results: &[HitResult],
     bar_beats: f64,
@@ -169,7 +163,6 @@ pub(super) fn note_timing_with_authored_order(
         .collect()
 }
 
-#[cfg(test)]
 pub(super) fn empty_bar_observation(bar: usize) -> BarObservation {
     BarObservation {
         bar,
@@ -185,7 +178,6 @@ pub(super) fn empty_bar_observation(bar: usize) -> BarObservation {
     }
 }
 
-#[cfg(test)]
 pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgement) {
     entry.expected += 1;
     match judgement {
@@ -203,7 +195,6 @@ pub(super) fn record_bar_judgement(entry: &mut BarObservation, judgement: Judgem
 ///
 /// Extra hits carry no expected beat and stay in the attempt-level canonical
 /// counts.
-#[cfg(test)]
 pub(super) fn diagnosis_bar_observations(
     results: &[rudiment_core::HitResult],
     bar_beats: f64,
@@ -260,7 +251,6 @@ pub(super) fn diagnosis_observation(
     )
 }
 
-#[cfg(test)]
 pub(super) fn diagnosis_observation_with_order(
     attempt: u64,
     exercise: &str,

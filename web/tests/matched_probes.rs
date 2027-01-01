@@ -123,7 +123,7 @@ fn matched_probes_are_equal_demand_original_and_separate_from_cycles_and_browsin
         .map(|e| e["id"].as_str().unwrap())
         .collect();
     validate_catalogue(&ids, &catalogue.profiles).expect("catalogue profiles validate");
-    assert_eq!(ids.len(), 127);
+    assert_eq!(ids.len(), 132);
     let assessment_ids: BTreeSet<&str> = catalogue
         .profiles
         .iter()

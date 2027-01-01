@@ -27,8 +27,15 @@ cargo test -p rudiment-web --test difficulty_calibration
 # shared mastery and unaffected paths.
 cargo test -p rudiment-web --locked learning_paths
 
+# Catalogue-wide full-event identity (including sticking), documented
+# duplicate equivalence and rejection of undocumented duplicates.
+cargo test -p rudiment-web --locked --test catalogue_identity
+
+# Rest-and-tie reading bridge musical checks and production-asset rendering.
+cargo test -p rudiment-web --locked --test exercise_rest_tie
+
 # Browser engraving/highway/playback coverage (requires a built dist/).
-npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts tests/e2e/presentation.spec.ts
+npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts tests/e2e/presentation.spec.ts tests/e2e/rest-tie-reading.spec.ts
 ```
 
 ## Rendering evidence
@@ -52,6 +59,22 @@ that ends before the next onset renders none: the second stroke is a
 repetition, not a continuation. The tie is derived from the production MIDI
 gate already carried by `raw_duration_ticks`, not from a test-only
 declaration.
+
+declaration. `tests/e2e/rest-tie-reading.spec.ts` applies the same check to the
+tracked `s06_rest_reading` and `s06_tie_reading` assets: the rest bridge
+displays its quarter and half rests with no tie, and the tie bridge displays
+the two partial tie paths while keeping its half rest.
+
+## Catalogue identity evidence
+
+`web/tests/catalogue_identity.rs` parses every tracked catalogue MIDI and
+compares note-event identity separately from full-event identity that includes
+MIDI `R`/`L` sticking lyrics. The five #858 note-event-only groups are pinned as
+distinct by sticking, and the documented F02/PAS04 technique-lesson equivalence
+is allowed only while its unscored rationale stays in the manifest. Any other
+exact full-event duplicate fails the test. See
+[`curriculum-audit-duplicates.md`](curriculum-audit-duplicates.md) for the
+evidence and its limits.
 
 ## Inventory deltas against a merge base
 
@@ -97,18 +120,18 @@ predicate - never the assertion.
 For every new or changed exercise, complete each row. "Evidence" is a file,
 test name, MIDI event comparison or rendering, not an opinion.
 
-| #   | Question                                                              | Answer | Evidence |
-| --- | --------------------------------------------------------------------- | ------ | -------- |
-| 1   | What exactly does each limb play?                                      |        |          |
-| 2   | What skill does this exercise demonstrate?                             |        |          |
-| 3   | What new demand does it add over its predecessor?                      |        |          |
-| 4   | What accidental extra difficulty appears?                             |        |          |
-| 5   | Does an existing exercise already satisfy this objective?             |        |          |
-| 6   | Is it physically playable as notated?                                  |        |          |
-| 7   | Does the notation communicate the rhythm unambiguously?               |        |          |
-| 8   | Is the material original?                                             |        |          |
-| 9   | Is the pathway placement justified?                                   |        |          |
-| 10  | What deliberately incorrect alternative would still pass the tests?   |        |          |
+| #   | Question                                                            | Answer | Evidence |
+| --- | ------------------------------------------------------------------- | ------ | -------- |
+| 1   | What exactly does each limb play?                                   |        |          |
+| 2   | What skill does this exercise demonstrate?                          |        |          |
+| 3   | What new demand does it add over its predecessor?                   |        |          |
+| 4   | What accidental extra difficulty appears?                           |        |          |
+| 5   | Does an existing exercise already satisfy this objective?           |        |          |
+| 6   | Is it physically playable as notated?                               |        |          |
+| 7   | Does the notation communicate the rhythm unambiguously?             |        |          |
+| 8   | Is the material original?                                           |        |          |
+| 9   | Is the pathway placement justified?                                 |        |          |
+| 10  | What deliberately incorrect alternative would still pass the tests? |        |          |
 
 Question 10 is mandatory: name the wrong alternative and add the regression
 test that rejects it. A suite that cannot name one is not yet specific.
@@ -124,7 +147,7 @@ selector.
 
 ## Reconstruction protocol
 
-The reviewer reconstructs the exercise from its MIDI *before* reading the
+The reviewer reconstructs the exercise from its MIDI _before_ reading the
 author's claims:
 
 1. Parse the MIDI and write down bar-relative onsets, notes, velocities and

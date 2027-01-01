@@ -34,6 +34,7 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
   await expect(page.locator('#metronome-popover').getByLabel('Tempo in BPM')).toHaveValue('240');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await setCountIn(page, '0');
+  await page.getByLabel('Coach observation').uncheck();
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 
   await page.getByRole('button', { name: /Start performance/ }).click();
@@ -122,6 +123,8 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
         modalBottom: modal.bottom,
         headerTop: header.top,
         contentFits: content.scrollHeight <= content.clientHeight,
+        scrollHeight: content.scrollHeight,
+        clientHeight: content.clientHeight,
         chartHeight: chart.height,
         chartWidth: chart.width,
         cardWidth: card.width,
@@ -131,6 +134,7 @@ test('demo hits complete through scoring and persist locally', async ({ page }) 
     expect(layout.modalTop).toBeGreaterThanOrEqual(0);
     expect(layout.modalBottom).toBeLessThanOrEqual(height);
     expect(layout.headerTop).toBeGreaterThanOrEqual(layout.modalTop);
+    console.log('LAYOUT', JSON.stringify(layout));
     expect(layout.contentFits).toBe(true);
     expect(layout.chartHeight).toBeGreaterThanOrEqual(150);
     expect(layout.chartHeight).toBeLessThanOrEqual(180);

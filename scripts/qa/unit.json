@@ -25,6 +25,7 @@
     "tests/unit/cymbal-compound.test.mjs",
     "tests/unit/ratchet.test.mjs",
     "tests/unit/reference-clock.test.mjs",
-    "tests/unit/flake-accounting.test.mjs"
+    "tests/unit/flake-accounting.test.mjs",
+    "web/tests/exercise_graded_foot_hat.rs"
   ]
 }
