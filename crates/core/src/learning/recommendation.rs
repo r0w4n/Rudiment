@@ -524,6 +524,17 @@ impl RecommendationPolicy {
         observation: &AttemptObservation,
         intent: RecommendationIntent,
     ) -> Option<Recommendation> {
+        // A re-delivered attempt boundary is idempotent: it mutates no pending,
+        // accepted or tracked state and never re-emits an offer.
+        let duplicate = self.state.attempts().iter().any(|record| {
+            record.attempt == observation.attempt
+                && record.exercise == observation.exercise
+                && record.content_hash == observation.content_hash
+                && record.selected_track == observation.selected_track
+        });
+        if duplicate {
+            return None;
+        }
         self.pending = None;
         self.pending_family = None;
         if intent == RecommendationIntent::FreePractice {
@@ -535,15 +546,7 @@ impl RecommendationPolicy {
         {
             return None;
         }
-        let duplicate = self.state.attempts().iter().any(|record| {
-            record.attempt == observation.attempt
-                && record.exercise == observation.exercise
-                && record.content_hash == observation.content_hash
-                && record.selected_track == observation.selected_track
-        });
-        if !duplicate {
-            self.state.record(observation, 0);
-        }
+        self.state.record(observation, 0);
         let comparable_passes = self.comparable_passes(observation);
         let timing = TimingDistribution::from_observation(observation);
         let accuracy_pct = observation.canonical.accuracy_pct();
@@ -921,22 +924,27 @@ impl RecommendationPolicy {
 
     fn clean_control_passes(&self, observation: &AttemptObservation) -> u32 {
         let mut seen = BTreeSet::new();
-        self.state
-            .attempts()
-            .iter()
-            .rev()
-            .filter(|record| {
-                record.matches_comparison(observation)
-                    && record.outcome.is_settled()
-                    && record.canonical.expected > 0
-                    && record.canonical.matched() > 0
-                    && record.canonical.is_clean()
-                    && !record.sustained_drift
-                    && record.canonical.accuracy_pct()
-                        >= self.config.sustained_control_min_accuracy_pct
-            })
-            .take_while(|record| seen.insert(record.attempt))
-            .count() as u32
+        let mut count = 0_u32;
+        for record in self.state.attempts().iter().rev() {
+            if !record.matches_comparison(observation) {
+                continue;
+            }
+            if !seen.insert(record.attempt) {
+                continue;
+            }
+            let clean = record.outcome.is_settled()
+                && record.canonical.expected > 0
+                && record.canonical.matched() > 0
+                && record.canonical.is_clean()
+                && !record.sustained_drift
+                && record.canonical.accuracy_pct()
+                    >= self.config.sustained_control_min_accuracy_pct;
+            if !clean {
+                break;
+            }
+            count = count.saturating_add(1);
+        }
+        count
     }
 
     fn track_obstacle(&mut self, obstacle: TrackedObstacle) {
@@ -1529,6 +1537,56 @@ mod tests {
             .expect("independence offer");
         assert_eq!(offer.priority, RecommendationPriority::Independence);
         assert_eq!(offer.action, RecommendationAction::BuildIndependence);
+    }
+
+    #[test]
+    fn duplicate_observation_is_idempotent_after_accept_and_verification() {
+        let mut policy = policy_with(RecommendationPolicyConfig::default());
+        assert!(policy.observe(&late_offbeat_pass(1, true)).is_none());
+        assert!(policy.observe(&late_offbeat_pass(2, true)).is_some());
+        assert!(policy.accept().is_some());
+        // Re-delivering the accepted boundary must not advance the stage.
+        assert!(policy.observe(&late_offbeat_pass(2, true)).is_none());
+        let finished = policy
+            .observe(&late_offbeat_pass(3, true))
+            .expect("finish accepted run");
+        assert_eq!(
+            finished.priority,
+            RecommendationPriority::FinishIntervention
+        );
+        // Re-delivering the accepted run again must not count as a failed
+        // unassisted verification or retire the intervention.
+        assert!(policy.observe(&late_offbeat_pass(3, true)).is_none());
+        let recovery = policy
+            .observe(&late_offbeat_pass(4, false))
+            .expect("recovery fact");
+        assert_eq!(recovery.priority, RecommendationPriority::RecogniseRecovery);
+    }
+
+    #[test]
+    fn clean_control_streak_breaks_on_a_dirty_or_unsuccessful_pass() {
+        let mut policy = policy_with(RecommendationPolicyConfig::default());
+        // Clean, clean, then a failed pass, then clean again: only two
+        // consecutive clean control passes exist, not three.
+        let mut failed = clean_pass(3);
+        failed.canonical.extra = 1;
+        assert!(policy.observe(&clean_pass(1)).is_none());
+        assert!(policy.observe(&clean_pass(2)).is_none());
+        assert!(policy.observe(&failed).is_none());
+        assert!(policy.observe(&clean_pass(4)).is_none());
+        assert!(policy.observe(&clean_pass(5)).is_none());
+        // Continued clean passes now form a streak and offer faster tempo.
+        let offer = policy
+            .observe(&clean_pass(6))
+            .expect("tempo offer after streak");
+        assert_eq!(offer.priority, RecommendationPriority::Tempo);
+        // A dirty current pass cannot borrow older clean passes.
+        let mut dirty_policy = policy_with(RecommendationPolicyConfig::default());
+        assert!(dirty_policy.observe(&clean_pass(1)).is_none());
+        assert!(dirty_policy.observe(&clean_pass(2)).is_none());
+        let mut dirty = clean_pass(3);
+        dirty.canonical.extra = 1;
+        assert!(dirty_policy.observe(&dirty).is_none());
     }
 
     #[test]
