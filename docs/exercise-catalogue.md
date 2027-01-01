@@ -6,7 +6,7 @@ need the [exercise library](../README.md#5-choose-an-exercise-and-start-practisi
 
 ## Composition
 
-The canonical Exercise library is the versioned catalogue of 132 tracked
+The canonical Exercise library is the versioned catalogue of 133 tracked
 exercises:
 
 - 40 PAS rudiments, presented in the supplied Vic Firth/John Wooton learning
@@ -17,13 +17,13 @@ exercises:
 - 30 frozen legacy non-PAS entries: 17 fundamentals (`f01`–`f17`), 12
   structured routines (`w01`–`w12`), and the canonical startup paradiddle
   (`single-paradiddle`, sharing one identity with its library entry).
-- 62 profiled entries across 23 authoring families, including the
+- 63 profiled entries across 24 authoring families, including the
   rest-and-tie reading bridge (`s06`) and anticipation/cross-bar reading
   (`s07`), plus reading, omission/offbeat, limb-system, groove/fill,
   compound-meter and integrated-performance studies, including four matched
   assessment probes kept out of teaching routes.
 
-The manifest is the authoritative inventory: 62 entries have structured
+The manifest is the authoritative inventory: 63 entries have structured
 authoring profiles and the 70 IDs frozen at commit `1f38620` keep the documented
 legacy profile exemption.
 
@@ -113,7 +113,7 @@ because it only depends on parsed note data.
 Deterministic Rust tests assert every manifest entry resolves to its tracked
 asset, parses, and matches the manifest's tempo, meter, note count, velocities,
 sticking and SHA-256 hash, including simultaneous kick/snare onsets. Browser
-tests engrave every browsable catalogue entry (128 of the 132 manifest entries;
+tests engrave every browsable catalogue entry (129 of the 133 manifest entries;
 the four assessment-only probes are held out) and verify noteheads, systems,
 sticking and accent rendering against the manifest. Matching PNG/SVG reference
 engravings and provenance material live under
