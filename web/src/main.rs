@@ -2862,14 +2862,7 @@ fn App() -> impl IntoView {
     let timing_trend_for_tempo = timing_trend.clone();
     let tempo_edited = touch_hydration.clone();
     let coach_session_for_tempo = coach_session.clone();
-    let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
-        coach_session_for_tempo
-            .borrow_mut()
-            .note_manual_change(ManualPracticeChange::Tempo);
-        coach_offer.set(None);
-        tempo_edited("bpm");
-        // Absolute edits, slider drags and the relative +/- steps all arrive
-        // here, so one typed clamp governs every tempo mechanism.
+    let apply_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
         let value = Tempo::clamped(value);
         if (bpm.get_untracked() - value.bpm()).abs() > f64::EPSILON {
             timing_trend_for_tempo.reset_for(TimingTrendBoundary::TempoChange);
@@ -2898,6 +2891,16 @@ fn App() -> impl IntoView {
             }
             set_audio_tempo(value.bpm());
         }
+    });
+    let apply_tempo_for_offer = StoredValue::new_local(apply_tempo.clone());
+    let change_tempo: Rc<dyn Fn(f64)> = Rc::new(move |value| {
+        coach_session_for_tempo
+            .borrow_mut()
+            .note_manual_change(ManualPracticeChange::Tempo);
+        coach_offer.set(None);
+        tempo_edited("bpm");
+        let apply = apply_tempo.clone();
+        apply(value);
     });
 
     let start_new_run: StartRun = {
@@ -3017,7 +3020,6 @@ fn App() -> impl IntoView {
         ));
     });
     *auto_restart_holder.borrow_mut() = Some(restart_run.clone());
-
     // Issue 393/745: Reset keeps its single-press restart behaviour, while a
     // rapid second activation immediately restores the loaded exercise's own
     // configuration. From idle, the first activation waits for the
@@ -3148,7 +3150,6 @@ fn App() -> impl IntoView {
     // auto-reset is off.
     let restart_shows_reset_action = move || !auto_reset_toggle_available(&phase.get());
     let reset_exercise_defaults_for_keys = reset_exercise_defaults.clone();
-
     let start_for_hit = start_new_run.clone();
     let resume_for_hit = resume_run.clone();
     let scoring_for_hit = scoring_engine.clone();
@@ -3550,7 +3551,6 @@ fn App() -> impl IntoView {
             }
         },
     );
-
     let save_for_file = save_current_settings.clone();
     let scoring_for_file = scoring_engine.clone();
     let presenter_for_file = presenter.clone();
@@ -3786,7 +3786,6 @@ fn App() -> impl IntoView {
         },
     )
         as Box<dyn FnMut(Uint8Array, String, String, JsValue, String)>));
-
     let start_warm_up: Rc<dyn Fn(Option<crate::warm_up::WarmUpPlan>, Option<String>)> = {
         let callback = file_callback.clone();
         let cancel_startup_for_warm_up = cancel_startup_session.clone();
@@ -3922,7 +3921,6 @@ fn App() -> impl IntoView {
             });
         })
     };
-
     Effect::new({
         let start_warm_up = start_warm_up.clone();
         move |_| {
@@ -5240,6 +5238,7 @@ fn App() -> impl IntoView {
     let start_for_offer = StoredValue::new_local(start_new_run.clone());
     let presenter_for_offer = StoredValue::new_local(presenter.clone());
     let save_for_offer = StoredValue::new_local(save_current_settings.clone());
+    let apply_tempo_for_view = apply_tempo_for_offer;
     let save_selection_for_offer = StoredValue::new_local(save_selection_all.clone());
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
@@ -5509,6 +5508,7 @@ fn App() -> impl IntoView {
                     let presenter = presenter_for_offer.get_value();
                     let save = save_for_offer.get_value();
                     let save_selection = save_selection_for_offer.get_value();
+                    let apply_tempo = apply_tempo_for_view.get_value();
                     view! {
                       <button id="coach-offer-action" class="primary" type="button" aria-label=format!("{label}: {}. {}", copy.title, copy.detail) on:click=move |_| {
                         let Some(recommendation) = session.borrow_mut().accept() else { return; };
@@ -5516,7 +5516,7 @@ fn App() -> impl IntoView {
                         cancel();
                         match &recommendation.action {
                           RecommendationAction::AdjustTempo { bpm: target, .. } | RecommendationAction::ReduceDifficulty { bpm: target } => {
-                            bpm.set(target.round());
+                            apply_tempo(*target);
                             save();
                           }
                           RecommendationAction::TargetedHelp { target } => {
