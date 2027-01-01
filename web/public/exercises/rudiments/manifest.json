@@ -2192,9 +2192,9 @@
     },
     {
       "id": "pas04_multiple_bounce_roll",
-      "title": "Multiple Bounce Roll — Hand-pulse timing",
+      "title": "Multiple Bounce Roll \u2014 Hand-pulse timing",
       "technique_lesson": true,
-      "description": "PAS 4: Multiple Bounce Roll — unscored buzz-technique lesson plus an optional hand-pulse timing study. The technique lesson starts with relaxed individual multiple-bounce buzzes, then overlapping transitions between hands by sound. The scored mode is only a hand-pulse timing study: one landing per written R/L pulse; rebound count, sustain and buzz quality are not measured and do not demonstrate buzz technique.",
+      "description": "PAS 4: Multiple Bounce Roll \u2014 unscored buzz-technique lesson plus an optional hand-pulse timing study. The technique lesson starts with relaxed individual multiple-bounce buzzes, then overlapping transitions between hands by sound. The scored mode is only a hand-pulse timing study: one landing per written R/L pulse; rebound count, sustain and buzz quality are not measured and do not demonstrate buzz technique.",
       "difficulty": "Beginner",
       "exercise_type": "Rudiment",
       "technique_tags": ["rolls"],
@@ -13040,6 +13040,164 @@
             "reading_line_load": 0.5
           }
         }
+      }
+    },
+    {
+      "id": "s06_rest_reading",
+      "title": "Rest reading bridge",
+      "description": "Quarter-note reading with explicit quarter and half rests in 4/4",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["singles", "subdivisions"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s06_rest_reading.mid",
+      "provenance": "Issue #874, original practice arrangement",
+      "instruments": ["snare"],
+      "gm_notes": [38],
+      "sha256": "a56f47eeb29cac1c292ae9a41bb9d26678b8e5d1136628e96cea4cafb4733a02",
+      "note_count": 13,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s06_rest_reading",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 80
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["singles", "subdivisions"],
+        "prerequisites": ["f01_singles_quarters"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.625,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 1.0,
+            "longest_same_hand_run": 1,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 1.5,
+            "repetition_share": 0.25,
+            "phrase_length": 4,
+            "ostinato_load": 0.25,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": ["snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #874, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"]
+      }
+    },
+    {
+      "id": "s06_tie_reading",
+      "title": "Tie reading bridge",
+      "description": "Quarter-note reading with a cross-bar tie and an explicit half rest in 4/4",
+      "difficulty": "Beginner",
+      "exercise_type": "Technical Exercise",
+      "technique_tags": ["singles", "subdivisions"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "midi/s06_tie_reading.mid",
+      "provenance": "Issue #874, original practice arrangement",
+      "instruments": ["snare"],
+      "gm_notes": [38],
+      "sha256": "09d5d372e8bd73a8ddb49a1dd71c32d89298d98503b974418e4816196d8dacc6",
+      "note_count": 14,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "s06_tie_reading",
+        "skill_tags": [
+          {
+            "tag": "reading",
+            "weight": 80
+          },
+          {
+            "tag": "rudiments",
+            "weight": 20
+          }
+        ],
+        "style_tags": ["concert"],
+        "technique_tags": ["singles", "subdivisions"],
+        "prerequisites": ["s06_rest_reading"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 1.75,
+            "peak_density": 2.0,
+            "subdivision_depth": 1,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.0,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 2,
+            "simultaneous_hit_share": 0.0,
+            "independent_patterns": 2,
+            "sticking_alternation": 0.923077,
+            "longest_same_hand_run": 2,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.0,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.5,
+            "phrase_length": 3,
+            "ostinato_load": 0.25,
+            "reading_line_load": 0.75
+          }
+        },
+        "equipment": {
+          "required": ["snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Use a practice pad for the snare pattern."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #874, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"]
       }
     }
   ]

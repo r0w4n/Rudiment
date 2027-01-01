@@ -173,10 +173,12 @@ The original entry stage kept on-beat onsets as the pulse anchor because,
 outside the groove fundamentals, no existing syncopation-tagged exercise was
 on-beat-dominant. That pool gap is now filled by the two authored entries above;
 the offbeat stage still follows them because the non-PAS pool has no other
-purely on-beat reading material. The non-PAS pool contains no rest-bearing
-exercise, so PAS rudiments are pinned for the rests stage; one exercise may
-serve several pathways. No exercise is duplicated under a new ID, and mastery
-stays shared with Foundations and PAS 40.
+purely on-beat reading material. The non-PAS pool now contains the authored
+`rest-and-tie-reading` bridge (`s06_rest_reading`, `s06_tie_reading`), but their
+pathway placement and prerequisites remain a musical ordering decision under
+#873, so they are not tagged into this view yet and the rests stage still pins
+PAS rudiments; one exercise may serve several pathways. No exercise is
+duplicated under a new ID, and mastery stays shared with Foundations and PAS 40.
 
 The on-beat omission stage is the authored exception to that pool gap:
 `s01_on_beat_omission` and `s01_on_beat_omission_placement` are quarter-note
