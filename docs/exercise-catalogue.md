@@ -6,41 +6,34 @@ need the [exercise library](../README.md#5-choose-an-exercise-and-start-practisi
 
 ## Composition
 
-The canonical Exercise library is the versioned catalogue of 95 tracked exercises:
+The canonical Exercise library is the versioned catalogue of 127 tracked
+exercises:
 
 - 40 PAS rudiments, presented in the supplied Vic Firth/John Wooton learning
   sequence (`pas_learning_order` in the manifest) with official PAS numbering
-  and difficulty metadata preserved on each entry.
-- 17 additional fundamentals.
-- 9 reading entries (`s01_on_beat_omission`,
-  `s01_on_beat_omission_placement`, `s02_strong_beat_omission`,
-  `s02_downbeat_omission`, `s03_isolated_offbeat`,
-  `s03_isolated_offbeat_placement`, `s04_eighth_displacement`,
-  `s04_eighth_displacement_placement` and
-  `s04_eighth_displacement_assessment`) that introduce counting through a
-  weak-beat silence, then a strong-beat and a single downbeat silence, then
-  isolated eighth offbeats against the still-audible quarter pulse, then
-  moving a sounded quarter onto its adjacent eighth before dense offbeat
-  onsets. The S04 assessment is an equal-demand parallel form kept out of the
-  teaching pathway.
-- 2 two-limb reading entries (`l01_two_limb_reading` and
-  `l01_two_limb_reading_offbeat`) that put one hand's changing reading line over
-  a fixed quarter-note kick ostinato, then add isolated hand offbeats against
-  the same system.
-- 2 two-limb foot-reading transfers (`l02_two_limb_foot_reading` and
-  `l02_two_limb_foot_reading_offbeat`) that exchange those two roles: the right
-  foot reads the same ordered line, including its silences, over a fixed
-  left-hand quarter pulse, then keeps that pulse while the two isolated
-  offbeats move to the foot.
-- 12 structured routines (warm-ups and coordination pyramids).
-- The canonical startup paradiddle, sharing one exercise identity with its
-  library entry so history, high scores and favourites apply to the same
-  exercise.
+  and difficulty metadata preserved on each entry. All 40 are frozen legacy
+  profile-exempt IDs; they have no structured authoring profile or declared
+  limb assignments.
+- 30 frozen legacy non-PAS entries: 17 fundamentals (`f01`–`f17`), 12
+  structured routines (`w01`–`w12`), and the canonical startup paradiddle
+  (`single-paradiddle`, sharing one identity with its library entry).
+- 57 profiled entries across 20 authoring families: reading and
+  omission/offbeat/displacement studies (`s01`–`s04`), soft-stroke and
+  displacement-ghost studies (`s05`), swing-ride time studies (`s08`), comping
+  studies (`s09`), two/three/four-limb reading systems (`l01`–`l04`),
+  kick/ghost/fill/feel and orchestration families (`g01`–`g07`),
+  compound-meter studies (`c01`–`c03`) and integrated performances (`p10`),
+  including four matched assessment probes kept out of teaching routes.
 
-Difficulty distribution: 45 beginner, 25 intermediate, 25 advanced. Every
-exercise is a 60 BPM 4/4 arrangement. Every stroke carries explicit `R`/`L`
-sticking lyrics, and foot strokes use `F`; the parser keeps hand-labelled and
-foot-labelled notes distinct even on simultaneous kick/snare onsets.
+The manifest is the authoritative inventory: 57 entries have structured
+authoring profiles and the 70 IDs frozen at commit `1f38620` keep the documented
+legacy profile exemption.
+
+Difficulty distribution: 62 beginner, 37 intermediate, 28 advanced. 123 entries
+are 4/4 and four are 6/8; all start at 60 BPM. MIDI sticking is carried as
+`R`/`L` lyric meta events, with `F` for foot markers; the parser keeps
+hand-labelled and foot-labelled notes distinct even on simultaneous kick/snare
+onsets and reports missing or ambiguous lyrics as unknown.
 
 ## Authoritative assets
 
@@ -122,13 +115,27 @@ because it only depends on parsed note data.
 Deterministic Rust tests assert every manifest entry resolves to its tracked
 asset, parses, and matches the manifest's tempo, meter, note count, velocities,
 sticking and SHA-256 hash, including simultaneous kick/snare onsets. Browser
-tests engrave all 95 entries and verify noteheads, systems, sticking and accent
-rendering against the manifest. Matching PNG/SVG reference engravings and
-provenance material live under `tests/fixtures/rudiment-reference`; those
-test-only references are not linked from the app or included in the deployed
-site. Automated coverage therefore spans parser, engraving and catalogue
-structure — it does not replace physical iPad/Safari or electronic-kit
-verification, and no hardware testing is claimed.
+tests engrave every browsable catalogue entry (123 of the 127 manifest entries;
+the four assessment-only probes are held out) and verify noteheads, systems,
+sticking and accent rendering against the manifest. Matching PNG/SVG reference
+engravings and provenance material live under
+`tests/fixtures/rudiment-reference`; those test-only references are not linked
+from the app or included in the deployed site. Automated coverage therefore
+spans parser, engraving and catalogue structure — it does not replace physical
+iPad/Safari or electronic-kit verification, and no hardware testing is claimed.
+
+## Catalogue audit evidence (2027-01)
+
+The independent curriculum audit found 127 manifest entries, 57 structured
+profiles and 70 frozen legacy IDs. Five note-event-only identity groups (F02/F05,
+F04/F06, PAS01/PAS06, PAS17/PAS19, PAS24/PAS25) are distinguished by their MIDI
+sticking lyrics; F02/PAS04 is a documented equivalent pair because PAS04's buzz
+lesson is unscored and its scored mode is only a hand-pulse timing study. The
+regression in `web/tests/catalogue_identity.rs` checks full-event identity,
+rejects undocumented duplicates and requires that PAS04 rationale to stay
+visible; see [`curriculum-audit-duplicates.md`](curriculum-audit-duplicates.md).
+MIDI cannot prove physical limb use, source-standard sticking, rebound/bounce
+quality or playability; those reviews remain tracked separately.
 
 ## Musical limitations
 
