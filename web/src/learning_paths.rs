@@ -417,6 +417,10 @@ pub enum PathwayError {
         path_id: &'static str,
         exercise_id: &'static str,
     },
+    AssessmentOnlyCuratedExercise {
+        path_id: &'static str,
+        exercise_id: &'static str,
+    },
     UnknownPinnedExercise {
         path_id: &'static str,
         exercise_id: &'static str,
@@ -571,11 +575,7 @@ fn view_entries_in(
     let mut entries: Vec<&'static BuiltinRudiment> = catalogue
         .iter()
         .filter(|entry| {
-            (!crate::catalogue::is_assessment_only(entry)
-                || view
-                    .curated_order
-                    .iter()
-                    .any(|curated| entry.id == *curated))
+            !crate::catalogue::is_assessment_only(entry)
                 && view.selection.matches(entry, &view.curated_order)
         })
         .collect();
@@ -1141,6 +1141,12 @@ fn validate_pathway_in(
                     path_id,
                     exercise_id,
                 }),
+                Some(entry) if crate::catalogue::is_assessment_only(entry) => {
+                    errors.push(PathwayError::AssessmentOnlyCuratedExercise {
+                        path_id,
+                        exercise_id,
+                    });
+                }
                 Some(_) if !members.contains(*exercise_id) => {
                     errors.push(PathwayError::CuratedExerciseNotSelected {
                         path_id,
@@ -1722,15 +1728,7 @@ mod tests {
     include!("learning_paths/checks/pas.rs");
     include!("learning_paths/checks/technique_lesson.rs");
     include!("learning_paths/checks/zero_to_hero.rs");
-    #[test]
-    fn unknown_path_ids_and_unknown_exercise_ids_fall_back_deterministically() {
-        assert!(path("no-such-path").is_none());
-        assert!(path_steps("no-such-path").is_none());
-        assert!(path_progress("no-such-path", &[]).is_none());
-        assert!(!path_complete("no-such-path", &[]));
-        assert!(next_recommended_step("no-such-path", &[]).is_none());
-        assert_eq!(best_gold_stars("retired_exercise", &[]), 0);
-    }
+    include!("learning_paths/checks/assessment_only.rs");
     #[test]
     fn initial_user_sees_every_step_unattempted_and_starts_at_the_first_step() {
         let steps = path_steps(FOUNDATIONS_ID).unwrap();

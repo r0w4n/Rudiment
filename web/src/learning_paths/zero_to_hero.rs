@@ -13,8 +13,9 @@ use super::{
 /// `l03_three_limb_system`, `g04_fill_transition_1bar`,
 /// `g05_shuffle_groove_jazz`, `l04_reading_foot_transfer` and
 /// `l04_pedal_foot_independence` no longer appear a second time in a later
-/// stage. The four held-out assessment probes become ordinary steps at the end.
-pub(super) const ZERO_TO_HERO_ORDER: [&str; 123] = [
+/// stage. The four held-out assessment probes are excluded from this teaching
+/// playlist; they stay in the manifest and matched-probe bank for assessment.
+pub(super) const ZERO_TO_HERO_ORDER: [&str; 119] = [
     // Stage 0 · Pulse (1).
     "f01_singles_quarters",
     // Stage 1 · Subdivisions (13).
@@ -145,11 +146,6 @@ pub(super) const ZERO_TO_HERO_ORDER: [&str; 123] = [
     "p10_straight_dynamic_fill_landing",
     "p10_compound_phrase_reading",
     "p10_swing_comping_recovery",
-    // Assessment probes (4), now ordinary steps at the end.
-    "s01_pulse_omission_assessment",
-    "g03_backbeat_ghost_control_assessment",
-    "s04_eighth_displacement_assessment",
-    "l04_independent_foot_transfer_assessment",
 ];
 
 pub(super) fn zero_to_hero_definition() -> LearningPathDefinition {
@@ -243,13 +239,6 @@ pub(super) fn zero_to_hero_definition() -> LearningPathDefinition {
                 title: "Integrated performances",
                 selector: StageSelector::Take(Some(3)),
                 focus_skill: Some(SkillTag::Fills),
-                focus_exception: None,
-            },
-            LearningStageDefinition {
-                id: "assessment-probes",
-                title: "Assessment probes",
-                selector: StageSelector::Take(None),
-                focus_skill: Some(SkillTag::Rudiments),
                 focus_exception: None,
             },
         ],

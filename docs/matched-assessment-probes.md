@@ -45,5 +45,6 @@ and runs `matched_assessment` for:
   exclusion from normal browsing (127 manifest entries, 123 browsable).
 
 S04 and the three probes stay `held_out_probe` assignments under the
-`matched-assessment-probes` special case. Stage routes and denominators are
-unchanged: 128 route occurrences, 119 primary IDs and 9 revisits.
+`matched-assessment-probes` special case. They do not appear in the Zero to
+Hero teaching playlist (119 steps); the historical stage-programme snapshot
+had 128 route occurrences, 119 primary IDs and 9 revisits.

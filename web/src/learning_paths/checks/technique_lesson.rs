@@ -62,9 +62,9 @@ fn pas04_is_an_optional_unscored_technique_lesson_not_timing_mastery() {
         .unwrap();
     assert_eq!(next.exercise_id, expected.exercise_id);
 
-    // The shared Zero to Hero playlist lists the lesson but only requires 122.
+    // The shared Zero to Hero playlist lists the lesson but only requires 118.
     let zero_steps = path_steps(STAGE_JOURNEY_ID).unwrap();
-    assert_eq!(zero_steps.len(), 123);
+    assert_eq!(zero_steps.len(), 119);
     assert!(zero_steps.iter().any(|step| step.exercise_id == "pas04_multiple_bounce_roll"));
     let zero_history: Vec<SessionRecord> = zero_steps
         .iter()
@@ -73,8 +73,8 @@ fn pas04_is_an_optional_unscored_technique_lesson_not_timing_mastery() {
         .map(|(index, step)| record(&format!("zero{index}"), step.exercise_id, 99.0))
         .collect();
     let zero_progress = path_progress(STAGE_JOURNEY_ID, &zero_history).unwrap();
-    assert_eq!(zero_progress.completed_steps, 122);
-    assert_eq!(zero_progress.total_steps, 122);
+    assert_eq!(zero_progress.completed_steps, 118);
+    assert_eq!(zero_progress.total_steps, 118);
     assert!(path_complete(STAGE_JOURNEY_ID, &zero_history));
     assert!(next_recommended_step(STAGE_JOURNEY_ID, &zero_history).is_none());
 }
