@@ -4,7 +4,6 @@ use rudiment_core::learning::{
 };
 use rudiment_core::{HitResult, Instrument, Judgement, SessionSummary};
 use std::collections::BTreeMap;
-
 pub(super) fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSupport {
     if !metronome {
         MetronomeSupport::Off
@@ -69,6 +68,7 @@ impl<'a> DiagnosisBarMap<'a> {
 /// Signed mean timing error of the selected target note in the settled
 /// original-selection check. Whole-run movement is not evidence of the
 /// target's own direction, so only hits matched to that expected note count.
+#[allow(dead_code)]
 pub(super) fn target_signed_error_ms(
     exercise: &rudiment_core::Exercise,
     performed_bars: &[usize],

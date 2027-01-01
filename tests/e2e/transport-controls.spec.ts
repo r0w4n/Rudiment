@@ -1,34 +1,18 @@
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { openApp, test, expect, setCountIn} from './fixtures';
+import { openApp, test, expect, setCountIn } from './fixtures';
 
-// Issue 138: the transport carries exactly three controls - an icon-only
-// Restart, the Coach toggle and one contextual primary action
-// (Start/Pause/Resume). The separate Stop button is gone: leaving adaptive
-// training is the toggle itself, and playback cleanup keeps living in the
-// existing Reset/pause lifecycle rather than a second halt control.
+// Issue 848: the transport carries exactly two controls - an icon-only
+// Restart and one contextual primary action (Start/Pause/Resume). Coach is a
+// quiet observer, not a session mode, and the separate Stop button is gone.
 
 const startButton = (page: Page) => page.locator('.start-button');
 const restartButton = (page: Page) => page.locator('.restart-button');
-const adaptiveToggle = (page: Page) => page.getByRole('button', { name: 'Coach' });
 
 const idleDiagnostics = (page: Page) =>
   page.evaluate(() => {
     const diagnostics = (window as any).rudiment.audioDiagnostics();
     return { activeRun: diagnostics.activeRun, scheduledVoices: diagnostics.scheduledVoices };
-  });
-
-const sessionActive = (page: Page) =>
-  page.locator('#loop-control-trigger').evaluate((element) => (element as HTMLButtonElement).disabled);
-
-const toggleStyle = (page: Page) =>
-  adaptiveToggle(page).evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      background: style.backgroundImage,
-      colour: style.color,
-      border: style.borderColor,
-    };
   });
 
 async function disableCountIn(page: Page) {
@@ -37,26 +21,21 @@ async function disableCountIn(page: Page) {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-test('the transport shows three controls and Reset stays icon-only with an accessible label', async ({ page }) => {
+test('the transport shows two controls and Reset stays icon-only with an accessible label', async ({ page }) => {
   await openApp(page);
   await expect(restartButton(page)).toBeVisible();
-  await expect(restartButton(page)).toHaveAccessibleName(
-    'Reset toggles auto-reset. Auto-reset is off',
-  );
+  await expect(restartButton(page)).toHaveAccessibleName('Reset toggles auto-reset. Auto-reset is off');
   // Icon-only: the accessible name comes from the label, not visible text.
   await expect(restartButton(page)).not.toContainText('Restart');
   await expect(restartButton(page).locator('svg.lucide')).toHaveCount(1);
-  await expect(adaptiveToggle(page)).toBeVisible();
-  await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: 'Coach' })).toHaveCount(0);
   await expect(startButton(page)).toContainText(/Start (practice|performance)/);
   // No separate Stop control and no duplicate playback actions.
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
   await expect(page.locator('.stop-button')).toHaveCount(0);
 });
 
-test('the three controls stay on one row without clipping at narrow mobile portrait widths', async ({
-  page,
-}) => {
+test('the two controls stay on one row without clipping at narrow mobile portrait widths', async ({ page }) => {
   await openApp(page);
   const viewports = [
     { name: 'desktop', width: 1440, height: 900 },
@@ -88,94 +67,27 @@ test('the three controls stay on one row without clipping at narrow mobile portr
         scrollWidth: document.documentElement.scrollWidth,
       };
     });
-    expect(layout.transportBottom, `${size.name}: transport fully on screen`).toBeLessThanOrEqual(
-      size.height,
-    );
-    expect(layout.transportRight, `${size.name}: no transport overflow`).toBeLessThanOrEqual(
-      size.width + 1,
-    );
-    expect(layout.scrollWidth, `${size.name}: document does not overflow`).toBeLessThanOrEqual(
-      size.width + 1,
-    );
-    expect(layout.buttons, `${size.name}: exactly three controls`).toHaveLength(3);
+    expect(layout.transportBottom, `${size.name}: transport fully on screen`).toBeLessThanOrEqual(size.height);
+    expect(layout.transportRight, `${size.name}: no transport overflow`).toBeLessThanOrEqual(size.width + 1);
+    expect(layout.scrollWidth, `${size.name}: document does not overflow`).toBeLessThanOrEqual(size.width + 1);
+    expect(layout.buttons, `${size.name}: exactly two controls`).toHaveLength(2);
     for (const button of layout.buttons) {
       expect(button.clipped, `${size.name}: ${button.label} content not clipped`).toBe(false);
       expect(button.height, `${size.name}: ${button.label} touch height`).toBeGreaterThanOrEqual(40);
-      expect(button.right, `${size.name}: ${button.label} visible`).toBeLessThanOrEqual(
-        size.width + 1,
-      );
+      expect(button.right, `${size.name}: ${button.label} visible`).toBeLessThanOrEqual(size.width + 1);
     }
-    const [restart, start, adaptive] = layout.buttons;
-    // Issue 168: Adaptive sits immediately to the right of Play/Resume,
-    // compact rather than to the left of the other playback controls.
-    expect(
-      adaptive.left,
-      `${size.name}: Adaptive follows the primary action`,
-    ).toBeGreaterThan(start.left);
-    expect(start.width, `${size.name}: primary action stays prominent`).toBeGreaterThan(
-      adaptive.width,
-    );
-    expect(
-      Math.abs(restart.top - start.top),
-      `${size.name}: controls share one row`,
-    ).toBeLessThan(4);
+    const [restart, start] = layout.buttons;
+    expect(start.width, `${size.name}: primary action stays prominent`).toBeGreaterThan(restart.width);
+    expect(Math.abs(restart.top - start.top), `${size.name}: controls share one row`).toBeLessThan(4);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: 'artifacts/transport-mobile-portrait.png', fullPage: true });
 });
 
-test('the Adaptive toggle changes only the training mode, not playback', async ({ page }) => {
+test('transport and restart keep their accessible names consistent with their content', async ({ page }) => {
   await openApp(page);
-  await disableCountIn(page);
-  await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'false');
-  const inactiveStyle = await toggleStyle(page);
-  await adaptiveToggle(page).click();
-  await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'true');
-  // The on/off states are clearly distinguishable, not just an ARIA attribute.
-  const activeStyle = await toggleStyle(page);
-  expect(activeStyle).not.toEqual(inactiveStyle);
-  // No implicit start: playback stays idle and no audio is scheduled.
-  await expect(startButton(page)).toContainText(/Start (practice|performance)/);
-  await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
-  await adaptiveToggle(page).click();
-  await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect(startButton(page)).toContainText(/Start (practice|performance)/);
-  await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
-});
-
-test('switching Coach off mid-session stops and resets the attempt', async ({ page }) => {
-  await openApp(page);
-  await disableCountIn(page);
-  await adaptiveToggle(page).click();
-  await startButton(page).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect.poll(() => sessionActive(page), { timeout: 7_000 }).toBe(true);
-  // Leaving Coach while the session is still running stops and resets it
-  // (issue 563) instead of continuing under the changed coaching state.
-  await adaptiveToggle(page).click();
-  await expect(adaptiveToggle(page)).toHaveAttribute('aria-pressed', 'false');
-  await expect.poll(() => sessionActive(page)).toBe(false);
-  // Playback, its scheduled voices and the pause action are all gone.
-  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect(startButton(page)).toContainText(/Start (practice|performance)/);
-  await expect.poll(() => idleDiagnostics(page)).toStrictEqual({
-    activeRun: false,
-    scheduledVoices: 0,
-  });
-  // An explicit Start after the switch runs a standard practice session again.
-  await startButton(page).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  expect(await sessionActive(page)).toBe(false);
-});
-
-test('toggle and restart keep their accessible names consistent with their content', async ({
-  page,
-}) => {
-  await openApp(page);
-  await expect(adaptiveToggle(page)).toBeVisible();
   // Regression guard for the axe label-content-name-mismatch rule: the
-  // coach toggle's accessible name matches its visible "Coach" label,
-  // and the icon-only restart has no visible text to contradict its label.
+  // icon-only restart has no visible text to contradict its accessible label.
   const results = await new AxeBuilder({ page }).withRules(['label-content-name-mismatch']).analyze();
   expect(
     results.violations.map((violation) => ({
@@ -188,18 +100,17 @@ test('toggle and restart keep their accessible names consistent with their conte
 // Issue 212: clicking a practice control leaves focus on it, so a following
 // Space must run the practice shortcut (Start when idle) instead of the
 // native activation that would re-activate the clicked control.
-test('Space after clicking a practice control starts practice without re-activating it', async ({
-  page,
-}) => {
+test('Space after clicking a practice control starts practice without re-activating it', async ({ page }) => {
   await openApp(page);
-  const toggle = adaptiveToggle(page);
+  const toggle = restartButton(page);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Space');
   // Practice starts: the primary action becomes Pause...
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  // ...the pointer-focused toggle was not activated a second time...
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  // ...the pointer-focused toggle was not activated a second time: its
+  // auto-reset-armed class remains while practice is running...
+  await expect(toggle).toHaveClass(/auto-reset-armed/);
   // ...and handling the shortcut never scrolls the page.
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
@@ -223,17 +134,13 @@ test('global shortcuts stay inert behind onboarding and with browser modifiers',
 });
 
 // Issue 212: deliberate keyboard navigation keeps native button activation.
-test('Space on a keyboard-focused control activates it natively without starting practice', async ({
-  page,
-}) => {
+test('Space on a keyboard-focused control activates it natively without starting practice', async ({ page }) => {
   await openApp(page);
-  const toggle = adaptiveToggle(page);
+  const toggle = restartButton(page);
   await toggle.focus();
   await page.keyboard.press('Space');
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   // The practice shortcut did not fire: playback stays idle.
   await expect(startButton(page)).toContainText(/Start (practice|performance)/);
-  await expect
-    .poll(() => idleDiagnostics(page))
-    .toStrictEqual({ activeRun: false, scheduledVoices: 0 });
+  await expect.poll(() => idleDiagnostics(page)).toStrictEqual({ activeRun: false, scheduledVoices: 0 });
 });

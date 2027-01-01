@@ -40,15 +40,11 @@ async function expectRestoredDefaults(page: Page) {
   await expect(loopLabel(page)).toHaveText('1/1 LOOPS');
   await page.getByLabel('Select bars').click();
   await expect(page.getByLabel('Bar 2', { exact: true })).not.toBeChecked();
-  await expect(page.locator('#bar-selection-popover')).toContainText(
-    'All bars · Performance when played once',
-  );
+  await expect(page.locator('#bar-selection-popover')).toContainText('All bars · Performance when played once');
   await page.getByLabel('Close bar selection').click();
 }
 
-test('single Reset keeps the practised tempo and restarts without a full-reset dialog', async ({
-  page,
-}) => {
+test('single Reset keeps the practised tempo and restarts without a full-reset dialog', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   await setTempo(page, '90');
@@ -62,9 +58,7 @@ test('single Reset keeps the practised tempo and restarts without a full-reset d
   await expect(resetDialog(page)).toHaveCount(0);
 });
 
-test('auto-reset restarts after the first missed note through the configured count-in', async ({
-  page,
-}) => {
+test('auto-reset restarts after the first missed note through the configured count-in', async ({ page }) => {
   await page.goto('/');
   await setTempo(page, '120');
   await restart(page).click();
@@ -178,9 +172,7 @@ test('auto-reset off leaves a missed first note in the normal run', async ({ pag
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });
 
-test('Reset while paused restarts the active session without toggling auto-reset', async ({
-  page,
-}) => {
+test('Reset while paused restarts the active session without toggling auto-reset', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   const reset = restart(page);
@@ -199,9 +191,7 @@ test('Reset while paused restarts the active session without toggling auto-reset
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
 });
 
-test('idle Reset toggles auto-reset; Shift+R resets defaults immediately without a modal', async ({
-  page,
-}) => {
+test('idle Reset toggles auto-reset; Shift+R resets defaults immediately without a modal', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   await setTempo(page, '90');
@@ -220,9 +210,7 @@ test('idle Reset toggles auto-reset; Shift+R resets defaults immediately without
   // Idle Reset is a settings toggle, not a delayed restart or a second
   // gesture. Defaults remain available through the explicit keyboard route.
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
   await expect(tempoLabel(page)).toHaveText('90 BPM');
 
   await page.keyboard.press('Shift+R');
@@ -234,9 +222,7 @@ test('idle Reset toggles auto-reset; Shift+R resets defaults immediately without
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
 });
 
-test('double-tap Reset resets the exercise immediately without a confirmation modal', async ({
-  page,
-}) => {
+test('double-tap Reset resets the exercise immediately without a confirmation modal', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   await setTempo(page, '90');
@@ -251,9 +237,7 @@ test('double-tap Reset resets the exercise immediately without a confirmation mo
   await expect(resetDialog(page)).toHaveCount(0);
   await expectRestoredDefaults(page);
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
 });
 
 test('Shift+R provides the keyboard route to the full reset immediately', async ({ page }) => {
@@ -269,9 +253,7 @@ test('Shift+R provides the keyboard route to the full reset immediately', async 
   await expectRestoredDefaults(page);
 });
 
-test('double activation during active practice never starts a second transport', async ({
-  page,
-}) => {
+test('double activation during active practice never starts a second transport', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
   await page.getByRole('button', { name: /Start performance/ }).click();
@@ -283,9 +265,7 @@ test('double activation during active practice never starts a second transport',
   // first restart running; no confirmation or second transport appears.
   await expect(resetDialog(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
-  await expect
-    .poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun))
-    .toBe(false);
+  await expect.poll(() => page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
 });
 
@@ -308,30 +288,18 @@ test('the reset hint shows during performance and hides in idle', async ({ page 
   await expect(autoResetHint).toBeVisible();
 });
 
-test('full reset drops transient adaptive overrides but keeps Adaptive selected', async ({
-  page,
-}) => {
+test('full reset restores standard practice controls and clears transient state', async ({ page }) => {
   await page.goto('/');
   await disableCountIn(page);
-  const adaptive = page.getByRole('button', { name: 'Coach' });
-  await adaptive.click();
-  await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.start-button').click();
-  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 
   await restart(page).dblclick();
   await expect(resetDialog(page)).toHaveCount(0);
 
-  // The mode stays selected, but its session, scope and status are gone so the
-  // cleared tempo/range cannot be reapplied by a stale remediation.
-  await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.adaptive-status')).toHaveCount(0);
   await expect(tempoLabel(page)).toHaveText('60 BPM');
   await expect(loopLabel(page)).toHaveText('1/1 LOOPS');
-  expect(
-    await loopLabel(page).evaluate((element) => (element as HTMLButtonElement).disabled),
-  ).toBe(false);
-  // A fresh adaptive session can still be started.
+  expect(await loopLabel(page).evaluate((element) => (element as HTMLButtonElement).disabled)).toBe(false);
   await page.locator('.start-button').click();
-  await expect(page.locator('.adaptive-status')).toContainText('Coach ready');
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
 });

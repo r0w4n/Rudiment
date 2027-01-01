@@ -1,6 +1,6 @@
+#![allow(dead_code)]
 use crate::{AdaptiveDecision, AdaptivePhase, AdaptiveSplash};
 use rudiment_core::learning::{DecisionGuidance, GuidanceAction};
-
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct AdaptiveStatus {
     pub(super) phase: AdaptivePhase,
@@ -24,7 +24,6 @@ pub(super) struct AdaptiveStatus {
     /// attempt accuracy so both comparable original-tempo scores show.
     pub(super) baseline_accuracy: Option<f64>,
 }
-
 impl AdaptiveStatus {
     pub(super) fn from_decision(decision: &AdaptiveDecision) -> Self {
         Self {

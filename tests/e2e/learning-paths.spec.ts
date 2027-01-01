@@ -839,22 +839,17 @@ test('the active pathway context fits and works on narrow mobile and iPad viewpo
 });
 
 // Issue 196: entering a pathway (or advancing within one) must start from a
-// standard, full-sheet, single-pass attempt: Adaptive Learning off with no
-// remediation state, every bar selected and exactly one loop. Merely opening
-// the picker — or entering a roadmap without loading an exercise — never
-// resets the current practice settings or activates pathway mode.
-test('entering a pathway resets adaptive mode, partial bar selection and looping to a full-sheet single pass', async ({
-  page,
-}) => {
+// standard, full-sheet, single-pass attempt with every bar selected and
+// exactly one loop. Merely opening the picker — or entering a roadmap without
+// loading an exercise — never resets the current practice settings or
+// activates pathway mode.
+test('entering a pathway resets partial bar selection and looping to a full-sheet single pass', async ({ page }) => {
   await seedCompletedSteps(page, COMPLETED_FOUNDATIONS_STEPS);
   await page.goto('/');
   await expect(page.locator('.score-note').first()).toBeVisible();
 
-  // Stage stale practice state from an earlier session: Adaptive Learning on,
-  // a partial bar range and continuous looping.
-  const adaptive = page.getByRole('button', { name: 'Coach' });
-  await adaptive.click();
-  await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
+  // Stage stale practice state from an earlier session: a partial bar range
+  // and continuous looping.
   await page.getByLabel('Select bars').click();
   await page.getByLabel('Bar 2', { exact: true }).check();
   await page.getByLabel('Close bar selection').click();
@@ -867,16 +862,14 @@ test('entering a pathway resets adaptive mode, partial bar selection and looping
   const modal = await openLearningPaths(page);
   await modal.getByRole('button', { name: 'Continue Foundations → Advanced' }).click();
   await expect(page.locator('#learning-path-step-list')).toBeVisible();
-  await expect(adaptive).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#loop-control-trigger')).toHaveText('1/∞ LOOPS');
 
-  // Loading the pathway step initialises the standard attempt: Adaptive
-  // Learning disabled with its remediation state dropped, all bars selected
-  // and exactly one loop — in the controls and the underlying practice state.
+  // Loading the pathway step initialises the standard attempt: all bars
+  // selected and exactly one loop — in the controls and the underlying
+  // practice state.
   await page.getByRole('button', { name: /^Practise Basic groove - quarters$/ }).click();
   await expect(page.getByRole('dialog', { name: 'Learning paths' })).toBeHidden();
   await expect(page.locator('.exercise-heading')).toContainText('Basic groove - quarters');
-  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#loop-control-trigger')).toHaveText('1/1 LOOPS');
   // Full sheet plus a single pass is the "Start performance" configuration.
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();

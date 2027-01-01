@@ -610,68 +610,6 @@ test('switch user returns to the blocking picker and does not attribute the sess
   await expect.poll(async () => currentTempo(page)).toBe('130');
 });
 
-test('C10 never publishes a pending clue across player handover', async ({ page }) => {
-  await page.addInitScript(() => {
-    (window as any).__c10DetailReads = [];
-    const original = IDBObjectStore.prototype.get;
-    IDBObjectStore.prototype.get = function (this: IDBObjectStore, ...args: any[]) {
-      if (this.name === 'sessionDetails') {
-        (window as any).__c10DetailReads.push(String(args[0]));
-      }
-      return original.apply(this, args as [IDBValidKey | IDBKeyRange]);
-    };
-  });
-  await seedDatabase(page, 'rudiment', {
-    registry: registry([
-      ['a', 'Rowan'],
-      ['b', 'Sam'],
-    ]),
-  });
-  await seedDatabase(page, 'rudiment-profile-a', {
-    settings: { bpm: 60 },
-    sessions: [c10PerformanceRecord('rowan-c10', 2)],
-  });
-  await seedDatabase(page, 'rudiment-profile-b', {
-    settings: { bpm: 60 },
-    sessions: [c10PerformanceRecord('sam-c10', 1)],
-  });
-  await skipOnboardingForProfiles(page, ['a', 'b']);
-  await mockReadyMidi(page);
-  await page.goto('/');
-  const picker = page.locator('#profile-picker');
-  await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
-  await expect.poll(async () => currentTempo(page)).toBe('60');
-  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual([]);
-
-  // Hold Rowan's detail promise while switching. The stale completion must
-  // not survive the profile transition or be attributed to Sam.
-  await page.evaluate(() => {
-    const rudiment = (window as any).rudiment;
-    const loadDetail = rudiment.loadSessionDetail.bind(rudiment);
-    rudiment.loadSessionDetail = (id: string) => {
-      (window as any).__c10PendingDetailId = id;
-      return new Promise((resolve) => {
-        (window as any).__releaseC10Detail = async () => resolve(await loadDetail(id));
-      });
-    };
-  });
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await expect.poll(() => page.evaluate(() => (window as any).__c10PendingDetailId)).toBe('rowan-c10');
-
-  await page.getByRole('button', { name: 'Open settings' }).click();
-  await page.getByRole('button', { name: 'Switch user' }).click();
-  await expect(picker).toBeVisible();
-  await picker.getByRole('button', { name: 'Sam', exact: true }).click();
-  await expect.poll(async () => currentTempo(page)).toBe('60');
-  await page.getByRole('button', { name: 'Coach' }).click();
-
-  await expect(page.locator('.coach-clue')).toHaveText(
-    'Last MIDI performance at 60 BPM · 1 miss. Let’s check the full run.',
-  );
-  expect(await page.evaluate(() => (window as any).__c10DetailReads)).toEqual(['sam-c10']);
-  expect(await page.locator('.coach-clue')).not.toContainText('2 misses');
-});
-
 test('switching waits for a pending session save and keeps it with the outgoing player', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {
     registry: registry([

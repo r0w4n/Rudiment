@@ -197,8 +197,7 @@ test('long scores scroll inside their panel while all practice controls remain o
   expect(layout).toEqual({ pageFits: true, controls: true, scoreScrollsInternally: true });
 });
 
-// Issue 248: Reset preserves the tempo the user is practising at, whether it
-// was set manually or reached through adaptive training. Selecting a
+// Issue 248: Reset preserves the tempo the user is practising at. Selecting a
 // different exercise still applies that exercise's own BPM.
 async function disableCountInForRestartTempo(page: Page) {
   await page.getByRole('button', { name: 'Open settings' }).click();
@@ -206,28 +205,7 @@ async function disableCountInForRestartTempo(page: Page) {
   await page.getByRole('button', { name: 'Close settings' }).first().click();
 }
 
-test('Restart after leaving Coach keeps the chosen tempo (issue 248)', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
-  await disableCountInForRestartTempo(page);
-
-  await setTempo(page, '90');
-
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await page.locator('.start-button').click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Coach' }).click();
-  await expect(page.getByRole('button', { name: 'Coach' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('.visual-metronome-label')).toHaveText('90 BPM');
-
-  await page.getByRole('button', { name: /Start performance/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await page.getByRole('button', { name: /Restart/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
-  await expect(page.locator('.visual-metronome-label')).toHaveText('90 BPM');
-});
-
-test('Restart with Adaptive Mode already off keeps the tempo set before it (issue 248)', async ({ page }) => {
+test('Restart keeps the tempo set before it (issue 248)', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await disableCountInForRestartTempo(page);

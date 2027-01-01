@@ -130,7 +130,7 @@ test('a file-load tempo change survives the pending settings read', async ({ pag
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
 });
 
-test('exercise defaults, Coach defaults and the auto-reset toggle survive hydration', async ({ page }) => {
+test('explicit Coach observation and timing cue edits survive hydration', async ({ page }) => {
   await seedSettings(page, {
     bpm: 120,
     countInBars: 2,
@@ -139,7 +139,10 @@ test('exercise defaults, Coach defaults and the auto-reset toggle survive hydrat
     repeatBarUntilGood: true,
     repeatTolerance: 'strict',
     autoResetOnMiss: true,
+    coachObservation: false,
+    timingCue: false,
     adaptive: { minBpm: 45 },
+    adaptiveEnabled: true,
   });
   await holdSettingsRead(page);
   await page.goto('/');
@@ -150,7 +153,10 @@ test('exercise defaults, Coach defaults and the auto-reset toggle survive hydrat
   await reset.click();
   await page.getByRole('button', { name: 'Open settings' }).click();
   const settings = page.locator('#settings-dialog');
-  await settings.getByRole('button', { name: 'Restore defaults', exact: true }).click();
+  await settings.getByLabel('Coach observation').uncheck();
+  await settings.getByLabel('Coach observation').check();
+  await settings.getByLabel('Timing cue').uncheck();
+  await settings.getByLabel('Timing cue').check();
   await settings.getByRole('button', { name: 'Close settings', exact: true }).click();
 
   await page.evaluate(() => (window as unknown as { __releaseSettings: () => void }).__releaseSettings());
@@ -160,14 +166,11 @@ test('exercise defaults, Coach defaults and the auto-reset toggle survive hydrat
   await expect(page.locator('.visual-metronome-label')).toHaveText('60 BPM');
   await expect(reset).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('button', { name: /Start performance/ })).toBeVisible();
-  await page.getByLabel('Select bars').click();
-  await expect(page.getByLabel('Bar 2', { exact: true })).not.toBeChecked();
-  await page.getByLabel('Close bar selection').click();
-  await expect(page.locator('#loop-control-trigger')).toHaveAccessibleName('Loops: 1/1 LOOPS');
   await page.getByRole('button', { name: 'Open settings' }).click();
   await expect(settings.getByLabel('Repeat tolerance')).toHaveValue('standard');
   await expect(settings.getByLabel('Repeat bar until Good')).not.toBeChecked();
-  await expect(settings.getByLabel(/Minimum BPM/)).toHaveValue('30');
+  await expect(settings.getByLabel('Coach observation')).toBeChecked();
+  await expect(settings.getByLabel('Timing cue')).toBeChecked();
 });
 
 test('late legacy snare settings do not replace a newly learned kick mapping', async ({ page }) => {
