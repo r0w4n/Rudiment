@@ -54,6 +54,6 @@ export const temporaryBrowserExclusions = {
   'tests/e2e/adaptive-repeated-timing.spec.ts': {
     issue: '#848',
     reason:
-      'Retired Coach session-mode repeated-timing spec still drives removed Coach mode UI; quiet-observer and recurrence coverage now lives in coach-delivery-848 and core recurrence tests.',
+      'Spec drives the retired Coach session mode and adaptive guidance surfaces; replacement quiet-observer and timing-cue coverage lives in coach-delivery-848.spec.ts and timing-key.spec.ts.',
   },
 };

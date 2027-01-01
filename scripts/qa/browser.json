@@ -60,6 +60,7 @@
     "tests/e2e/modal-shell.spec.ts",
     "tests/e2e/flam-drag-notation.spec.ts",
     "tests/e2e/ratamacue-final-beat.spec.ts",
-    "tests/e2e/coach-delivery-848.spec.ts"
+    "tests/e2e/coach-delivery-848.spec.ts",
+    "tests/e2e/timing-key.spec.ts"
   ]
 }

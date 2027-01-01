@@ -97,7 +97,7 @@
         "web/src/diagnostics.rs": 408,
         "web/src/dynamics_feedback.rs": 134,
         "web/src/execution.rs": 567,
-        "web/src/guidance_views.rs": 87,
+        "web/src/guidance_views.rs": 73,
         "web/src/learning_paths.rs": 2783,
         "web/src/learning_paths/checks/foundations.rs": 317,
         "web/src/learning_paths/checks/groove.rs": 539,
@@ -115,7 +115,7 @@
         "web/src/library_filters.rs": 246,
         "web/src/library_ui.rs": 500,
         "web/src/live_feedback.rs": 585,
-        "web/src/main.rs": 8304,
+        "web/src/main.rs": 8305,
         "web/src/midi.rs": 327,
         "web/src/modal_shell.rs": 67,
         "web/src/numeric.rs": 29,
@@ -126,9 +126,10 @@
         "web/src/records.rs": 273,
         "web/src/settings.rs": 296,
         "web/src/startup_session.rs": 94,
-        "web/src/technique_lesson.rs": 82,
+        "web/src/technique_lesson.rs": 80,
         "web/src/tempo_controls.rs": 501,
-        "web/src/warm_up.rs": 493
+        "web/src/warm_up.rs": 493,
+        "web/src/technique_controls.rs": 109
       }
     }
   }

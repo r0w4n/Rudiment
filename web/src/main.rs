@@ -3551,8 +3551,15 @@ fn App() -> impl IntoView {
         let clear_announcement_for_start = clear_path_announcement.clone();
         let timing_trend_for_start = timing_trend.clone();
         let cancel_startup_for_start = cancel_startup_session.clone();
+        let technique_drill_for_start = technique_drill;
         Rc::new(move |execution: ExecutionStart| {
             cancel_startup_for_start();
+            if technique_drill_for_start.get_untracked() {
+                technique_lesson::mark_practised(
+                    technique_practised,
+                    &exercise.get_untracked().id.to_string(),
+                );
+            }
             // Every launch - manual, adaptive, restart and selection
             // change - is a new measured segment.
             timing_trend_for_start.reset_for(TimingTrendBoundary::AttemptStart);
@@ -5968,7 +5975,6 @@ fn App() -> impl IntoView {
     // `Copy` stored handle fetched inside each event closure. The handles
     // serve the onboarding calibration surface (issue 286).
     let cal_start_view = StoredValue::new_local(cal_start);
-    let start_drill_view = StoredValue::new_local(start_new_run.clone());
     let cal_apply_view = StoredValue::new_local(cal_apply);
     let cal_retry_view = StoredValue::new_local(cal_retry);
     let cal_cancel_view = StoredValue::new_local(cal_cancel);
@@ -6118,17 +6124,6 @@ fn App() -> impl IntoView {
         }
       }>
         <p class="exercise-heading sr-only" role="status"><span class="eyebrow">"CURRENT EXERCISE"</span><strong>{move || exercise.get().title}</strong></p>
-        {technique_lesson::guidance_view(technique_lesson::GuidanceInputs {
-          exercise,
-          technique_drill,
-          technique_practised,
-          phase,
-          observed,
-          result,
-          count_in,
-          start_drill: start_drill_view,
-        })}
-
           {move || history_read_error.get().map(|message| view! {
             <div class="history-read-error" role="alert">
               <p>{message}</p>
@@ -6301,10 +6296,16 @@ fn App() -> impl IntoView {
                 </section>
               </div>
             </section>
+            {technique_lesson::guidance_view(technique_lesson::GuidanceInputs {
+              exercise,
+              technique_drill,
+              phase,
+            })}
             <section class="practice-controls">
               <div class="transport">
                 <button id="restart-button" class=move || {let toggle=auto_reset_toggle_available(&phase.get(), adaptive_session_active.get());let idle_toggle=if toggle{" idle-reset-toggle"}else{""};let armed=if auto_reset_on_miss.get(){" auto-reset-armed"}else{""};format!("restart-button{idle_toggle}{armed}")} type="button" aria-label=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else if restart_shows_reset_action() {String::from("Restart practice. Double-tap to reset the exercise")} else {String::from("Restart practice")} aria-pressed=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {Some(auto_reset_on_miss.get().to_string())} else {None::<String>} aria-describedby="restart-defaults-hint" title=move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {format!("Reset toggles auto-reset. Auto-reset is {}",if auto_reset_on_miss.get(){"on"}else{"off"})} else {String::from("Restart practice. Double-tap to reset the exercise, or press Shift+R to restore defaults")} on:click={let restart=restart_activation.clone();move |_|{restart();}}><span class="transport-icon" aria-hidden="true"><RotateCcw size=24/></span><small class="restart-defaults-visible" aria-hidden="true">"Double-tap to reset the exercise"</small><small class="restart-auto-reset-visible" aria-hidden="true">"Reset toggles auto-reset"</small><span id="restart-defaults-hint" class="sr-only">{move || if auto_reset_toggle_available(&phase.get(), adaptive_session_active.get()) {"Reset toggles auto-reset"} else {"Double-tap to reset the exercise, or press Shift+R to restore defaults."}}</span></button>
-                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{technique_drill.set(false);observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
+                <technique_lesson::technique_controls::TechniquePracticeMode exercise=exercise technique_drill=technique_drill phase=phase/>
+                <button class="primary start-button" aria-label=move || match phase.get().as_str(){"running"|"count_in"|"starting"=>String::from("Pause"),"paused" if selection_changed.get()=>String::from("Start selected bars"),"paused"=>String::from("Resume"),_=>{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{String::from("Start performance Hit your drum to start Start practice")}else{String::from("Start practice Hit your drum to start Start performance")}}} on:click={let start=start_new_run.clone();let pause=button_pause.clone();let resume=button_resume.clone();let presenter=presenter_view.clone();move |_|match phase.get_untracked().as_str(){"running"|"count_in"|"starting"=>pause(),"paused"=>resume(),_=>{observed.set(vec![]);presenter.replace(vec![]);result.set(None);input_mode.set(if selected_midi.get_untracked().is_some(){InputSource::Midi}else{InputSource::Demo});start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}}><span class="transport-action-label"><span class="transport-icon" aria-hidden="true">{move || if matches!(phase.get().as_str(),"running"|"count_in"|"starting"){view!{<Pause size=21/>}.into_any()}else{view!{<Play size=21 fill="currentColor"/>}.into_any()}}</span><span>{move || match phase.get().as_str(){"running"|"count_in"|"starting"=>"Pause","paused" if selection_changed.get()=>"Start selected bars","paused"=>"Resume",_=>{let sequence=bar_sequence.get();if sequence.bars().len()==sequence.total_bars()&&loops.get()==1{"Start performance "}else{"Start practice "}}}}</span></span><small class=move || if phase.get()=="idle"{"start-instruction"}else{"start-instruction hidden"}>"Hit your drum to start"</small></button>
                 {coach_ui::timing_key_view()}
               </div>
             </section>

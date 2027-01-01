@@ -1,14 +1,12 @@
+use technique_controls::{TechniqueNotesDialog, focus_technique_notes_close};
+
 pub(super) fn guidance_view(inputs: GuidanceInputs) -> impl IntoView {
     let GuidanceInputs {
         exercise,
         technique_drill,
-        technique_practised,
         phase,
-        observed,
-        result,
-        count_in,
-        start_drill,
     } = inputs;
+    let notes_open = RwSignal::new(false);
     move || {
         let id = exercise.get().id;
         crate::builtin_catalogue()
@@ -24,64 +22,52 @@ pub(super) fn guidance_view(inputs: GuidanceInputs) -> impl IntoView {
                     )
                 })
             })
-            .map(|(title, cue, drill, technique_lesson)| {
-                if technique_lesson {
-                    let lesson = drill.unwrap_or_default();
-                    let lesson_id = id.to_string();
-                    view! {
-                      <aside class="exercise-guidance technique-lesson-guidance" aria-label="Exercise guidance">
-                        <div>
-                          <span class="eyebrow">"TECHNIQUE LESSON (UNSCORED)"</span>
-                          <strong>{title}</strong>
-                          <p class="technique-lesson-note">{lesson}</p>
-                          <button id="technique-drill-start" type="button" disabled=move || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
-                            mark_practised(technique_practised, &lesson_id);
-                            technique_drill.set(true);
-                            observed.set(vec![]);
-                            result.set(None);
-                            start_drill.get_value()(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()), false));
-                          }>"Start technique drill (unscored)"</button>
-                          <Show when=move || technique_drill.get()>
-                            <p class="technique-drill-active" role="status">"Technique drill active — hits are not scored and no result is saved."</p>
-                          </Show>
-                          <span class="eyebrow">"HAND-PULSE TIMING STUDY (SCORED, OPTIONAL)"</span>
-                          <p class="timing-study-note">{cue}</p>
-                        </div>
-                      </aside>
-                    }.into_any()
-                } else if let Some(practice) = drill {
-                    let practice_id = id.to_string();
-                    view! {
-                      <aside class="exercise-guidance grace-timing-guidance" aria-label="Exercise guidance">
-                        <div>
-                          <span class="eyebrow">"PRACTICE NOTE — EXACT-SPACING TIMING STUDY"</span>
-                          <strong>{title}</strong>
-                          <p class="timing-study-note">{cue}</p>
-                          <p class="technique-practice-note" role="status">{practice}</p>
-                          <button id="technique-drill-start" type="button" disabled=move || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
-                            mark_practised(technique_practised, &practice_id);
-                            technique_drill.set(true);
-                            observed.set(vec![]);
-                            result.set(None);
-                            start_drill.get_value()(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()), false));
-                          }>"Start free technique practice (unscored)"</button>
-                          <Show when=move || technique_drill.get()>
-                            <p class="technique-drill-active" role="status">"Free technique practice active — hits are not scored and no result is saved."</p>
-                          </Show>
-                        </div>
-                      </aside>
-                    }.into_any()
-                } else {
-                    view! {
-                      <aside class="exercise-guidance" aria-label="Exercise guidance">
-                        <div>
-                          <span class="eyebrow">"PRACTICE NOTE"</span>
-                          <strong>{title}</strong>
-                          <p>{cue}</p>
-                        </div>
-                      </aside>
-                    }.into_any()
+            .map(|(title, cue, lesson, technique_lesson)| {
+                let notes_title = title.clone();
+                let notes_cue = cue.clone();
+                let notes_lesson = lesson.clone();
+                view! {
+                  <>
+                    <aside class="exercise-guidance" aria-label="Exercise notes">
+                      <button
+                        id="technique-notes-trigger"
+                        class="exercise-info-trigger"
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-controls="technique-notes-dialog"
+                        aria-expanded=move || notes_open.get().to_string()
+                        aria-label=format!("Exercise notes for {title}")
+                        title="Exercise notes"
+                        on:click=move |_| {
+                          notes_open.set(true);
+                          focus_technique_notes_close();
+                        }
+                      >
+                        <Info size=18/>
+                        <span>"Exercise notes"</span>
+                      </button>
+                      <Show when=move || technique_drill.get() && matches!(phase.get().as_str(), "running" | "count_in" | "starting")>
+                        <p class="technique-drill-active" role="status">
+                          {if technique_lesson {
+                            "Technique drill active — hits are not scored and no result is saved."
+                          } else {
+                            "Free technique practice active — hits are not scored and no result is saved."
+                          }}
+                        </p>
+                      </Show>
+                    </aside>
+                    <Show when=move || notes_open.get()>
+                      <TechniqueNotesDialog
+                        title=notes_title.clone()
+                        cue=notes_cue.clone()
+                        lesson=notes_lesson.clone()
+                        technique_lesson
+                        open=notes_open
+                      />
+                    </Show>
+                  </>
                 }
+                .into_any()
             })
     }
 }
