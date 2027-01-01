@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-use crate::{
-    AdaptiveSettings, AppMode, MidiBinding, PrecisionState, RepeatTolerance, save_settings,
-};
+use crate::{AppMode, MidiBinding, PrecisionState, RepeatTolerance, save_settings};
 
 /// A named local player (issue 391). The id is stable across renames so the
 /// profile's stored data is never re-keyed.
@@ -91,7 +89,6 @@ pub(super) struct Settings {
     pub(super) coach_observation: Option<bool>,
     /// Timing cue app-feedback setting (#847). Absent means on.
     pub(super) timing_cue: Option<bool>,
-    pub(super) adaptive: Option<AdaptiveSettings>,
     pub(super) selected_track: Option<usize>,
     pub(super) learning_path: Option<String>,
     /// Marks a path chosen explicitly; absent in legacy records that always
@@ -209,7 +206,6 @@ pub(super) fn recover_settings(value: &serde_json::Value) -> Option<RecoveredSet
     field!("autoResetOnMiss", auto_reset_on_miss, bool);
     field!("coachObservation", coach_observation, bool);
     field!("timingCue", timing_cue, bool);
-    field!("adaptive", adaptive, AdaptiveSettings);
     field!("selectedTrack", selected_track, usize);
     field!("learningPath", learning_path, String);
     field!("learningPathExplicit", learning_path_explicit, bool);

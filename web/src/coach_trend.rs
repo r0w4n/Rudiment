@@ -120,8 +120,8 @@ impl TimingTrendHandle {
         self.estimator.borrow_mut().reset();
         self.reset_cue();
     }
-
     /// The completed attempt's last live trend, captured by `reset_for`.
+    #[cfg(test)]
     pub(super) fn completed_context(&self) -> Option<CompletedTimingTrend> {
         self.completed.get()
     }

@@ -493,38 +493,6 @@
     }
 
     #[test]
-    fn legacy_adaptive_settings_keep_loading_with_defaults() {
-        // Settings saved by the previous algorithm may contain only some of
-        // the fields (or none at all). Every missing field keeps its default
-        // and an unknown legacy key is ignored, so old records still load.
-        let partial: AdaptiveSettings = serde_json::from_value(serde_json::json!({
-            "minBpm": 40.0,
-            "legacyAdaptiveEnabled": true
-        }))
-        .expect("legacy adaptive settings");
-        assert_eq!(partial.min_bpm, 40.0);
-        assert_eq!(partial.max_bpm, AdaptiveSettings::default().max_bpm);
-        assert_eq!(
-            partial.tempo_increase_bpm,
-            AdaptiveSettings::default().tempo_increase_bpm
-        );
-        assert_eq!(
-            partial.failures_before_slowdown,
-            AdaptiveSettings::default().failures_before_slowdown
-        );
-        assert_eq!(
-            partial.slowdown_bpm,
-            AdaptiveSettings::default().slowdown_bpm
-        );
-
-        let empty: AdaptiveSettings =
-            serde_json::from_value(serde_json::json!({})).expect("empty adaptive settings");
-        assert_eq!(empty, AdaptiveSettings::default());
-        let round_trip = serde_json::to_value(empty).expect("adaptive settings serialize");
-        assert_eq!(round_trip["minBpm"], 30.0);
-    }
-
-    #[test]
     fn non_object_settings_record_is_not_recovered() {
         // Preserve the original record: the caller must not enable autosave.
         assert!(recover_settings(&serde_json::json!("broken")).is_none());

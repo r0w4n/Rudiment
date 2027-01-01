@@ -4,6 +4,7 @@
 //! once per visual commit. This module owns the projection and presenter
 //! state only; App still owns the scoring ledger, transport lifecycle and
 //! frame scheduling that feed it.
+
 use leptos::prelude::*;
 use rudiment_core::practice::{BarSequence, GapCycle};
 use rudiment_core::precision::project_judgement;
@@ -207,6 +208,7 @@ pub(super) fn merge_live_feedback(
 /// repeated attempt must begin unjudged, while judgements the successor
 /// itself produced (different event ids, including re-judgements of the same
 /// notes) survive untouched.
+#[cfg(test)]
 pub(super) fn remove_drained_events(visible: &mut Vec<LiveJudgement>, ids: &[String]) -> bool {
     if ids.is_empty() {
         return false;
@@ -342,24 +344,6 @@ impl FeedbackPresenter {
 
     pub(super) fn mark_dirty(&self) {
         self.dirty.set(true);
-    }
-
-    /// Remove judgements by event id, keyed and in place (issue 278 A). The
-    /// drained boundary ledger merges the outgoing attempt's settled tail
-    /// feedback into the successor's projection so a boundary hit stays
-    /// briefly visible; once the outgoing attempt's summary is complete those
-    /// judgements belong to the previous attempt and must not persist as
-    /// stale feedback into the repeated one. Entries the successor itself
-    /// re-judged carry different event ids and survive.
-    pub(super) fn remove_event_ids(&self, ids: &[String]) -> bool {
-        let mut changed = false;
-        self.live.update(|visible| {
-            changed = remove_drained_events(visible, ids);
-        });
-        if changed {
-            self.bump();
-        }
-        changed
     }
 
     pub(super) fn mark_clean(&self) {
