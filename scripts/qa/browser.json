@@ -62,6 +62,7 @@
     "tests/e2e/ratamacue-final-beat.spec.ts",
     "tests/e2e/coach-delivery-848.spec.ts",
     "tests/e2e/coach-delivery-850.spec.ts",
-    "tests/e2e/timing-key.spec.ts"
+    "tests/e2e/timing-key.spec.ts",
+    "tests/e2e/rest-tie-reading.spec.ts"
   ]
 }

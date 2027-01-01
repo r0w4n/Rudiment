@@ -31,8 +31,11 @@ cargo test -p rudiment-web --locked learning_paths
 # duplicate equivalence and rejection of undocumented duplicates.
 cargo test -p rudiment-web --locked --test catalogue_identity
 
+# Rest-and-tie reading bridge musical checks and production-asset rendering.
+cargo test -p rudiment-web --locked --test exercise_rest_tie
+
 # Browser engraving/highway/playback coverage (requires a built dist/).
-npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts tests/e2e/presentation.spec.ts
+npx playwright test tests/e2e/notation-spacing.spec.ts tests/e2e/notation-playhead.spec.ts tests/e2e/presentation.spec.ts tests/e2e/rest-tie-reading.spec.ts
 ```
 
 ## Rendering evidence
@@ -56,6 +59,11 @@ that ends before the next onset renders none: the second stroke is a
 repetition, not a continuation. The tie is derived from the production MIDI
 gate already carried by `raw_duration_ticks`, not from a test-only
 declaration.
+
+declaration. `tests/e2e/rest-tie-reading.spec.ts` applies the same check to the
+tracked `s06_rest_reading` and `s06_tie_reading` assets: the rest bridge
+displays its quarter and half rests with no tie, and the tie bridge displays
+the two partial tie paths while keeping its half rest.
 
 ## Catalogue identity evidence
 
