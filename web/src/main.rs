@@ -5497,6 +5497,24 @@ fn App() -> impl IntoView {
                     {comparison_text.map(|text| view!{<p class="warm-up-comparison" role="status">{text}</p>})}
                   }.into_any()})}
                 </section>
+                {pathway_ui::pathway_result(pathway_ui::PathwayResultInputs {
+                  displayed_result,
+                  historical_result,
+                  learning_path_origin,
+                  history,
+                  path_announcement,
+                  path_advance_paused,
+                  path_advance_remaining,
+                  fire: fire_for_view,
+                  pause: pause_for_view,
+                  resume: resume_for_view,
+                  cancel: cancel_for_view,
+                  result_modal_open,
+                  result_dismiss_after_ms,
+                  learning_paths_open,
+                  learning_paths_detail,
+                })}
+                </div>
                 {move || {
                   if historical_result.get().is_some() { return None; }
                   let offer = coach_offer.get()?;
@@ -5538,7 +5556,7 @@ fn App() -> impl IntoView {
                     }
                   });
                   Some(view! {
-                    <section class="summary-card coach-offer" aria-label="What next" role=if copy.recovery {"status"} else {"group"}>
+                    <section class="summary-card coach-offer" style="padding:4px 10px;gap:4px;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap" aria-label="What next" role=if copy.recovery {"status"} else {"group"}>
                       <h3>"What next"</h3>
                       <strong>{copy.title}</strong>
                       <p>{copy.detail}</p>
@@ -5546,24 +5564,6 @@ fn App() -> impl IntoView {
                     </section>
                   })
                 }}
-                {pathway_ui::pathway_result(pathway_ui::PathwayResultInputs {
-                  displayed_result,
-                  historical_result,
-                  learning_path_origin,
-                  history,
-                  path_announcement,
-                  path_advance_paused,
-                  path_advance_remaining,
-                  fire: fire_for_view,
-                  pause: pause_for_view,
-                  resume: resume_for_view,
-                  cancel: cancel_for_view,
-                  result_modal_open,
-                  result_dismiss_after_ms,
-                  learning_paths_open,
-                  learning_paths_detail,
-                })}
-                </div>
                 <footer class="summary-footer"><p>{move || displayed_result.get().map(|session|format!("{} extra · {} wrong drum{}{}",session.summary.extras,session.summary.wrong_instrument,if session.summary.wrong_instrument==1{""}else{"s"},if session.summary.ornament_expected>0{format!(" · Ornaments: {} of {} detected — unassessed (principal timing only)",session.summary.ornament_detected,session.summary.ornament_expected)}else{String::new()})).unwrap_or_default()}</p><div class="result-actions"><button on:click={let cancel=cancel_for_footer.clone();move |_|dismiss_result(result_modal_open,result_dismiss_after_ms,historical_result,stats_open,&cancel)}>{move || if historical_result.get().is_some(){"Back to history"}else{"Back to score"}}</button><button class=move || if historical_result.get().is_some(){"primary hidden"}else{"primary"} on:click={let start=start_new_run.clone();let presenter=presenter_view.clone();let cancel=cancel_for_footer.clone();move |_|{cancel();technique_drill.set(false);result_modal_open.set(false);result_dismiss_after_ms.set(f64::INFINITY);observed.set(vec![]);presenter.replace(vec![]);result.set(None);progress.set(-1.0);timeline_beat.set(-1.0);start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()),false));}}>"Perform again"</button></div></footer>
                 </section>
               </div>
