@@ -14,8 +14,7 @@ use rudiment_core::learning::{
     PracticeMode,
 };
 use rudiment_core::learning::{
-    ManualPracticeChange, Recommendation, RecommendationAction, RepeatedTimingTarget,
-    instrument_label,
+    ManualPracticeChange, Recommendation, RecommendationAction, instrument_label,
 };
 use rudiment_core::practice::{
     BarSelection, BarSequence, BeatPattern, BeatState, ClickMix, CountIn, ExecutionCompletion,
@@ -815,7 +814,6 @@ fn App() -> impl IntoView {
     let coach_observation = RwSignal::new(true);
     let coach_session = coach_recommend::shared_coach_session();
     let coach_offer = RwSignal::new(None::<Recommendation>);
-    let coach_targeted_help = RwSignal::new(None::<RepeatedTimingTarget>);
     // Timing cue is app feedback with its own persisted setting (#847).
     let timing_cue_enabled = RwSignal::new(true);
     // Adaptive precision projection (issue 209): persistent, robust timing
@@ -3982,7 +3980,6 @@ fn App() -> impl IntoView {
             }
         }
     });
-
     let save_for_midi = save_current_settings.clone();
     let midi_hit = hit_input.clone();
     let midi_pause = pause_run.clone();
@@ -5247,6 +5244,7 @@ fn App() -> impl IntoView {
     let start_for_offer = StoredValue::new_local(start_new_run.clone());
     let presenter_for_offer = StoredValue::new_local(presenter.clone());
     let save_for_offer = StoredValue::new_local(save_current_settings.clone());
+    let save_selection_for_offer = StoredValue::new_local(save_selection_all.clone());
     let input_setup_evidence_for_reset_settings = input_setup_evidence;
     let drain_for_reset_settings = StoredValue::new_local(drain_slot.clone());
     let touch_for_reset_settings = StoredValue::new_local(touch_hydration.clone());
@@ -5514,6 +5512,7 @@ fn App() -> impl IntoView {
                     let start = start_for_offer.get_value();
                     let presenter = presenter_for_offer.get_value();
                     let save = save_for_offer.get_value();
+                    let save_selection = save_selection_for_offer.get_value();
                     view! {
                       <button id="coach-offer-action" class="primary" type="button" aria-label=format!("{label}: {}. {}", copy.title, copy.detail) on:click=move |_| {
                         let Some(recommendation) = session.borrow_mut().accept() else { return; };
@@ -5525,7 +5524,8 @@ fn App() -> impl IntoView {
                             save();
                           }
                           RecommendationAction::TargetedHelp { target } => {
-                            coach_targeted_help.set(Some(*target));
+                            selected_bars.set(vec![target.bar]);
+                            save_selection();
                             subdivision.set(2);
                           }
                           _ => {}
