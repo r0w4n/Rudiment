@@ -4,7 +4,6 @@ use rudiment_core::learning::{
 };
 use rudiment_core::{HitResult, Instrument, Judgement, SessionSummary};
 use std::collections::BTreeMap;
-
 pub(super) fn diagnosis_metronome_support(metronome: bool, subdivision: u8) -> MetronomeSupport {
     if !metronome {
         MetronomeSupport::Off

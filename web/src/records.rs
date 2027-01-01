@@ -1,15 +1,13 @@
 //! Saved sessions, MIDI imports and history loading.
 
+use crate::progress::{is_white_mastery, timing_hit_counts};
+use crate::{AppMode, load_session_page};
 use js_sys::Array;
 use leptos::prelude::*;
 use rudiment_core::{InputSource, MidiBinding, ObservedHit, SessionSummary, performance_rating};
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
-
-use crate::progress::{is_white_mastery, timing_hit_counts};
-use crate::{AppMode, load_session_page};
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct SavedMidiImport {

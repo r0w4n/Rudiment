@@ -1,5 +1,4 @@
 #![allow(dead_code)]
-
 use crate::coach_observation::diagnosis_observation_with_order;
 use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;
@@ -12,7 +11,6 @@ use rudiment_core::learning::{
 };
 use rudiment_core::{ExpectedHit, SessionSummary};
 use std::collections::BTreeMap;
-
 /// Count-in bars for an automatic adaptive attempt transition.
 ///
 /// Every full-sheet assessment attempt begins with the configured count-in at
@@ -76,7 +74,6 @@ pub(super) fn adaptive_count_in_bars(
         AdaptivePhase::Inactive | AdaptivePhase::Finished => 0,
     }
 }
-
 /// Whether the running seamless placeholder already is the attempt a learning
 /// decision asks for.
 ///
