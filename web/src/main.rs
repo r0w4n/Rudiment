@@ -478,7 +478,6 @@ fn performance_now_ms() -> f64 {
         .and_then(|window| window.performance())
         .map_or(0.0, |performance| performance.now())
 }
-
 /// Issue 764: synchronous startup hint from the boot mirror that storage.mjs
 /// keeps in localStorage. Multi-player startup waits for MIDI resolution even
 /// when a player is already active, so an unconfigured shared device cannot
@@ -3356,6 +3355,7 @@ fn App() -> impl IntoView {
                                     instrument: instrument_key(instrument),
                                 });
                             }
+                            // Recovery reports and finished interventions start an unassisted run.
                             _ => {}
                         }
                         let result = observed.and_then(|_| ledger.scorer.take_feedback_update());
