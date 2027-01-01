@@ -1,7 +1,7 @@
-# Isolated planning-only trial for #860 (a duplicate of #845). No delivery
+# Isolated planning-only trial for #880 (music-driven practice epic). No delivery
 # labels or Central dispatch: the reusable planner owns all readiness, model,
 # validation and publication decisions.
-name: Issue planner swing canary
+name: Issue planner music-practice canary
 
 on:
   issues:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: The isolated swing fixture issue number
+        description: The isolated music-practice fixture issue number
         type: string
         required: true
       command:
@@ -28,11 +28,11 @@ permissions:
 jobs:
   plan:
     if: >-
-      (github.event_name == 'issues' && github.event.issue.number == 860) ||
+      (github.event_name == 'issues' && github.event.issue.number == 880) ||
       (github.event_name == 'workflow_dispatch' &&
        github.ref_name == github.event.repository.default_branch &&
-       inputs.issue_number == '860')
-    uses: r0w4n/issue-planner/.github/workflows/plan.yml@284d9d1eece0962838b717b5ab765628be0bd62c
+       inputs.issue_number == '880')
+    uses: r0w4n/issue-planner/.github/workflows/plan.yml@main
     with:
       owner-id: 6553343
       todo-id: 3
