@@ -32,6 +32,7 @@ pub mod mechanisms;
 pub mod observation;
 pub mod patterns;
 pub mod policy;
+#[path = "../../recommendation.rs"]
 pub mod recommendation;
 pub mod recurrence;
 pub mod state;
@@ -320,7 +321,6 @@ mod tests {
         }];
         observation
     }
-
     #[test]
     fn session_records_familiarisation_then_assesses() {
         let mut session = LearningSession::new(FixedRepeatPolicy, config()).unwrap();

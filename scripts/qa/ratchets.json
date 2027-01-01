@@ -135,8 +135,7 @@
         "web/src/settings.rs": 328,
         "web/src/startup_session.rs": 94,
         "web/src/tempo_controls.rs": 501,
-        "web/src/warm_up.rs": 493,
-        "crates/core/src/learning/recommendation.rs": 1644
+        "web/src/warm_up.rs": 493
       }
     }
   }
