@@ -2902,7 +2902,6 @@ fn App() -> impl IntoView {
         let apply = apply_tempo.clone();
         apply(value);
     });
-
     let start_new_run: StartRun = {
         let launch = launch_run.clone();
         let carried_gap_bars_for_start = carried_gap_bars;
@@ -5549,6 +5548,7 @@ fn App() -> impl IntoView {
                         observed.set(vec![]);
                         presenter.replace(vec![]);
                         result.set(None);
+                        technique_drill.set(false);
                         progress.set(-1.0);
                         timeline_beat.set(-1.0);
                         start(ExecutionStart::resolve(CountIn::from_stored(count_in.get_untracked()), false));
