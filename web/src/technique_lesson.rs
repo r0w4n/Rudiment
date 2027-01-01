@@ -72,7 +72,6 @@ pub(super) struct GuidanceInputs {
     pub(super) exercise: RwSignal<Exercise>,
     pub(super) technique_drill: RwSignal<bool>,
     pub(super) technique_practised: RwSignal<BTreeSet<String>>,
-    pub(super) adaptive_mode: RwSignal<bool>,
     pub(super) phase: RwSignal<String>,
     pub(super) observed: RwSignal<Vec<ObservedHit>>,
     pub(super) result: RwSignal<Option<crate::SessionRecord>>,

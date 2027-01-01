@@ -256,12 +256,14 @@ pub(super) async fn reload_history(
 /// falls back to the ordinary plan instead of treating uncertainty as MIDI.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
 pub(super) struct SessionDetailSource {
     pub(super) id: String,
     pub(super) ended_at: String,
     pub(super) observed: Vec<ObservedHit>,
 }
 
+#[allow(dead_code)]
 pub(super) async fn load_session_detail(id: &str) -> Option<SessionDetailSource> {
     let value = JsFuture::from(crate::load_session_detail(id)).await.ok()?;
     if value.is_null() || value.is_undefined() {

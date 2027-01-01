@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::coach_observation::diagnosis_observation_with_order;
 use crate::coach_status::splash_bpm;
 use crate::coach_trend::CompletedTimingTrend;

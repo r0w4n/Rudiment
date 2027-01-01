@@ -4,7 +4,7 @@ import { test, expect } from './fixtures';
 // hits through the #532 estimator. This browser proof uses deliberately late
 // keyboard hits (following the transport beat) to show that a flat offset asks
 // for placement rather than speed, then uses genuinely drifting hits to enter
-// the Dragging correction. It also checks the overlay is absent with Coach off,
+// the Dragging correction. It also checks the independent timing-cue setting,
 // clears after early hits, and stays neutral through the count-in.
 
 function longSnareMidi(bars = 16, mixedVoiceEighths = false): Buffer {
@@ -64,7 +64,6 @@ test('a switch between two steady drum voices does not trigger a speed cue', asy
   // A third bar gives the live cue time to render before the pass settles.
   await importLongExercise(page, 3, true);
   await setCountIn(page, '0');
-  await page.getByRole('button', { name: 'Coach', exact: true }).click();
   const result = page.evaluate(async () => {
     const app = (window as any).rudiment;
     const cue = document.querySelector('.coach-cue')!;
@@ -164,23 +163,15 @@ async function driveHits(
   );
 }
 
-test('Coach drift cue follows late hits, hides with Coach off and clears on recovery', async ({ page }) => {
+test('timing cue follows late hits, obeys its setting and clears on recovery', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/');
   await importLongExercise(page);
   await setCountIn(page, '0');
 
-  // Coach off: the same late hits never mount the overlay.
-  await page.getByRole('button', { name: /Start practice/ }).click();
-  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
-  await driveHits(page, { hits: 14, offsetMs: 30 });
-  await expect(page.locator('.coach-cue')).toHaveCount(0);
-  await page.getByRole('button', { name: /Pause/ }).click();
-
-  // Coach on with a count-in: start a fresh run, prove the transport is in its
-  // count-in phase, and that the cue stays neutral for it.
+  // A fresh run with a count-in proves the transport is in its count-in phase
+  // and that the cue stays neutral for it.
   await setCountIn(page, '1');
-  await page.getByRole('button', { name: 'Coach' }).click();
   await page.locator('.start-button').click();
   await expect(page.locator('#visual-metronome')).toHaveClass(/count-in/, { timeout: 15_000 });
   await expect(page.locator('.coach-cue')).toHaveAttribute('data-cue', 'neutral');
@@ -257,13 +248,15 @@ test('Coach drift cue follows late hits, hides with Coach off and clears on reco
   await expect(page.locator('.coach-cue-live')).toHaveText('');
   await expect(page.locator('.coach-cue-icon svg')).toHaveCount(0);
 
-  // Coach off removes the overlay entirely.
+  // Turning the independent timing-cue setting off removes the overlay.
   await page.getByRole('button', { name: /Pause/ }).click();
-  await page.getByRole('button', { name: 'Coach' }).click();
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await page.getByLabel('Timing cue').uncheck();
+  await page.getByRole('button', { name: 'Close settings' }).first().click();
   await expect(page.locator('.coach-cue')).toHaveCount(0);
 });
 
-test('Coach cue mounts for a MIDI drum-started run', async ({ page }) => {
+test('timing cue mounts for a MIDI drum-started run', async ({ page }) => {
   test.setTimeout(120_000);
   await page.addInitScript(() => {
     const input = {
@@ -299,7 +292,6 @@ test('Coach cue mounts for a MIDI drum-started run', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => typeof (window as any).__coachMidiInput?.onmidimessage === 'function');
   await setCountIn(page, '0');
-  await page.getByRole('button', { name: 'Coach' }).click();
   // A physical drum hit, not the Start button or a keyboard shortcut, starts
   // the run; the cue is mounted for it and stays neutral before evidence.
   await page.evaluate(() => (window as any).__coachMidiInput.dispatch([0x99, 38, 100]));
@@ -309,12 +301,11 @@ test('Coach cue mounts for a MIDI drum-started run', async ({ page }) => {
   await page.getByRole('button', { name: /Pause/ }).click();
 });
 
-test('Coach cue and live text clear when another exercise loads', async ({ page }) => {
+test('timing cue and live text clear when another exercise loads', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/');
   await importLongExercise(page, 6);
   await setCountIn(page, '0');
-  await page.getByRole('button', { name: 'Coach' }).click();
   await page.getByRole('button', { name: /Start practice/ }).click();
   await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible({ timeout: 15_000 });
 

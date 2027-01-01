@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use crate::{AdaptiveDecision, AdaptivePhase, AdaptiveSplash};
 use rudiment_core::learning::{DecisionGuidance, GuidanceAction};
 

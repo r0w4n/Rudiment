@@ -250,6 +250,7 @@ pub(super) struct FeedbackPresenter {
 /// in-window hits collapse Perfect/Good into a single visible Good within
 /// the current adaptive tolerance; everything else keeps its canonical
 /// judgement.
+#[allow(dead_code)]
 pub(super) fn project_live_for_display(
     entries: &[LiveJudgement],
     tolerance_ms: f64,

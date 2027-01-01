@@ -3,7 +3,6 @@ pub(super) fn guidance_view(inputs: GuidanceInputs) -> impl IntoView {
         exercise,
         technique_drill,
         technique_practised,
-        adaptive_mode,
         phase,
         observed,
         result,
@@ -35,7 +34,7 @@ pub(super) fn guidance_view(inputs: GuidanceInputs) -> impl IntoView {
                           <span class="eyebrow">"TECHNIQUE LESSON (UNSCORED)"</span>
                           <strong>{title}</strong>
                           <p class="technique-lesson-note">{lesson}</p>
-                          <button id="technique-drill-start" type="button" disabled=move || adaptive_mode.get() || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
+                          <button id="technique-drill-start" type="button" disabled=move || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
                             mark_practised(technique_practised, &lesson_id);
                             technique_drill.set(true);
                             observed.set(vec![]);
@@ -59,7 +58,7 @@ pub(super) fn guidance_view(inputs: GuidanceInputs) -> impl IntoView {
                           <strong>{title}</strong>
                           <p class="timing-study-note">{cue}</p>
                           <p class="technique-practice-note" role="status">{practice}</p>
-                          <button id="technique-drill-start" type="button" disabled=move || adaptive_mode.get() || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
+                          <button id="technique-drill-start" type="button" disabled=move || !matches!(phase.get().as_str(), "idle" | "complete") on:click=move |_| {
                             mark_practised(technique_practised, &practice_id);
                             technique_drill.set(true);
                             observed.set(vec![]);
