@@ -82,6 +82,21 @@ fn event_set(exercise: &Exercise) -> BTreeSet<OnsetKey> {
         .collect()
 }
 
+fn bar_pattern(keys: &BTreeSet<OnsetKey>, bar: u32) -> BTreeSet<(QuarterPosition, u8)> {
+    keys.iter()
+        .filter(|key| key.bar == bar)
+        .map(|key| (key.offset, key.note))
+        .collect()
+}
+
+fn bar_counts_from_keys(keys: &BTreeSet<OnsetKey>) -> Vec<usize> {
+    let mut counts = vec![0usize; 4];
+    for key in keys {
+        counts[(key.bar as usize) - 1] += 1;
+    }
+    counts
+}
+
 fn profile_event_set(profile: &ExerciseAuthoringProfile) -> BTreeSet<OnsetKey> {
     profile
         .expected_attacks
@@ -197,4 +212,40 @@ fn profile_with_missing_hat_does_not_match_midi() {
             && attack.event.note == 42)
     });
     assert_ne!(profile.expected_attacks.len(), parsed(NEW).hits.len());
+}
+
+#[test]
+fn parent_groove_bars_are_identical() {
+    let keys = event_set(&parsed(NEW));
+    let first = bar_pattern(&keys, 1);
+    assert_eq!(bar_pattern(&keys, 2), first);
+    assert_eq!(bar_pattern(&keys, 4), first);
+}
+
+#[test]
+fn mutated_parent_groove_breaks_the_invariant() {
+    let keys = event_set(&parsed(NEW));
+    let mut wrong = keys.clone();
+    wrong.remove(&OnsetKey {
+        bar: 1,
+        offset: QuarterPosition::new(2, 2),
+        note: 38,
+        channel: 9,
+    });
+    wrong.insert(OnsetKey {
+        bar: 1,
+        offset: QuarterPosition::new(4, 2),
+        note: 38,
+        channel: 9,
+    });
+    assert_ne!(bar_pattern(&wrong, 1), bar_pattern(&wrong, 2));
+}
+
+#[test]
+fn missing_landing_removes_groove_recovery() {
+    let keys = event_set(&parsed(NEW));
+    let mut wrong = keys.clone();
+    wrong.retain(|key| key.bar != 4);
+    assert!(bar_pattern(&wrong, 4).is_empty());
+    assert_ne!(bar_counts_from_keys(&wrong), vec![12, 12, 13, 12]);
 }
