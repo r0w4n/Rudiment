@@ -12,8 +12,9 @@ jobs:
     name: peer-review
     uses: r0w4n/peer-review-action/.github/workflows/peer-review.yml@main
     with:
+      review_endpoint: ${{ vars.PEER_REVIEW_ENDPOINT }}
       review_model: ${{ vars.PEER_REVIEW_MODEL }}
     secrets:
-      OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+      PEER_REVIEW_API_KEY: ${{ secrets.PEER_REVIEW_API_KEY }}
       PEER_REVIEW_APP_ID: ${{ secrets.PEER_REVIEW_APP_ID }}
       PEER_REVIEW_APP_PRIVATE_KEY: ${{ secrets.PEER_REVIEW_APP_PRIVATE_KEY }}
