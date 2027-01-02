@@ -245,7 +245,7 @@ mod tests {
             observed: vec![],
             aggregates: None,
             schema_version: 1,
-            mode: AppMode::Performance,
+            mode: Some(AppMode::Performance),
         }
     }
 

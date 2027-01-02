@@ -1715,7 +1715,7 @@ fn App() -> impl IntoView {
             observed: observed.get_untracked(),
             aggregates: combined_aggregates,
             schema_version: 1,
-            mode: app_mode.get_untracked(),
+            mode: Some(app_mode.get_untracked()),
         }
         .with_aggregates();
         if warm_up_active.get_untracked() {
@@ -3256,6 +3256,11 @@ fn App() -> impl IntoView {
                 restore_settings_focus();
                 return;
             }
+            // Issue 909: setup is blocking; monitor input but never start behind it.
+            // Calibration and MIDI Learn are handled above and still work.
+            if onboarding_open.get_untracked() {
+                return;
+            }
             let phase_now = phase.get_untracked();
             // Changing the loop configuration during playback pauses into the
             // same ready state as a bar-selection change: the Play button then
@@ -4385,11 +4390,11 @@ fn App() -> impl IntoView {
         if registry.needs_selection {
             onboarding_open.set(false);
         } else if selected_multi_user_profile {
+            // Issue 908: ready configured MIDI matches single-user auto-dismiss.
             let selected = selected_midi.get_untracked();
-            let midi_ready = selected.is_some()
-                && configured_midi_input_id()
-                    .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
-            let should_show = !saved_onboarding_skip() || !midi_ready;
+            let midi_ready = configured_midi_input_id()
+                .is_some_and(|configured| selected.as_deref() == Some(configured.as_str()));
+            let should_show = !midi_ready;
             onboarding_skip.set(saved_onboarding_skip());
             onboarding_open.set(should_show);
         }
@@ -4826,15 +4831,10 @@ fn App() -> impl IntoView {
         if event.ctrl_key() || event.meta_key() || event.alt_key() {
             return;
         }
-        // Onboarding is a blocking first-run surface with the workspace inert
-        // behind it. No global practice shortcut may start hidden playback
-        // there; controls inside onboarding keep their native keyboard
-        // behaviour because this handler simply returns. Guided calibration
-        // runs on that surface and deliberately listens for drum strikes, so
-        // its kit keys must still reach the hit path while an attempt is live.
+        // Onboarding is blocking: only kit keys still reach the hit path so the
+        // kit can be monitored and calibrated; that path never starts a run (issue 909).
         if onboarding_open.get_untracked()
-            && (calibration_targets.get_untracked().is_empty()
-                || keyboard_drum_binding(&event.key().to_lowercase()).is_none())
+            && keyboard_drum_binding(&event.key().to_lowercase()).is_none()
         {
             return;
         }
@@ -6345,7 +6345,7 @@ mod tests {
             observed: vec![],
             aggregates: None,
             schema_version: 1,
-            mode: AppMode::Performance,
+            mode: Some(AppMode::Performance),
         }
     }
     fn live_feedback(expected: &[ExpectedHit], timestamps: &[f64]) -> Vec<LiveJudgement> {

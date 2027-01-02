@@ -95,7 +95,7 @@
         "web/src/dynamics_feedback.rs": 134,
         "web/src/execution.rs": 565,
         "web/src/guidance_views.rs": 73,
-        "web/src/learning_paths.rs": 2781,
+        "web/src/learning_paths.rs": 2780,
         "web/src/learning_paths/checks/assessment_only.rs": 27,
         "web/src/learning_paths/checks/foundations.rs": 317,
         "web/src/learning_paths/checks/groove.rs": 539,

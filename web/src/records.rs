@@ -68,8 +68,8 @@ pub(super) struct SessionRecord {
     pub(super) aggregates: Option<SessionAggregates>,
     #[serde(default)]
     pub(super) schema_version: u8,
-    #[serde(default)]
-    pub(super) mode: AppMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) mode: Option<AppMode>,
 }
 
 impl SessionRecord {

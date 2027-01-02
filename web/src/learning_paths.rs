@@ -817,10 +817,9 @@ pub fn equipment_fallback<'a>(
 pub fn eligible_for_best(session: &SessionRecord) -> bool {
     // A record that explicitly carries Practice mode is not performance
     // evidence (issue 780). Records written before the mode field existed
-    // deserialise to the default Practice with schema_version 0; keep those
-    // legacy performances eligible.
-    let performance_evidence =
-        session.mode == crate::AppMode::Performance || session.schema_version == 0;
+    // (including schema_version 1 history, issue 912) deserialise with no
+    // mode; keep those legacy performances eligible.
+    let performance_evidence = session.mode != Some(crate::AppMode::Practice);
     session.scoring_version == SCORING_VERSION
         && session.summary.score.is_some()
         && performance_evidence
@@ -1286,7 +1285,7 @@ mod tests {
             observed: vec![],
             aggregates: None,
             schema_version: 1,
-            mode: crate::AppMode::Performance,
+            mode: Some(crate::AppMode::Performance),
         }
     }
     /// Scores map linearly onto the existing gold-star tiers of
@@ -1799,7 +1798,7 @@ mod tests {
         // Issue 780: a current-format record that explicitly says practice
         // must not complete a stage outcome or advance a recommendation.
         let mut session = record("r1", "f01_singles_quarters", 100.0);
-        session.mode = crate::AppMode::Practice;
+        session.mode = Some(crate::AppMode::Practice);
         assert!(
             !eligible_for_best(&session),
             "explicit practice is not performance evidence"
@@ -1809,9 +1808,9 @@ mod tests {
             0
         );
 
-        // Pre-mode legacy performances deserialise to the default Practice with
-        // schema_version 0; they stay eligible.
-        session.schema_version = 0;
+        // Pre-mode legacy performances have no mode field at all; they stay
+        // eligible even when they carry schema_version 1 (issue 912).
+        session.mode = None;
         assert!(
             eligible_for_best(&session),
             "legacy records without the mode field stay eligible"
