@@ -32,7 +32,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        github.ref_name == github.event.repository.default_branch &&
        inputs.issue_number == '880')
-    uses: r0w4n/issue-planner/.github/workflows/plan.yml@2a90d59005d319a7ceb98fd874ca513f49255ce3
+    uses: r0w4n/issue-planner/.github/workflows/plan.yml@94004e652f5406c98e7be7e7ac94c9496daa2767
     with:
       owner-id: 6553343
       todo-id: 3
