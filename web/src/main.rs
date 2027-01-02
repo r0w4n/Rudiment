@@ -1715,7 +1715,7 @@ fn App() -> impl IntoView {
             observed: observed.get_untracked(),
             aggregates: combined_aggregates,
             schema_version: 1,
-            mode: app_mode.get_untracked(),
+            mode: Some(app_mode.get_untracked()),
         }
         .with_aggregates();
         if warm_up_active.get_untracked() {
@@ -3256,10 +3256,8 @@ fn App() -> impl IntoView {
                 restore_settings_focus();
                 return;
             }
-            // Issue 909: the setup page is a blocking surface with the
-            // workspace inert behind it. A drum hit may still monitor the kit
-            // and drive calibration or MIDI Learn above, but it must never
-            // start or score the hidden exercise.
+            // Issue 909: setup is blocking; monitor input but never start behind it.
+            // Calibration and MIDI Learn are handled above and still work.
             if onboarding_open.get_untracked() {
                 return;
             }
@@ -4392,11 +4390,7 @@ fn App() -> impl IntoView {
         if registry.needs_selection {
             onboarding_open.set(false);
         } else if selected_multi_user_profile {
-            // Issue 908: an already-configured, connected kit is auto-selected
-            // before this effect settles. Matching the single-user startup
-            // auto-dismiss rule, that ready setup skips the onboarding page.
-            // Without a configured connected kit the page still opens when
-            // setup is needed, even for profiles that opted out.
+            // Issue 908: ready configured MIDI matches single-user auto-dismiss.
             let selected = selected_midi.get_untracked();
             let midi_ready = configured_midi_input_id()
                 .is_some_and(|configured| selected.as_deref() == Some(configured.as_str()));
@@ -4837,13 +4831,8 @@ fn App() -> impl IntoView {
         if event.ctrl_key() || event.meta_key() || event.alt_key() {
             return;
         }
-        // Onboarding is a blocking first-run surface with the workspace inert
-        // behind it. No global practice shortcut may start hidden playback
-        // there; controls inside onboarding keep their native keyboard
-        // behaviour because this handler simply returns. Kit keys still reach
-        // the hit path so the kit can be monitored (and guided calibration can
-        // listen for drum strikes), and that path refuses to start the hidden
-        // exercise while onboarding is open (issue 909).
+        // Onboarding is blocking: only kit keys still reach the hit path so the
+        // kit can be monitored and calibrated; that path never starts a run (issue 909).
         if onboarding_open.get_untracked()
             && keyboard_drum_binding(&event.key().to_lowercase()).is_none()
         {
@@ -6356,7 +6345,7 @@ mod tests {
             observed: vec![],
             aggregates: None,
             schema_version: 1,
-            mode: AppMode::Performance,
+            mode: Some(AppMode::Performance),
         }
     }
     fn live_feedback(expected: &[ExpectedHit], timestamps: &[f64]) -> Vec<LiveJudgement> {

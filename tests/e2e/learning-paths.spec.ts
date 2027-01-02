@@ -700,6 +700,86 @@ async function expectStarRating(page: import('@playwright/test').Page, position:
   }
 }
 
+test('issue 912: legacy history without a mode field still shows completion and stars on the roadmap', async ({
+  page,
+}) => {
+  // History recorded before the mode field existed carries schemaVersion 1 and
+  // no mode. Singles - quarters was completed at 99, but the learning path
+  // dropped its completion and star rating. No replay should be needed.
+  await page.addInitScript(() => {
+    const request = indexedDB.open('rudiment', 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('sessions')) db.createObjectStore('sessions', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('imports')) db.createObjectStore('imports', { keyPath: 'hash' });
+      if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction(['sessions'], 'readwrite');
+      transaction.objectStore('sessions').put({
+        id: 'legacy-singles-quarters',
+        endedAt: '2026-01-01T00:00:01Z',
+        exerciseId: 'f01_singles_quarters',
+        exerciseTitle: 'Singles - quarters',
+        exerciseHash: '',
+        bpm: 60,
+        inputMode: 'demo',
+        scoringVersion: 'v5',
+        toleranceMs: 35,
+        latencyMs: 0,
+        summary: {
+          score: 99,
+          matched: 1,
+          expected: 1,
+          missed: 0,
+          extras: 0,
+          wrong_instrument: 0,
+          mean_abs_error_ms: null,
+          signed_mean_error_ms: null,
+          timing_consistency_ms: null,
+          scoring_version: 'v5',
+          results: [],
+        },
+        observed: [],
+        schemaVersion: 1,
+      });
+      transaction.oncomplete = () => db.close();
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('.score-note').first()).toBeVisible();
+  await openFoundationsRoadmap(page);
+
+  const step = page.locator('#learning-path-step-0');
+  await expect(step).toContainText('Singles - quarters');
+  await expect(step).toContainText('Completed');
+  await expect(step).toHaveAttribute('aria-label', /completed, best result 3 of 3 gold stars/);
+  await expectStarRating(page, 0, 3);
+  // The retained history record is untouched by rendering it.
+  const stored = await page.evaluate(
+    () =>
+      new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
+        const request = indexedDB.open('rudiment');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const transaction = db
+            .transaction('sessions', 'readonly')
+            .objectStore('sessions')
+            .get('legacy-singles-quarters');
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onsuccess = () => {
+            db.close();
+            resolve(transaction.result);
+          };
+        };
+      }),
+  );
+  expect(stored).toMatchObject({ id: 'legacy-singles-quarters', schemaVersion: 1, summary: { score: 99 } });
+});
+
 test('roadmap steps display their earned star rating consistently with the completion label', async ({ page }) => {
   // Explicit best scores stage every star tier on the first Foundations steps:
   // 99 → 3 gold stars (complete), 80 → 2, 55 → 1, 10 → 0 attempted, and the
