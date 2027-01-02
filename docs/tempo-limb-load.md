@@ -411,6 +411,9 @@ Rates per second use unique onset ticks (simultaneous hits collapsed) over the a
 | `g08_accented_backbeat` | Beginner | foundation | 60 | 60 | 2.000000 | 2.000000 | 2.000000 | 2.000000 | 0.750000 | 2.000000 | 0.500000 | 1.000000 | 2.000000 | 2.000000 | 0.500000 | 1.000000 | — |
 | `g08_accented_backbeat` | Beginner | gig_ready | 60 | 80 | 2.666667 | 3.000000 | 2.666667 | 3.000000 | 1.000000 | 2.000000 | 0.666667 | 1.000000 | 2.666667 | 3.000000 | 0.666667 | 1.000000 | — |
 | `g08_accented_backbeat` | Beginner | stretch | 60 | 100 | 3.333333 | 4.000000 | 3.333333 | 4.000000 | 1.250000 | 2.000000 | 0.833333 | 1.000000 | 3.333333 | 4.000000 | 0.833333 | 1.000000 | — |
+| `g09_fill_recovery_consolidation` | Beginner | foundation | 60 | 60 | 2.031746 | 2.000000 | 2.031746 | 2.000000 | 0.571429 | 2.000000 | 0.507937 | 1.000000 | 2.031746 | 2.000000 | 0.507937 | 1.000000 | — |
+| `g09_fill_recovery_consolidation` | Beginner | gig_ready | 60 | 80 | 2.708995 | 3.000000 | 2.708995 | 3.000000 | 0.761905 | 2.000000 | 0.677249 | 1.000000 | 2.708995 | 3.000000 | 0.677249 | 1.000000 | — |
+| `g09_fill_recovery_consolidation` | Beginner | stretch | 60 | 100 | 3.386243 | 4.000000 | 3.386243 | 4.000000 | 0.952381 | 3.000000 | 0.846561 | 1.000000 | 3.386243 | 4.000000 | 0.846561 | 1.000000 | — |
 
 ## Beginner roll entry targets and retained exceptions
 

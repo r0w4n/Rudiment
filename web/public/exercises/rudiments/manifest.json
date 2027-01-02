@@ -13519,6 +13519,101 @@
         },
         "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"]
       }
+    },
+    {
+      "id": "g09_fill_recovery_consolidation",
+      "title": "Fill recovery consolidation",
+      "description": "Short snare pickup fill with recovery to the groove",
+      "difficulty": "Beginner",
+      "exercise_type": "Groove",
+      "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+      "meter": "4/4",
+      "bars": 4,
+      "starting_bpm": 60,
+      "asset_path": "g09_fill_recovery_consolidation.mid",
+      "provenance": "Issue #878, original practice arrangement",
+      "instruments": ["kick", "snare", "closed hi-hat"],
+      "gm_notes": [36, 38, 42],
+      "sha256": "68209a0940769ec73cee6b582b6d2e2410dc0fc2c9370af913b034df30e89186",
+      "note_count": 49,
+      "metadata": {
+        "schema_version": 1,
+        "stable_id": "g09_fill_recovery_consolidation",
+        "skill_tags": [
+          {
+            "tag": "fills",
+            "weight": 90
+          },
+          {
+            "tag": "limb-independence",
+            "weight": 15
+          },
+          {
+            "tag": "groove",
+            "weight": 15
+          },
+          {
+            "tag": "foot-technique",
+            "weight": 15
+          },
+          {
+            "tag": "reading",
+            "weight": 10
+          },
+          {
+            "tag": "syncopation",
+            "weight": 10
+          }
+        ],
+        "style_tags": ["rock", "funk"],
+        "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
+        "prerequisites": ["f17_groove_and_fill"],
+        "tempo_benchmarks": {
+          "foundation": 60,
+          "gig_ready": 80,
+          "stretch": 100
+        },
+        "equipment": {
+          "required": ["bass-drum", "bass-drum-pedal", "hi-hat", "snare-drum"],
+          "fallback": {
+            "equipment": ["practice-pad"],
+            "note": "Play the hand pattern on a practice pad and tap the foot pattern on the floor. Use distinct pad zones for tom strokes."
+          }
+        },
+        "source": {
+          "kind": "builtin-manifest",
+          "owner": "Rudiment",
+          "provenance": "Issue #878, original practice arrangement"
+        },
+        "overrides": ["skill-tags", "style-tags", "technique-tags", "prerequisites", "tempo-benchmarks", "equipment"],
+        "difficulty": {
+          "schema_version": 1,
+          "reference_bpm": 120.0,
+          "features": {
+            "density": 6.125,
+            "peak_density": 8.0,
+            "subdivision_depth": 2,
+            "odd_groupings": 0,
+            "offbeat_onset_share": 0.346939,
+            "omitted_downbeat_share": 0.0,
+            "displaced_accent_share": 0.0,
+            "limb_count": 3,
+            "simultaneous_hit_share": 0.673469,
+            "independent_patterns": 3,
+            "sticking_alternation": 0.45,
+            "longest_same_hand_run": 5,
+            "flam_density": 0.0,
+            "drag_density": 0.0,
+            "velocity_spread": 0.07874,
+            "accent_ghost_contrast": 0.0,
+            "pattern_entropy": 0.811278,
+            "repetition_share": 0.5,
+            "phrase_length": 3,
+            "ostinato_load": 0.75,
+            "reading_line_load": 0.5
+          }
+        }
+      }
     }
   ]
 }
