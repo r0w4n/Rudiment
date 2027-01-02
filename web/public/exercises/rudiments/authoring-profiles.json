@@ -97296,7 +97296,7 @@
       "exercise_id": "g09_fill_recovery_consolidation",
       "family_id": "fill-recovery-phrase",
       "pedagogical_method": "groove",
-      "learning_objective": "Recover to the groove after a short snare pickup fill on beat 3",
+      "learning_objective": "Play a four-bar groove, add a two-stroke snare fill on beat 3 of bar 3, omit the beat-4 backbeat there, and recover the full groove in bar 4",
       "role": "teaching",
       "progression_parent": "f17_groove_and_fill",
       "learner_prerequisite": null,
@@ -97346,6 +97346,17 @@
             "bar": 1,
             "offset": {
               "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -97356,12 +97367,12 @@
           "event": {
             "bar": 1,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
-            "note": 38
+            "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -97379,20 +97390,20 @@
             "bar": 1,
             "offset": {
               "numerator": 3,
-              "denominator": 2
+              "denominator": 1
             },
-            "note": 42
+            "note": 38
           },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
             "bar": 1,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 3,
+              "denominator": 2
             },
-            "note": 36
+            "note": 42
           },
           "line": "system"
         },
@@ -97417,17 +97428,6 @@
             "note": 42
           },
           "line": "system"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "line": "reading"
         },
         {
           "event": {
@@ -97478,6 +97478,17 @@
             "bar": 2,
             "offset": {
               "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -97488,12 +97499,12 @@
           "event": {
             "bar": 2,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
-            "note": 38
+            "note": 36
           },
-          "line": "reading"
+          "line": "system"
         },
         {
           "event": {
@@ -97511,20 +97522,20 @@
             "bar": 2,
             "offset": {
               "numerator": 3,
-              "denominator": 2
+              "denominator": 1
             },
-            "note": 42
+            "note": 38
           },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
             "bar": 2,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 3,
+              "denominator": 2
             },
-            "note": 36
+            "note": 42
           },
           "line": "system"
         },
@@ -97549,17 +97560,6 @@
             "note": 42
           },
           "line": "system"
-        },
-        {
-          "event": {
-            "bar": 2,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "line": "reading"
         },
         {
           "event": {
@@ -97621,6 +97621,17 @@
             "bar": 3,
             "offset": {
               "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
               "denominator": 2
             },
             "note": 38
@@ -97653,12 +97664,12 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 4,
+              "denominator": 2
             },
-            "note": 36
+            "note": 38
           },
-          "line": "system"
+          "line": "reading"
         },
         {
           "event": {
@@ -97670,6 +97681,17 @@
             "note": 42
           },
           "line": "system"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "line": "reading"
         },
         {
           "event": {
@@ -97695,6 +97717,17 @@
         },
         {
           "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
             "bar": 4,
             "offset": {
               "numerator": 0,
@@ -97709,17 +97742,6 @@
             "bar": 4,
             "offset": {
               "numerator": 0,
-              "denominator": 2
-            },
-            "note": 42
-          },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 4,
-            "offset": {
-              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -97741,18 +97763,7 @@
           "event": {
             "bar": 4,
             "offset": {
-              "numerator": 2,
-              "denominator": 2
-            },
-            "note": 42
-          },
-          "line": "system"
-        },
-        {
-          "event": {
-            "bar": 4,
-            "offset": {
-              "numerator": 3,
+              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -97767,6 +97778,39 @@
               "denominator": 1
             },
             "note": 36
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "line": "system"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "line": "reading"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
           },
           "line": "system"
         },
@@ -97791,17 +97835,6 @@
             "note": 42
           },
           "line": "system"
-        },
-        {
-          "event": {
-            "bar": 4,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "line": "reading"
         },
         {
           "event": {
@@ -97824,28 +97857,6 @@
             "note": 42
           },
           "line": "system"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 4,
-              "denominator": 2
-            },
-            "note": 38
-          },
-          "line": "reading"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 5,
-              "denominator": 2
-            },
-            "note": 38
-          },
-          "line": "reading"
         }
       ],
       "expected_silences": [],
@@ -97929,7 +97940,7 @@
       "system_cycle": {
         "length_bars": 1,
         "repeats": 4,
-        "description": "The groove backing repeats a one-bar closed-hat eighth and kick 1/3 pulse; fill bars rest the hat where hands carry the fill."
+        "description": "The groove backing repeats a one-bar closed-hat eighth and kick 1/3 pulse; bar 3 keeps the closed hat on every eighth, including 4&, while the snare fills beat 3 and omits the beat-4 backbeat; bar 4 returns to the full groove."
       },
       "limb_assignments": [
         {
@@ -97959,6 +97970,17 @@
             "bar": 1,
             "offset": {
               "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 1,
+            "offset": {
+              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -97969,12 +97991,12 @@
           "event": {
             "bar": 1,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
-            "note": 38
+            "note": 36
           },
-          "limb": "LH"
+          "limb": "RF"
         },
         {
           "event": {
@@ -97992,22 +98014,22 @@
             "bar": 1,
             "offset": {
               "numerator": 3,
-              "denominator": 2
+              "denominator": 1
             },
-            "note": 42
+            "note": 38
           },
-          "limb": "RH"
+          "limb": "LH"
         },
         {
           "event": {
             "bar": 1,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 3,
+              "denominator": 2
             },
-            "note": 36
+            "note": 42
           },
-          "limb": "RF"
+          "limb": "RH"
         },
         {
           "event": {
@@ -98030,17 +98052,6 @@
             "note": 42
           },
           "limb": "RH"
-        },
-        {
-          "event": {
-            "bar": 1,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "limb": "LH"
         },
         {
           "event": {
@@ -98091,6 +98102,17 @@
             "bar": 2,
             "offset": {
               "numerator": 1,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 2,
+            "offset": {
+              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -98101,12 +98123,12 @@
           "event": {
             "bar": 2,
             "offset": {
-              "numerator": 1,
+              "numerator": 2,
               "denominator": 1
             },
-            "note": 38
+            "note": 36
           },
-          "limb": "LH"
+          "limb": "RF"
         },
         {
           "event": {
@@ -98124,22 +98146,22 @@
             "bar": 2,
             "offset": {
               "numerator": 3,
-              "denominator": 2
+              "denominator": 1
             },
-            "note": 42
+            "note": 38
           },
-          "limb": "RH"
+          "limb": "LH"
         },
         {
           "event": {
             "bar": 2,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 3,
+              "denominator": 2
             },
-            "note": 36
+            "note": 42
           },
-          "limb": "RF"
+          "limb": "RH"
         },
         {
           "event": {
@@ -98162,17 +98184,6 @@
             "note": 42
           },
           "limb": "RH"
-        },
-        {
-          "event": {
-            "bar": 2,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "limb": "LH"
         },
         {
           "event": {
@@ -98234,6 +98245,17 @@
             "bar": 3,
             "offset": {
               "numerator": 2,
+              "denominator": 1
+            },
+            "note": 36
+          },
+          "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 2,
               "denominator": 2
             },
             "note": 38
@@ -98266,12 +98288,12 @@
           "event": {
             "bar": 3,
             "offset": {
-              "numerator": 2,
-              "denominator": 1
+              "numerator": 4,
+              "denominator": 2
             },
-            "note": 36
+            "note": 38
           },
-          "limb": "RF"
+          "limb": "LH"
         },
         {
           "event": {
@@ -98283,6 +98305,17 @@
             "note": 42
           },
           "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 5,
+              "denominator": 2
+            },
+            "note": 38
+          },
+          "limb": "LH"
         },
         {
           "event": {
@@ -98308,6 +98341,17 @@
         },
         {
           "event": {
+            "bar": 3,
+            "offset": {
+              "numerator": 7,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
             "bar": 4,
             "offset": {
               "numerator": 0,
@@ -98322,17 +98366,6 @@
             "bar": 4,
             "offset": {
               "numerator": 0,
-              "denominator": 2
-            },
-            "note": 42
-          },
-          "limb": "RH"
-        },
-        {
-          "event": {
-            "bar": 4,
-            "offset": {
-              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -98354,18 +98387,7 @@
           "event": {
             "bar": 4,
             "offset": {
-              "numerator": 2,
-              "denominator": 2
-            },
-            "note": 42
-          },
-          "limb": "RH"
-        },
-        {
-          "event": {
-            "bar": 4,
-            "offset": {
-              "numerator": 3,
+              "numerator": 1,
               "denominator": 2
             },
             "note": 42
@@ -98382,6 +98404,39 @@
             "note": 36
           },
           "limb": "RF"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 2,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 1
+            },
+            "note": 38
+          },
+          "limb": "LH"
+        },
+        {
+          "event": {
+            "bar": 4,
+            "offset": {
+              "numerator": 3,
+              "denominator": 2
+            },
+            "note": 42
+          },
+          "limb": "RH"
         },
         {
           "event": {
@@ -98404,17 +98459,6 @@
             "note": 42
           },
           "limb": "RH"
-        },
-        {
-          "event": {
-            "bar": 4,
-            "offset": {
-              "numerator": 3,
-              "denominator": 1
-            },
-            "note": 38
-          },
-          "limb": "LH"
         },
         {
           "event": {
@@ -98437,28 +98481,6 @@
             "note": 42
           },
           "limb": "RH"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 4,
-              "denominator": 2
-            },
-            "note": 38
-          },
-          "limb": "LH"
-        },
-        {
-          "event": {
-            "bar": 3,
-            "offset": {
-              "numerator": 5,
-              "denominator": 2
-            },
-            "note": 38
-          },
-          "limb": "LH"
         }
       ],
       "fixed_limbs": [],
@@ -98471,7 +98493,7 @@
         "rendering_verification": "Compare the engraved events with the declared attacks and silences"
       },
       "expected_parent_edit": {
-        "summary": "From F17, replace the long bar-4 fill with a single 4& snare pickup stroke in bar 3 and keep a complete groove bar 4 in the same pass.",
+        "summary": "From F17, replace the long bar-4 fill with a two-stroke snare fill on beat 3 of bar 3, omit the beat-4 backbeat there, keep the closed hi-hat on every eighth including 4&, and keep a complete groove bar 4 in the same pass.",
         "invariants": [
           "Every non-pickup bar keeps the full eighth hat, kick 1/3 and backbeat 2/4.",
           "Kick continues on 1 and 3 in the pickup bar.",

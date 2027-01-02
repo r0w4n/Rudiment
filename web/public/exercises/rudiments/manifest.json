@@ -13567,7 +13567,7 @@
         ],
         "style_tags": ["rock", "funk"],
         "technique_tags": ["grooves", "fills", "coordination", "rudiments"],
-        "prerequisites": ["f15_basic_groove_eighths"],
+        "prerequisites": ["f17_groove_and_fill"],
         "tempo_benchmarks": {
           "foundation": 60,
           "gig_ready": 80,
