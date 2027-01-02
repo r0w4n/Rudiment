@@ -486,23 +486,63 @@ onboardingTest(
   },
 );
 
-onboardingTest('selecting a player with onboarding not skipped opens their onboarding', async ({ page }) => {
-  await seedDatabase(page, 'rudiment', {
-    registry: registry([
-      ['a', 'Rowan'],
-      ['b', 'Sam'],
-    ]),
-  });
-  await seedDatabase(page, 'rudiment-profile-a', {});
-  await seedDatabase(page, 'rudiment-profile-b', {});
-  await mockReadyMidi(page);
-  await page.goto('/');
+onboardingTest(
+  'selecting a player with onboarding not skipped opens their onboarding when MIDI is unconfigured',
+  async ({ page }) => {
+    await seedDatabase(page, 'rudiment', {
+      registry: registry([
+        ['a', 'Rowan'],
+        ['b', 'Sam'],
+      ]),
+    });
+    await seedDatabase(page, 'rudiment-profile-a', {});
+    await seedDatabase(page, 'rudiment-profile-b', {});
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: () => new Promise(() => {}) });
+    });
+    await page.goto('/');
 
-  await expect(page.locator('#profile-picker')).toBeVisible();
-  await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
-  await expect(page.locator('#onboarding')).toBeVisible();
-  await expect(page.locator('#profile-picker')).toBeHidden();
-});
+    await expect(page.locator('#profile-picker')).toBeVisible();
+    await page.locator('#profile-picker').getByRole('button', { name: 'Rowan', exact: true }).click();
+    await expect(page.locator('#onboarding')).toBeVisible();
+    await expect(page.locator('#profile-picker')).toBeHidden();
+  },
+);
+
+onboardingTest(
+  'issue 908: a configured connected kit skips onboarding after player selection without a replug',
+  async ({ page }) => {
+    await seedDatabase(page, 'rudiment', {
+      settings: { latencyMs: 7 },
+      registry: registry([
+        ['a', 'Rowan'],
+        ['b', 'Sam'],
+      ]),
+    });
+    await seedDatabase(page, 'rudiment-profile-a', {});
+    await seedDatabase(page, 'rudiment-profile-b', {});
+    await mockReadyMidi(page);
+    await page.goto('/');
+
+    // The chooser is the first blocking page. Onboarding stays hidden there.
+    const picker = page.locator('#profile-picker');
+    await expect(picker).toBeVisible();
+    await expect(page.locator('#onboarding')).toBeHidden();
+    await picker.getByRole('button', { name: 'Rowan', exact: true }).click();
+
+    // The reloaded startup settles the connected, already-configured kit:
+    // it is auto-selected and the setup page is not shown again.
+    await expect(picker).toBeHidden();
+    await expect(page.locator('#onboarding')).toBeHidden();
+    await expect(page.locator('main.app')).not.toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: /Start practice/ })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as any).rudiment.selectedMidiInputId())).toBe('startup-kit');
+    expect(await page.evaluate(() => (window as any).rudiment.configuredMidiInputId())).toBe('startup-kit');
+    // A later drum hit works directly from the workspace, without any modal.
+    await page.evaluate(() => (window as any).__startupMidiInput.dispatch([0x99, 38, 108]));
+    await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+  },
+);
 
 test('selecting a player with onboarding skipped goes straight to the workspace', async ({ page }) => {
   await seedDatabase(page, 'rudiment', {

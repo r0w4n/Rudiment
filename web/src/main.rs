@@ -4385,11 +4385,15 @@ fn App() -> impl IntoView {
         if registry.needs_selection {
             onboarding_open.set(false);
         } else if selected_multi_user_profile {
+            // Issue 908: an already-configured, connected kit is auto-selected
+            // before this effect settles. Matching the single-user startup
+            // auto-dismiss rule, that ready setup skips the onboarding page.
+            // Without a configured connected kit the page still opens when
+            // setup is needed, even for profiles that opted out.
             let selected = selected_midi.get_untracked();
-            let midi_ready = selected.is_some()
-                && configured_midi_input_id()
-                    .is_none_or(|configured| selected.as_deref() == Some(configured.as_str()));
-            let should_show = !saved_onboarding_skip() || !midi_ready;
+            let midi_ready = configured_midi_input_id()
+                .is_some_and(|configured| selected.as_deref() == Some(configured.as_str()));
+            let should_show = !midi_ready;
             onboarding_skip.set(saved_onboarding_skip());
             onboarding_open.set(should_show);
         }
