@@ -3256,6 +3256,13 @@ fn App() -> impl IntoView {
                 restore_settings_focus();
                 return;
             }
+            // Issue 909: the setup page is a blocking surface with the
+            // workspace inert behind it. A drum hit may still monitor the kit
+            // and drive calibration or MIDI Learn above, but it must never
+            // start or score the hidden exercise.
+            if onboarding_open.get_untracked() {
+                return;
+            }
             let phase_now = phase.get_untracked();
             // Changing the loop configuration during playback pauses into the
             // same ready state as a bar-selection change: the Play button then
@@ -4833,12 +4840,12 @@ fn App() -> impl IntoView {
         // Onboarding is a blocking first-run surface with the workspace inert
         // behind it. No global practice shortcut may start hidden playback
         // there; controls inside onboarding keep their native keyboard
-        // behaviour because this handler simply returns. Guided calibration
-        // runs on that surface and deliberately listens for drum strikes, so
-        // its kit keys must still reach the hit path while an attempt is live.
+        // behaviour because this handler simply returns. Kit keys still reach
+        // the hit path so the kit can be monitored (and guided calibration can
+        // listen for drum strikes), and that path refuses to start the hidden
+        // exercise while onboarding is open (issue 909).
         if onboarding_open.get_untracked()
-            && (calibration_targets.get_untracked().is_empty()
-                || keyboard_drum_binding(&event.key().to_lowercase()).is_none())
+            && keyboard_drum_binding(&event.key().to_lowercase()).is_none()
         {
             return;
         }

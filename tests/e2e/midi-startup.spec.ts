@@ -344,6 +344,67 @@ test('a previously configured available kit skips onboarding automatically', asy
   expect(await page.evaluate(() => localStorage.getItem('rudiment-midi-input'))).toBe('returning-kit');
 });
 
+test('issue 909: drum input cannot start an exercise behind the setup page', async ({ page }) => {
+  await page.addInitScript(() => {
+    const input = {
+      id: 'setup-kit',
+      name: 'Setup Kit',
+      manufacturer: 'Test',
+      type: 'input',
+      state: 'connected',
+      connection: 'open',
+      onmidimessage: null as null | ((event: unknown) => void),
+      onstatechange: null,
+      open: async () => input,
+      close: async () => input,
+      dispatch: (data: number[]) => input.onmidimessage?.({ data: new Uint8Array(data), timeStamp: performance.now() }),
+    };
+    const access = {
+      inputs: new Map([[input.id, input]]),
+      outputs: new Map(),
+      sysexEnabled: false,
+      onstatechange: null,
+    };
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: async () => access });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: async () => ({ state: 'granted', onchange: null }) },
+    });
+    Object.assign(window, { __setupKitInput: input });
+  });
+
+  const dispatch = (data: number[]) => page.evaluate((bytes) => (window as any).__setupKitInput.dispatch(bytes), data);
+
+  await page.goto('/');
+  await expect(page.locator('#onboarding')).toBeVisible();
+  await expect(page.locator('.onboarding .midi-state')).toContainText('Setup Kit · connected');
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__setupKitInput.onmidimessage)).toBe('function');
+
+  // A kick/snare hit while the setup page is open must not start the exercise
+  // or begin any audio run behind the modal.
+  await dispatch([0x99, 38, 108]);
+  await page.waitForTimeout(250);
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  await expect(page.locator('.start-button')).toHaveAttribute('aria-label', /Start practice/);
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
+  await page.keyboard.press('j');
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).rudiment.audioDiagnostics().activeRun)).toBe(false);
+
+  // The kit's learning experience still works: Quick MIDI Learn captures a
+  // pad while the setup page is open.
+  await page.locator('#onboarding').getByRole('button', { name: 'Learn Kick' }).click();
+  await dispatch([0x99, 60, 108]);
+  await expect(page.locator('#onboarding')).toContainText('kick · note 60, channel 10');
+  await expect(page.getByRole('button', { name: /Pause/ })).toHaveCount(0);
+
+  // After the setup page is dismissed, drum-to-start works normally again.
+  await page.getByRole('button', { name: 'Enter practice workspace' }).click();
+  await expect(page.locator('#onboarding')).toBeHidden();
+  await dispatch([0x99, 38, 108]);
+  await expect(page.getByRole('button', { name: /Pause/ })).toBeVisible();
+});
+
 test('the bridge public surface keeps its names and kinds across slices', async ({ page }) => {
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => Boolean((window as any).rudiment))).toBe(true);
